@@ -17,6 +17,20 @@ function isImageFile(url: string) {
   return /\.(png|jpe?g|gif|webp|bmp|avif)$/i.test(url.split("?")[0]);
 }
 
+// Add (or subtract) a number of calendar days to a `YYYY-MM-DD` string and
+// return the resulting date in the same format. Returns "" for empty input.
+// All math is done in UTC so the result never drifts by a day due to the
+// viewer's local timezone (e.g. UTC+7 in Bangkok).
+function addDays(dateStr: string, amount: number) {
+  if (!dateStr) return "";
+  const [year, month, day] = dateStr.split("-").map(Number);
+  if (!year || !month || !day) return "";
+  const d = new Date(Date.UTC(year, month - 1, day));
+  if (Number.isNaN(d.getTime())) return "";
+  d.setUTCDate(d.getUTCDate() + amount);
+  return d.toISOString().slice(0, 10);
+}
+
 export default function PermissionPage({
   snapshot,
   onRefresh,
@@ -41,6 +55,8 @@ export default function PermissionPage({
   const [fromDate,   setFromDate]   = useState(new Date().toISOString().slice(0, 10));
   const [toDate,     setToDate]     = useState("");
   const [returnDate, setReturnDate] = useState("");
+  // For a half-day (0.5) request the employee must pick which half they are off.
+  const [halfDaySession, setHalfDaySession] = useState<"" | "morning" | "afternoon">("");
   const [requesterEmail, setRequesterEmail] = useState(currentUser?.email || snapshot.staff.find((s) => s.id === ownStaffId)?.email || "");
   const [reason,     setReason]     = useState("");
   const [message,    setMessage]    = useState("");
@@ -49,6 +65,9 @@ export default function PermissionPage({
   const [submitting, setSubmitting] = useState(false);
   const [requestPage, setRequestPage] = useState(1);
   const sickDocRef = useRef<HTMLInputElement>(null);
+  // A leave with a half-day fraction (0.5, 1.5, ...) ends on a half day, so the
+  // employee must choose which half of the final day they are off.
+  const isHalfDay = days % 1 !== 0;
 
   // Boss, HR, admin and super admin can review ALL staff requests. Everyone else
   // only sees and submits the requests they created themselves.
@@ -69,6 +88,30 @@ export default function PermissionPage({
   React.useEffect(() => {
     setRequestPage(1);
   }, [visibleRequests.length]);
+
+  // Auto-calculate the "to date" (and the return date) from the chosen
+  // "from date" and number of days. A half day (0.5) still occupies a single
+  // calendar day, so we round the span up: e.g. 1.5 days -> 2 calendar days.
+  // The return date is the first working day after the leave ends.
+  React.useEffect(() => {
+    if (!fromDate) {
+      setToDate("");
+      setReturnDate("");
+      return;
+    }
+    const spanDays = Math.max(0, Math.ceil(days) - 1);
+    const computedToDate = addDays(fromDate, spanDays);
+    setToDate(computedToDate);
+    if (isHalfDay) {
+      // The final day is a half day:
+      //   Morning off   -> employee returns in the afternoon (same day).
+      //   Afternoon off -> employee returns the next morning (next day).
+      setReturnDate(halfDaySession === "afternoon" ? addDays(computedToDate, 1) : computedToDate);
+    } else {
+      // Full-day leave returns the day after the leave ends.
+      setReturnDate(addDays(computedToDate, 1));
+    }
+  }, [fromDate, days, halfDaySession, isHalfDay]);
 
   async function readApiPayload(response: Response) {
     const text = await response.text();
@@ -99,6 +142,7 @@ export default function PermissionPage({
     if (!leaveType) return t("perm.errLeaveType");
     if (!DAY_OPTIONS.includes(days)) return t("perm.errDays");
     if (!fromDate) return t("perm.errFromDate");
+    if (isHalfDay && !halfDaySession) return t("perm.errHalfDaySession");
     if (toDate && toDate < fromDate) return t("perm.errToDate");
     if (returnDate && returnDate < fromDate) return t("perm.errReturnDate");
     if (returnDate && toDate && returnDate < toDate) return t("perm.errReturnBeforeTo");
@@ -127,7 +171,12 @@ export default function PermissionPage({
     if (submittedToDate) fd.append("toDate", submittedToDate);
     if (returnDate) fd.append("returnDate", returnDate);
     fd.append("leaveType", leaveType);
-    fd.append("reason", reason);
+    // Persist the chosen half-day session so approvers can see it. The reason
+    // is the only free-text field the API stores, so we annotate it for 0.5d.
+    const sessionLabel = halfDaySession === "morning" ? t("perm.morning") : halfDaySession === "afternoon" ? t("perm.afternoon") : "";
+    const finalReason = isHalfDay && sessionLabel ? `${reason} (${sessionLabel})` : reason;
+    fd.append("reason", finalReason);
+    if (isHalfDay && halfDaySession) fd.append("halfDaySession", halfDaySession);
     if (requesterEmail.trim()) fd.append("requesterEmail", requesterEmail.trim());
     if (sickDocument) fd.append("document", sickDocument);
 
@@ -152,6 +201,7 @@ export default function PermissionPage({
       setReason("");
       setToDate("");
       setReturnDate("");
+      setHalfDaySession("");
       setSickDocument(null);
       if (sickDocRef.current) sickDocRef.current.value = "";
       setMessage(t("perm.permissionSent"));
@@ -477,13 +527,43 @@ export default function PermissionPage({
         <div className="form-row">
           <div className="field" style={{ flex: "1" }}>
             <label htmlFor="perm-to-date">{t("perm.toDate")}</label>
-            <input id="perm-to-date" type="date" value={toDate} min={fromDate} onChange={(e) => setToDate(e.target.value)} />
+            <input
+              id="perm-to-date"
+              type="date"
+              value={toDate}
+              min={fromDate}
+              readOnly
+              title={t("perm.autoCalculated")}
+              style={{ background: "var(--surface-2)", cursor: "not-allowed" }}
+            />
           </div>
           <div className="field" style={{ flex: "1" }}>
             <label htmlFor="perm-return-date">{t("perm.returnDateField")}</label>
-            <input id="perm-return-date" type="date" value={returnDate} min={fromDate} onChange={(e) => setReturnDate(e.target.value)} />
+            <input
+              id="perm-return-date"
+              type="date"
+              value={returnDate}
+              min={toDate || fromDate}
+              readOnly
+              title={t("perm.autoCalculated")}
+              style={{ background: "var(--surface-2)", cursor: "not-allowed" }}
+            />
           </div>
         </div>
+        {isHalfDay && (
+          <div className="field">
+            <label htmlFor="perm-half-day-session">{t("perm.halfDaySession")}</label>
+            <select
+              id="perm-half-day-session"
+              value={halfDaySession}
+              onChange={(e) => setHalfDaySession(e.target.value as "morning" | "afternoon")}
+            >
+              <option value="">{t("perm.selectSession")}</option>
+              <option value="morning">{t("perm.morning")}</option>
+              <option value="afternoon">{t("perm.afternoon")}</option>
+            </select>
+          </div>
+        )}
         <div className="field">
           <label htmlFor="perm-reason">{t("perm.reason")}</label>
           <textarea id="perm-reason" rows={4} value={reason} onChange={(e) => setReason(e.target.value)} placeholder={t("perm.reasonPlaceholder")} />
