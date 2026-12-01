@@ -3,6 +3,7 @@
 import {
   Activity,
   BarChart3,
+  Building2,
   Calendar,
   CalendarDays,
   ChevronRight,
@@ -44,6 +45,7 @@ const navItems = [
   { id: "report-backup", labelKey: "nav.reportBackup", icon: DatabaseBackup, group: "Workspace", bossOnly: false, hiddenRoles: ["admin", "boss", "hr"] },
   { id: "permissions", labelKey: "nav.permissions", icon: FilePenLine, group: "Workspace", bossOnly: false, hiddenRoles: ["boss"] },
   { id: "staff", labelKey: "nav.staff", icon: Users, group: "Management", bossOnly: false, hiddenRoles: ["staff", "intern", "not_yet_role"] },
+  { id: "departments", labelKey: "nav.departments", icon: Building2, group: "Management", bossOnly: false, allowedRoles: ["super_admin", "admin", "hr"] },
   { id: "super-admin-roles", labelKey: "nav.superAdminRoles", icon: UserPlus, group: "Management", bossOnly: false, hiddenRoles: ["staff", "intern", "not_yet_role", "hr"] },
   { id: "schedule", labelKey: "nav.schedule", icon: CalendarDays, group: "Management", bossOnly: false },
   { id: "calendar", labelKey: "nav.calendar", icon: Calendar, group: "Management", bossOnly: false },
@@ -115,6 +117,7 @@ export default function Sidebar({
   const homePage: PageType = isPrivileged ? "dashboard" : "attendance";
   const visibleNavItems = navItems.filter((item) => {
     if ("hiddenRoles" in item && item.hiddenRoles && (item.hiddenRoles as readonly UserRole[]).includes(currentUser.role)) return false;
+    if ("allowedRoles" in item && item.allowedRoles) return (item.allowedRoles as readonly UserRole[]).includes(currentUser.role);
     if ("superAdminOnly" in item && item.superAdminOnly) return currentUser.role === "super_admin";
     if ("hrOnly" in item && item.hrOnly) return currentUser.role === "hr";
     return isPrivileged || !item.bossOnly;

@@ -10,6 +10,7 @@ import { playSound } from "@/features/attendance/utils/sounds";
 import { dialog } from "@/components/common/dialog-manager";
 import { useLanguage } from "@/app/lib/language-context";
 import type { TranslationKey } from "@/app/lib/i18n/translations";
+import { formatDateDisplay, formatDateTimeDisplay } from "@/lib/format/dates";
 
 const DAY_OPTIONS = [0.5, 1, 1.5, 2, 3, 4, 5];
 
@@ -238,7 +239,7 @@ export default function PermissionPage({
     const body = [
       `${t("perm.emailHello")} ${staff?.name || "there"},`,
       "",
-      `${t("perm.emailRequestLine")} (${leaveTypeLabel(request.leaveType)}) ${request.fromDate} → ${request.toDate || request.fromDate} — ${decision}.`,
+      `${t("perm.emailRequestLine")} (${leaveTypeLabel(request.leaveType)}) ${formatDateDisplay(request.fromDate)} → ${formatDateDisplay(request.toDate || request.fromDate)} — ${decision}.`,
       managerComment.trim() ? `${t("perm.commentLabel")} ${managerComment.trim()}` : "",
       "",
       `${t("perm.emailReviewedBy")} ${currentUser?.name || "HR/Boss"}`,
@@ -468,13 +469,13 @@ export default function PermissionPage({
         </p>
         <div style={{ display: "flex", gap: "1rem", flexWrap: "wrap", marginTop: "0.3rem", alignItems: "center" }}>
           {request.requesterEmail && <p className="muted" style={{ fontSize: "0.72rem" }}><Mail size={12} style={{ verticalAlign: "text-bottom" }} /> {request.requesterEmail}</p>}
-          {request.returnDate && <p className="muted" style={{ fontSize: "0.72rem" }}>{t("perm.returnDate")} {request.returnDate}</p>}
+          {request.returnDate && <p className="muted" style={{ fontSize: "0.72rem" }}>{t("perm.returnDate")} {formatDateDisplay(request.returnDate)}</p>}
           {request.documentUrl && (
             <button type="button" className="btn secondary" style={{ padding: "0.25rem 0.55rem", fontSize: "0.72rem", minHeight: "auto" }} onClick={(e) => { e.stopPropagation(); openDocument(request.documentUrl!); }}>
               <FileText size={13} /> {t("perm.viewDocument")}
             </button>
           )}
-          <p className="muted" style={{ fontSize: "0.72rem" }}>{t("perm.submitted")}: {new Date(request.createdAt).toLocaleString("en-US", { timeZone: "Asia/Phnom_Penh" })}</p>
+          <p className="muted" style={{ fontSize: "0.72rem" }}>{t("perm.submitted")}: {formatDateTimeDisplay(request.createdAt)}</p>
         </div>
       </>
     );
@@ -681,7 +682,7 @@ export default function PermissionPage({
                           <tr style={{ cursor: "pointer" }} onClick={() => { const next = isExpanded ? null : request.id; setExpandedId(next); if (next && isNewPermission(request)) markPermissionsAsRead([request.id]); }}>
                             <td>{renderStaffLine(staff, request, isExpanded)}</td>
                             <td style={{ fontSize: "0.78rem" }}>{leaveTypeLabel(request.leaveType)}</td>
-                            <td>{request.days}</td><td>{request.fromDate}</td><td>{request.toDate || ""}</td>
+                            <td>{request.days}</td><td>{formatDateDisplay(request.fromDate)}</td><td>{formatDateDisplay(request.toDate)}</td>
                             <td><span className={`pill ${request.status}`}>{statusLabel(request.status)}</span></td>
                             <td><div className="toolbar" onClick={(e) => e.stopPropagation()}>
                               <button className="btn secondary" onClick={() => updatePermission(request.id, "approved")} style={{ padding: "0.3rem 0.6rem" }}><Check size={16} /></button>
@@ -703,8 +704,8 @@ export default function PermissionPage({
                     <div key={request.id} className="mobile-item" onClick={() => { const next = isExpanded ? null : request.id; setExpandedId(next); if (next && isNewPermission(request)) markPermissionsAsRead([request.id]); }}>
                       <div className="mobile-row"><div style={{ fontWeight: 600 }}>{renderStaffLine(staff, request, isExpanded)}</div><span className={`pill ${request.status}`}>{statusLabel(request.status)}</span></div>
                       <div className="mobile-row" style={{ fontSize: "0.85rem", color: "var(--muted)" }}><span><strong>{t("perm.type")}:</strong> {leaveTypeLabel(request.leaveType)}</span><span><strong>{t("perm.duration")}:</strong> {request.days} {request.days > 1 ? t("perm.daysPlural") : t("perm.day")}</span></div>
-                      <div className="mobile-row" style={{ fontSize: "0.82rem", color: "var(--muted)" }}><span><strong>{t("perm.from")}:</strong> {request.fromDate}</span><span><strong>{t("perm.to")}:</strong> {request.toDate || ""}</span></div>
-                      <div className="muted" style={{ fontSize: "0.7rem", marginTop: "0.1rem" }}>{t("perm.submitted")}: {new Date(request.createdAt).toLocaleString("en-US", { timeZone: "Asia/Phnom_Penh", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}</div>
+                      <div className="mobile-row" style={{ fontSize: "0.82rem", color: "var(--muted)" }}><span><strong>{t("perm.from")}:</strong> {formatDateDisplay(request.fromDate)}</span><span><strong>{t("perm.to")}:</strong> {formatDateDisplay(request.toDate)}</span></div>
+                      <div className="muted" style={{ fontSize: "0.7rem", marginTop: "0.1rem" }}>{t("perm.submitted")}: {formatDateTimeDisplay(request.createdAt)}</div>
                       {isExpanded && (<div className="card" style={{ marginTop: "0.75rem", padding: "0.75rem", background: "var(--surface-2)", boxShadow: "none" }}>{renderRequestDetails(request, staff, true)}</div>)}
                       <div className="toolbar" style={{ marginTop: "0.75rem", display: "flex", gap: "0.5rem" }} onClick={(e) => e.stopPropagation()}>
                         <button className="btn secondary" style={{ flex: 1, justifyContent: "center" }} onClick={() => updatePermission(request.id, "approved")}><Check size={16} /> {t("perm.approve")}</button>
@@ -767,12 +768,12 @@ export default function PermissionPage({
                   <div className="my-req-meta">
                     <span className="my-req-chip">
                       <span className="my-req-chip-label">{t("perm.from")}</span>
-                      {request.fromDate}
+                      {formatDateDisplay(request.fromDate)}
                     </span>
                     {(request.toDate || request.returnDate) && (
                       <span className="my-req-chip">
                         <span className="my-req-chip-label">{request.toDate ? t("perm.to") : t("perm.return")}</span>
-                        {request.toDate || request.returnDate}
+                        {formatDateDisplay(request.toDate || request.returnDate)}
                       </span>
                     )}
                     <span className="my-req-chip">
@@ -788,7 +789,7 @@ export default function PermissionPage({
                     </div>
                   )}
                   <p className="my-req-submitted">
-                    {t("perm.submitted")}: {new Date(request.createdAt).toLocaleString("en-US", { timeZone: "Asia/Phnom_Penh", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}
+                    {t("perm.submitted")}: {formatDateTimeDisplay(request.createdAt)}
                   </p>
                 </article>
               ))}

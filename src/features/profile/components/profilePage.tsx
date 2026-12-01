@@ -9,6 +9,7 @@ import type { EmployeeType, EmploymentStatus, SessionUser, UserProfile } from "@
 import { getRoleLabel } from "@/app/lib/rbac";
 import { useLanguage } from "@/app/lib/language-context";
 import TelegramConnectCard from "./TelegramConnectCard";
+import { formatDateDisplay } from "@/lib/format/dates";
 
 const WORK_ROLE_OPTIONS = [
   { value: "Staff", labelKey: "staff.staffRole" },
@@ -231,7 +232,7 @@ export default function ProfilePage({
     { label: t("profile.email"), value: profile.email || currentUser.email || "-" },
     { label: t("profile.phone"), value: profile.phone || currentUser.phone || "-" },
     { label: t("profile.gender"), value: profile.gender || "-" },
-    { label: t("profile.dateOfBirth"), value: profile.dateOfBirth || "-" },
+    { label: t("profile.dateOfBirth"), value: formatDateDisplay(profile.dateOfBirth) },
     { label: t("profile.address"), value: profile.address || "-" },
   ];
 

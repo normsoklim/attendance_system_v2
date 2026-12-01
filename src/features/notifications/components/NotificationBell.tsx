@@ -9,6 +9,7 @@ import { LEAVE_TYPE_LABELS } from "@/shared/types";
 import { playSound } from "@/features/attendance/utils/sounds";
 import { buildScanNotifications } from "@/features/notifications/utils/attendance-notifications";
 import type { PageType } from "@/shared/types";
+import { formatDateTimeDisplay } from "@/lib/format/dates";
 
 type NotificationItem = {
   id: string;
@@ -72,13 +73,7 @@ function formatTimestamp(iso: string): string {
   if (diffDay === 1) return "Yesterday";
   if (diffDay < 7) return `${diffDay}d ago`;
 
-  return date.toLocaleDateString("en-US", {
-    timeZone: "Asia/Phnom_Penh",
-    month: "short",
-    day: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
+  return formatDateTimeDisplay(date);
 }
 
 function getNotificationIcon(type: NotificationItem["type"]) {

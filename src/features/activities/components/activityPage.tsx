@@ -8,6 +8,7 @@ import type { AttendanceSnapshot } from "@/shared/types";
 import { LEAVE_TYPE_LABELS } from "@/shared/types";
 import { useLanguage } from "@/app/lib/language-context";
 import type { TranslationKey } from "@/app/lib/i18n/translations";
+import { formatDateDisplay } from "@/lib/format/dates";
 
 function leaveTypeLabel(lt?: string, t?: (key: TranslationKey) => string): string {
   if (!lt) return "";
@@ -61,7 +62,7 @@ export default function ActivityPage({ snapshot }: { snapshot: AttendanceSnapsho
         id: `permission-${permission.id}`,
         label: "Permission",
         title: `${staff?.name || t("activity.unknown")} - ${leaveTypeLabel(permission.leaveType, t)}`,
-        detail: `${statusLabel(permission.status, t)} for ${permission.fromDate}${permission.toDate ? ` to ${permission.toDate}` : ""}`,
+        detail: `${statusLabel(permission.status, t)} for ${formatDateDisplay(permission.fromDate)}${permission.toDate ? ` to ${formatDateDisplay(permission.toDate)}` : ""}`,
         time: permission.reviewedAt || permission.createdAt || permission.fromDate,
         status: permission.status,
       };
@@ -71,7 +72,7 @@ export default function ActivityPage({ snapshot }: { snapshot: AttendanceSnapsho
       return {
         id: `correction-${correction.id}`,
         label: "Correction",
-        title: `${staff?.name || t("activity.unknown")} - ${correction.date}`,
+        title: `${staff?.name || t("activity.unknown")} - ${formatDateDisplay(correction.date)}`,
         detail: `${statusLabel(correction.status, t)}${correction.managerComment ? ` - ${correction.managerComment}` : ""}`,
         time: correction.reviewedAt || correction.createdAt || correction.date,
         status: correction.status,
@@ -83,7 +84,7 @@ export default function ActivityPage({ snapshot }: { snapshot: AttendanceSnapsho
         id: `attendance-${record.id}`,
         label: "Attendance",
         title: staff?.name || t("activity.unknown"),
-        detail: `${statusLabel(record.status, t)} on ${record.date}${record.note ? ` - ${record.note}` : ""}`,
+        detail: `${statusLabel(record.status, t)} on ${formatDateDisplay(record.date)}${record.note ? ` - ${record.note}` : ""}`,
         time: record.date,
         status: record.status,
       };
@@ -163,7 +164,7 @@ export default function ActivityPage({ snapshot }: { snapshot: AttendanceSnapsho
                 <p className="item-title">{item.title}</p>
                 <p className="muted">{item.detail}</p>
               </div>
-              <span className="muted activity-time">{item.time}</span>
+              <span className="muted activity-time">{formatDateDisplay(item.time)}</span>
             </div>
           ))}
         </div>

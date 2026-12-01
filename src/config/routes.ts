@@ -5,6 +5,7 @@ export const ROUTES = {
   ATTENDANCE_HISTORY: "/dashboard/attendance-history",
   ATTENDANCE_CORRECTIONS: "/dashboard/attendance-corrections",
   STAFF: "/dashboard/staff",
+  DEPARTMENTS: "/dashboard/departments",
   SCHEDULES: "/dashboard/schedules",
   REPORTS: "/dashboard/reports",
   ACTIVITIES: "/dashboard/activities",

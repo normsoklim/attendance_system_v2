@@ -20,6 +20,7 @@ import FaceScanModal from "@/features/attendance/components/face-scan-modal";
 import EarlyCheckoutModal from "@/features/attendance/components/early-checkout-modal";
 import { useLanguage } from "@/app/lib/language-context";
 import { buildAttendanceScanUrl } from "@/features/attendance/utils/scan-url";
+import { formatDateDisplay } from "@/lib/format/dates";
 
 const PENDING_TOKEN_KEY = "ann-pending-attendance-token";
 const PENDING_CREATED_KEY = "ann-pending-attendance-created";
@@ -1452,7 +1453,7 @@ export default function AttendancePage({
                 <div className="today-list-heading">
                   <h2 className="today-list-title">{t("att.todayAttendance")}</h2>
                   <p className="today-list-sub">
-                    {todayStr} · {visibleStaff.length} {t("att.staff")}
+                    {formatDateDisplay(todayStr)} · {visibleStaff.length} {t("att.staff")}
                   </p>
                 </div>
               </div>

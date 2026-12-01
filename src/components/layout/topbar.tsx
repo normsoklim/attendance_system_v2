@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Activity,
   BarChart3,
+  Building2,
   Calendar,
   CalendarDays,
   ChevronDown,
@@ -92,6 +93,13 @@ const SEARCH_PAGES = [
     group: "Management",
     icon: Users,
     keywords: ["employees", "people", "team", "interns"],
+  },
+  {
+    page: "departments" as PageType,
+    label: "Departments",
+    group: "Management",
+    icon: Building2,
+    keywords: ["departments", "organization", "teams", "units"],
   },
   {
     page: "super-admin-roles" as PageType,

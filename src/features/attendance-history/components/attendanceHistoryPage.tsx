@@ -12,6 +12,7 @@ import type { AttendanceStatus } from "@/shared/types";
 import { dialog } from "@/components/common/dialog-manager";
 import { useLanguage } from "@/app/lib/language-context";
 import type { TranslationKey } from "@/app/lib/i18n/translations";
+import { formatDateDisplay } from "@/lib/format/dates";
 import type { AttendanceRecord, AttendanceSnapshot, PermissionRequest, SessionUser } from "@/shared/types";
 import {
   downloadCsvReport,
@@ -95,12 +96,7 @@ function getRange(anchorIso: string, mode: HistoryMode) {
 }
 
 function formatDate(value: string) {
-  return new Intl.DateTimeFormat("en-US", {
-    timeZone: "Asia/Phnom_Penh",
-    weekday: "short",
-    month: "short",
-    day: "numeric",
-  }).format(parseLocalDate(value));
+  return formatDateDisplay(value);
 }
 
 function formatRange(start: Date, end: Date, mode: HistoryMode) {

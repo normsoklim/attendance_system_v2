@@ -63,6 +63,7 @@ import {
   printTableAsPdf,
   type ExportRow,
 } from "@/features/attendance-history/utils/export";
+import { formatDateDisplay } from "@/lib/format/dates";
 
 /*──────────────────────────────────────────────────────────────*/
 //  Helpers
@@ -1006,7 +1007,7 @@ export default function Dashboard({ snapshot }: { snapshot: AttendanceSnapshot }
                             <div className="dashboard-expand-grid">
                               <div className="dashboard-expand-item">
                                 <span className="dashboard-expand-label">{t("dash.date")}</span>
-                                <span className="dashboard-expand-value">{record?.date || selectedDate}</span>
+                                <span className="dashboard-expand-value">{formatDateDisplay(record?.date || selectedDate)}</span>
                               </div>
                               <div className="dashboard-expand-item">
                                 <span className="dashboard-expand-label">{t("dash.morningCheckIn")}</span>

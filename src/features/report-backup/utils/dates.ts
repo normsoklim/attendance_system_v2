@@ -1,6 +1,8 @@
 // src/features/report-backup/utils/dates.ts
 // Calendar-day helpers (Phnom Penh time) used across the Report & Backup UI.
 
+import { formatDateDisplay, formatDateTimeDisplay } from "@/lib/format/dates";
+
 const PHNOM_PENH = "Asia/Phnom_Penh";
 
 export function todayIso(): string {
@@ -39,22 +41,13 @@ export function formatDayHeading(iso: string, locale: string): string {
   }).format(new Date(`${iso}T00:00:00Z`));
 }
 
-export function formatShortDate(iso: string, locale: string): string {
-  return new Intl.DateTimeFormat(locale, {
-    timeZone: "UTC",
-    day: "numeric",
-    month: "short",
-  }).format(new Date(`${iso}T00:00:00Z`));
+export function formatShortDate(iso: string, _locale: string): string {
+  // `DD-MM` (day-first) to match the app-wide date format.
+  return formatDateDisplay(iso).slice(0, 5);
 }
 
-export function formatDateTime(iso: string, locale: string): string {
-  return new Intl.DateTimeFormat(locale, {
-    timeZone: PHNOM_PENH,
-    day: "numeric",
-    month: "short",
-    hour: "2-digit",
-    minute: "2-digit",
-  }).format(new Date(iso));
+export function formatDateTime(iso: string, _locale: string): string {
+  return formatDateTimeDisplay(iso);
 }
 
 export function initialsOf(name: string): string {

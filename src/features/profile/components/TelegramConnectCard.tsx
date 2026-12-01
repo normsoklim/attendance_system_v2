@@ -3,6 +3,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { Send, CheckCircle2, AlertTriangle, Loader2, Unplug } from "lucide-react";
+import { formatDateDisplay } from "@/lib/format/dates";
 
 type ConnectionStatus = {
   connected: boolean;
@@ -166,7 +167,7 @@ export default function TelegramConnectCard() {
       {status?.connected && (
         <p className="muted" style={{ fontSize: "0.85rem", margin: 0 }}>
           {status.username ? `@${status.username} · ` : ""}
-          Linked {status.linkedAt ? new Date(status.linkedAt).toLocaleDateString() : "recently"}.
+          Linked {status.linkedAt ? formatDateDisplay(status.linkedAt) : "recently"}.
         </p>
       )}
 

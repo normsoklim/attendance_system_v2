@@ -19,6 +19,7 @@ import type { UserRole } from "@/shared/types";
 import { getRoleLabel, creatableRoles } from "@/app/lib/rbac";
 import { useLanguage } from "@/app/lib/language-context";
 import type { TranslationKey } from "@/app/lib/i18n/translations";
+import { formatDateDisplay } from "@/lib/format/dates";
 
 type RoleOption = { value: UserRole; label: string };
 
@@ -62,14 +63,7 @@ function translateRole(value: UserRole, fallback: string | undefined, t: (key: T
 }
 
 function formatJoinedDate(value: string) {
-  if (!value) return "-";
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return "-";
-  return date.toLocaleDateString("en-US", {
-    year: "numeric",
-    month: "short",
-    day: "numeric",
-  });
+  return formatDateDisplay(value);
 }
 
 interface SuperAdminUser {

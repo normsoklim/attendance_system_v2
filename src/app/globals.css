@@ -12841,3 +12841,721 @@ body,
   border-color: var(--line) !important;
   color: var(--ink) !important;
 }
+
+/* ── Departments page · clean modern refresh ──────────────────────
+   Scoped to .dept-page so it only affects the departments screen.
+   Reuses existing design tokens (no new colors): refined record card,
+   inline search, table, icon actions, and centered create/edit + delete
+   dialogs with header / body / footer. */
+.dept-page {
+  display: grid;
+  gap: 1.15rem;
+  animation: fadeInUp 0.4s var(--face-scan-ease, cubic-bezier(0.16, 1, 0.3, 1));
+}
+
+/* Record card — softer radius, subtle border + lift on hover */
+.dept-page .dept-records-card {
+  border: 1px solid var(--line-light);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-card);
+  transition: box-shadow var(--transition-base), border-color var(--transition-base);
+}
+
+.dept-page .dept-records-card:hover {
+  border-color: var(--line);
+  box-shadow: var(--shadow-md);
+}
+
+/* Card head — title left, search right, divider for hierarchy */
+.dept-page .dept-records-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  flex-wrap: wrap;
+  padding-bottom: 1rem;
+  margin-bottom: 1rem;
+  border-bottom: 1px solid var(--line-light);
+}
+
+.dept-page .dept-records-head .section-title {
+  margin-bottom: 0.15rem;
+}
+
+/* Inline search field */
+.dept-search {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex: 0 1 18rem;
+  min-width: 12rem;
+  min-height: 2.6rem;
+  padding: 0 0.8rem;
+  border: 1.5px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  color: var(--muted);
+  transition: border-color var(--transition-fast), box-shadow var(--transition-fast);
+}
+
+.dept-search:focus-within {
+  border-color: var(--company);
+  box-shadow: 0 0 0 3px var(--company-glow);
+}
+
+.dept-search > svg {
+  flex-shrink: 0;
+  color: var(--muted-light);
+}
+
+.dept-search input {
+  width: 100%;
+  min-width: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-size: 0.88rem;
+}
+
+.dept-search input::placeholder {
+  color: var(--muted-light);
+}
+
+.dept-search-clear {
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  width: 1.5rem;
+  height: 1.5rem;
+  padding: 0;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted-light);
+  cursor: pointer;
+  transition: background var(--transition-fast), color var(--transition-fast);
+}
+
+.dept-search-clear:hover {
+  background: var(--surface-2);
+  color: var(--ink);
+}
+
+/* Table — cleaner container + refined rows */
+.dept-page .dept-table-wrap {
+  border: 1px solid var(--line-light);
+  border-radius: var(--radius-md);
+  box-shadow: none;
+}
+
+.dept-page .dept-table thead {
+  background: var(--surface-2);
+}
+
+.dept-page .dept-table tbody tr {
+  transition: background var(--transition-fast);
+}
+
+.dept-page .dept-table tbody tr:hover {
+  background: var(--company-subtle);
+}
+
+.dept-page .dept-name-cell {
+  gap: 0.6rem;
+  font-weight: 600;
+}
+
+.dept-page .dept-avatar {
+  border-radius: 11px;
+}
+
+.dept-page .dept-desc-cell {
+  color: var(--muted);
+  max-width: 22rem;
+}
+
+.dept-page .dept-order-badge {
+  display: inline-grid;
+  place-items: center;
+  min-width: 1.9rem;
+  height: 1.9rem;
+  padding: 0 0.5rem;
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  color: var(--ink-soft);
+  font-size: 0.82rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.dept-page .dept-member-pill {
+  gap: 0.35rem;
+  padding: 0.28rem 0.7rem;
+  font-weight: 600;
+}
+
+.dept-page .dept-actions-col {
+  text-align: right;
+}
+
+.dept-page .dept-row-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.4rem;
+}
+
+.dept-icon-btn {
+  display: inline-grid;
+  place-items: center;
+  width: 2.2rem;
+  height: 2.2rem;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--muted);
+  cursor: pointer;
+  transition: background var(--transition-fast), color var(--transition-fast),
+    border-color var(--transition-fast), transform var(--transition-fast);
+}
+
+.dept-icon-btn:hover {
+  background: var(--soft);
+  border-color: #a8d5bd;
+  color: var(--company);
+  transform: translateY(-1px);
+}
+
+.dept-icon-btn--danger:hover {
+  background: var(--danger-bg);
+  border-color: #fecaca;
+  color: var(--danger);
+}
+
+/* Loading / empty / error states */
+.dept-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.65rem;
+  text-align: center;
+  color: var(--muted);
+}
+
+.dept-state-icon {
+  width: 3.25rem;
+  height: 3.25rem;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--surface-2);
+  color: var(--muted-light);
+}
+
+.dept-state-title {
+  margin: 0;
+  font-size: 0.92rem;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+/* ── Modal + dialog ─────────────────────────────────────────────── */
+.dept-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 600;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow-y: auto;
+  padding: 1.25rem;
+}
+
+.dept-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  border: 0;
+  background: rgba(6, 23, 18, 0.5);
+  backdrop-filter: blur(5px);
+  -webkit-backdrop-filter: blur(5px);
+  cursor: default;
+  animation: faceScanBackdropIn 0.2s ease;
+}
+
+.dept-dialog {
+  position: relative;
+  z-index: 1;
+  width: min(92vw, 460px);
+  max-height: calc(100vh - 2.5rem);
+  display: flex;
+  flex-direction: column;
+  border-radius: var(--radius-xl);
+  background: var(--surface);
+  border: 1px solid var(--line-light);
+  box-shadow: 0 40px 90px -20px rgba(6, 37, 27, 0.4), 0 12px 32px -8px rgba(6, 37, 27, 0.14);
+  animation: faceScanDialogIn 0.32s var(--face-scan-ease, cubic-bezier(0.16, 1, 0.3, 1));
+  overflow: hidden;
+}
+
+.dept-dialog--confirm {
+  width: min(92vw, 420px);
+}
+
+.dept-dialog-header {
+  display: flex;
+  align-items: center;
+  gap: 0.85rem;
+  flex-shrink: 0;
+  padding: 1.15rem 1.35rem;
+  border-bottom: 1px solid var(--line-light);
+  background: var(--surface);
+}
+
+.dept-dialog-icon {
+  width: 44px;
+  height: 44px;
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  border-radius: 13px;
+  background: linear-gradient(135deg, var(--company) 0%, var(--company-light) 100%);
+  color: #ffffff;
+  box-shadow: 0 6px 16px rgba(8, 100, 68, 0.28);
+}
+
+.dept-dialog-icon--danger {
+  background: linear-gradient(135deg, #dc2626 0%, #ef4444 100%);
+  box-shadow: 0 6px 16px rgba(220, 38, 38, 0.28);
+}
+
+.dept-dialog-header-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.dept-dialog-title {
+  margin: 0;
+  font-size: 1.08rem;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  line-height: 1.25;
+  color: var(--ink);
+}
+
+.dept-dialog-sub {
+  margin: 0.15rem 0 0;
+  font-size: 0.78rem;
+  font-weight: 500;
+  color: var(--muted);
+}
+
+.dept-dialog-close {
+  width: 38px;
+  height: 38px;
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  border-radius: 11px;
+  background: var(--surface-2);
+  border: 1px solid var(--line-light);
+  color: var(--muted);
+  cursor: pointer;
+  transition: background 0.18s ease, color 0.18s ease, border-color 0.18s ease;
+}
+
+.dept-dialog-close:hover:not(:disabled) {
+  background: var(--surface-3);
+  border-color: var(--line);
+  color: var(--ink);
+}
+
+.dept-dialog-close:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.dept-dialog-body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+  padding: 1.25rem 1.35rem;
+  overflow-y: auto;
+}
+
+.dept-field {
+  display: grid;
+  gap: 0.4rem;
+}
+
+.dept-field-label {
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.dept-input {
+  width: 100%;
+  min-width: 0;
+  border: 1.5px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  color: var(--ink);
+  padding: 0.65rem 0.85rem;
+  font: inherit;
+  font-size: 0.88rem;
+  outline: none;
+  transition: border-color var(--transition-fast), box-shadow var(--transition-fast);
+}
+
+.dept-input::placeholder {
+  color: var(--muted-light);
+}
+
+.dept-input:hover {
+  border-color: var(--muted-light);
+}
+
+.dept-input:focus {
+  border-color: var(--company);
+  box-shadow: 0 0 0 3px var(--company-glow);
+}
+
+.dept-field-hint {
+  font-size: 0.72rem;
+  color: var(--muted-light);
+}
+
+.dept-form-error {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  margin: 0;
+  padding: 0.7rem 0.85rem;
+  border-radius: var(--radius-md);
+  border: 1px solid #fecaca;
+  background: var(--danger-bg);
+  color: var(--danger);
+  font-size: 0.82rem;
+  font-weight: 500;
+  line-height: 1.45;
+  animation: faceScanFadeUp 0.25s ease;
+}
+
+.dept-form-error svg {
+  flex-shrink: 0;
+}
+
+.dept-dialog-footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.6rem;
+  flex-shrink: 0;
+  padding: 0.95rem 1.35rem;
+  border-top: 1px solid var(--line-light);
+  background: var(--surface);
+}
+
+.dept-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+  min-height: 2.7rem;
+  padding: 0.7rem 1.35rem;
+  border-radius: var(--radius-md);
+  border: 1.5px solid transparent;
+  font: inherit;
+  font-size: 0.88rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: transform var(--transition-fast), background var(--transition-fast),
+    border-color var(--transition-fast), box-shadow var(--transition-fast),
+    filter var(--transition-fast), color var(--transition-fast);
+  white-space: nowrap;
+}
+
+.dept-btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.dept-btn--ghost {
+  background: var(--surface);
+  border-color: var(--line);
+  color: var(--ink);
+}
+
+.dept-btn--ghost:hover:not(:disabled) {
+  background: var(--surface-2);
+  border-color: var(--muted-light);
+}
+
+.dept-btn--primary {
+  background: linear-gradient(135deg, var(--company) 0%, var(--company-light) 100%);
+  color: #ffffff;
+  box-shadow: 0 8px 22px rgba(8, 100, 68, 0.28);
+}
+
+.dept-btn--primary:hover:not(:disabled) {
+  transform: translateY(-1px);
+  box-shadow: 0 12px 30px rgba(8, 100, 68, 0.34);
+  filter: brightness(1.06);
+}
+
+.dept-btn--danger {
+  background: linear-gradient(135deg, #dc2626 0%, #ef4444 100%);
+  color: #ffffff;
+  box-shadow: 0 8px 22px rgba(220, 38, 38, 0.28);
+}
+
+.dept-btn--danger:hover:not(:disabled) {
+  transform: translateY(-1px);
+  box-shadow: 0 12px 30px rgba(220, 38, 38, 0.34);
+  filter: brightness(1.06);
+}
+
+.dept-btn-spinner {
+  width: 1rem;
+  height: 1rem;
+  border-radius: 50%;
+  border: 2.5px solid rgba(255, 255, 255, 0.35);
+  border-top-color: #ffffff;
+  animation: spin 0.8s linear infinite;
+}
+
+.dept-confirm-text {
+  margin: 0;
+  color: var(--ink);
+  font-size: 0.95rem;
+  line-height: 1.5;
+}
+
+.dept-confirm-text strong {
+  font-weight: 800;
+}
+
+.dept-confirm-hint {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.82rem;
+  line-height: 1.5;
+}
+
+.dept-btn--danger-ghost {
+  background: var(--surface);
+  border-color: var(--line);
+  color: var(--danger);
+}
+
+.dept-btn--danger-ghost:hover:not(:disabled) {
+  background: var(--danger-bg);
+  border-color: #fecaca;
+}
+
+/* Mobile card list — hidden on desktop, replaces the table on phones */
+.dept-mobile-list {
+  display: none;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.dept-mobile-card {
+  display: grid;
+  gap: 0.7rem;
+  padding: 0.9rem 1rem;
+  border: 1px solid var(--line-light);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  box-shadow: var(--shadow-sm);
+  transition: box-shadow var(--transition-base), border-color var(--transition-base);
+}
+
+.dept-mobile-card:hover {
+  border-color: var(--line);
+  box-shadow: var(--shadow-md);
+}
+
+.dept-mobile-top {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.65rem;
+  min-width: 0;
+}
+
+.dept-mobile-head {
+  min-width: 0;
+  flex: 1;
+}
+
+.dept-mobile-name {
+  margin: 0;
+  font-size: 0.95rem;
+  font-weight: 700;
+  color: var(--ink);
+  letter-spacing: -0.01em;
+  overflow-wrap: anywhere;
+}
+
+.dept-mobile-desc {
+  margin: 0.15rem 0 0;
+  font-size: 0.8rem;
+  color: var(--muted);
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.dept-mobile-meta {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.dept-mobile-actions {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.dept-mobile-actions .dept-btn {
+  flex: 1;
+  min-height: 2.5rem;
+  padding: 0.6rem 0.9rem;
+  font-size: 0.82rem;
+}
+
+@media (max-width: 768px) {
+  .dept-page .dept-desktop-only {
+    display: none;
+  }
+
+  .dept-mobile-list {
+    display: flex;
+  }
+}
+
+/* Dark theme overrides */
+:root[data-theme="dark"] .dept-page .dept-records-card,
+:root[data-theme="dark"] .dept-dialog {
+  background: var(--surface) !important;
+  border-color: var(--line) !important;
+}
+
+:root[data-theme="dark"] .dept-dialog-header,
+:root[data-theme="dark"] .dept-dialog-footer {
+  background: var(--surface) !important;
+  border-color: var(--line-light) !important;
+}
+
+:root[data-theme="dark"] .dept-search,
+:root[data-theme="dark"] .dept-input,
+:root[data-theme="dark"] .dept-icon-btn,
+:root[data-theme="dark"] .dept-btn--ghost {
+  background: var(--surface) !important;
+  border-color: var(--line) !important;
+  color: var(--ink) !important;
+}
+
+:root[data-theme="dark"] .dept-search:focus-within,
+:root[data-theme="dark"] .dept-input:focus {
+  border-color: var(--company) !important;
+}
+
+:root[data-theme="dark"] .dept-icon-btn:hover {
+  background: var(--soft) !important;
+  color: var(--company-light) !important;
+}
+
+:root[data-theme="dark"] .dept-icon-btn--danger:hover {
+  background: var(--danger-bg) !important;
+  color: #fca5a5 !important;
+}
+
+:root[data-theme="dark"] .dept-dialog-icon--danger {
+  background: rgba(220, 38, 38, 0.22) !important;
+  color: #fca5a5 !important;
+}
+
+:root[data-theme="dark"] .dept-form-error {
+  background: rgba(220, 38, 38, 0.18) !important;
+  border-color: rgba(242, 107, 107, 0.4) !important;
+  color: #fca5a5 !important;
+}
+
+@media (max-width: 640px) {
+  .dept-page {
+    gap: 0.9rem;
+  }
+
+  .dept-page .dept-records-card {
+    padding: 1rem;
+    border-radius: var(--radius-md);
+  }
+
+  .dept-page .dept-records-head {
+    gap: 0.75rem;
+  }
+
+  .dept-search {
+    flex: 1 1 100%;
+    max-width: none;
+  }
+}
+
+@media (max-width: 480px) {
+  .dept-modal {
+    align-items: flex-end;
+    padding: 0;
+  }
+
+  .dept-dialog {
+    width: 100%;
+    max-height: 92vh;
+    max-height: 92dvh;
+    border-radius: 22px 22px 0 0;
+    padding-bottom: env(safe-area-inset-bottom);
+    animation: faceScanSheetIn 0.32s var(--face-scan-ease, cubic-bezier(0.16, 1, 0.3, 1));
+  }
+
+  .dept-dialog-header {
+    padding: 1rem 1.15rem;
+  }
+
+  .dept-dialog-body {
+    padding: 1rem 1.15rem;
+  }
+
+  .dept-dialog-footer {
+    flex-direction: column-reverse;
+    align-items: stretch;
+    padding: 0.85rem 1.15rem;
+  }
+
+  .dept-btn {
+    width: 100%;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dept-page {
+    animation: none;
+  }
+
+  .dept-page .dept-records-card,
+  .dept-icon-btn,
+  .dept-btn,
+  .dept-dialog {
+    transition: none;
+    animation: none;
+  }
+
+  .dept-page .dept-records-card:hover,
+  .dept-icon-btn:hover {
+    transform: none;
+  }
+}

@@ -7,6 +7,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { dialog } from "@/components/common/dialog-manager";
 import type { AttendanceCorrectionRequest, AttendanceSnapshot, SessionUser } from "@/shared/types";
 import { useLanguage } from "@/app/lib/language-context";
+import { formatDateDisplay, formatDateTimeDisplay } from "@/lib/format/dates";
 
 function todayIso() {
   return new Intl.DateTimeFormat("en-CA", {
@@ -285,14 +286,14 @@ export default function AttendanceCorrectionPage({
     const html = `
       <div style="text-align:left;font-size:0.92rem;line-height:1.5;">
         <div style="display:flex;justify-content:space-between;gap:16px;padding:4px 0;"><span>👤 ${escapeHtml(t("corr.staff"))}</span><b>${escapeHtml(staff?.name || t("corr.unknown"))}</b></div>
-        <div style="display:flex;justify-content:space-between;gap:16px;padding:4px 0;"><span>📅 ${escapeHtml(t("corr.date"))}</span><b>${escapeHtml(request.date)}</b></div>
+        <div style="display:flex;justify-content:space-between;gap:16px;padding:4px 0;"><span>📅 ${escapeHtml(t("corr.date"))}</span><b>${escapeHtml(formatDateDisplay(request.date))}</b></div>
         <div style="display:flex;justify-content:space-between;gap:16px;padding:4px 0;"><span>🏷️ ${escapeHtml(t("corr.status"))}</span><b>${escapeHtml(statusLabel(request.status))}</b></div>
         <hr style="border:none;border-top:1px solid rgba(128,128,128,0.25);margin:8px 0;" />
         ${timeRows}
         <hr style="border:none;border-top:1px solid rgba(128,128,128,0.25);margin:8px 0;" />
         <div style="padding:4px 0;"><div style="opacity:0.7;">💬 ${escapeHtml(t("corr.reason"))}</div><div>${escapeHtml(request.reason)}</div></div>
         ${request.reviewedBy ? `<div style="display:flex;justify-content:space-between;gap:16px;padding:4px 0;"><span>🧑‍💼 ${escapeHtml(t("corr.reviewer"))}</span><b>${escapeHtml(request.reviewedBy)}</b></div>` : ""}
-        ${request.reviewedAt ? `<div style="display:flex;justify-content:space-between;gap:16px;padding:4px 0;"><span>🕒 ${escapeHtml(t("corr.reviewedAt"))}</span><b>${escapeHtml(new Date(request.reviewedAt).toLocaleString("en-GB", { timeZone: "Asia/Phnom_Penh" }))}</b></div>` : ""}
+        ${request.reviewedAt ? `<div style="display:flex;justify-content:space-between;gap:16px;padding:4px 0;"><span>🕒 ${escapeHtml(t("corr.reviewedAt"))}</span><b>${escapeHtml(formatDateTimeDisplay(request.reviewedAt))}</b></div>` : ""}
         ${request.managerComment ? `<div style="padding:4px 0;"><div style="opacity:0.7;">📝 ${escapeHtml(t("corr.commentLabel"))}</div><div>${escapeHtml(request.managerComment)}</div></div>` : ""}
       </div>`;
 
@@ -470,11 +471,11 @@ export default function AttendanceCorrectionPage({
                 className="correction-history-item correction-history-item--clickable"
                 key={request.id}
                 onClick={() => showCorrectionDetail(request)}
-                aria-label={`${t("corr.viewDetail")} ${request.date}`}
+                aria-label={`${t("corr.viewDetail")} ${formatDateDisplay(request.date)}`}
                 title={t("corr.viewDetail")}
               >
                 <span className={`pill ${request.status}`}>{statusLabel(request.status)}</span>
-                <span>{request.date}</span>
+                <span>{formatDateDisplay(request.date)}</span>
                 <span className="correction-history-item-times">
                   {[request.requestedCheckIn, request.requestedLunchOut, request.requestedAfternoonIn, request.requestedCheckOut]
                     .map((value) => value || "-")
@@ -525,7 +526,7 @@ export default function AttendanceCorrectionPage({
                     </div>
                     <div className="correction-review-field">
                       <span className="correction-review-label">{t("corr.date")}</span>
-                      <span>{request.date}</span>
+                      <span>{formatDateDisplay(request.date)}</span>
                     </div>
                     <div className="correction-review-field">
                       <span className="correction-review-label">{t("corr.morningInShort")}</span>
@@ -598,7 +599,7 @@ export default function AttendanceCorrectionPage({
               return (
                 <article className="correction-history-card" key={request.id}>
                   <div>
-                    <p className="item-title">{staff?.name || t("corr.unknown")} - {request.date}</p>
+                    <p className="item-title">{staff?.name || t("corr.unknown")} - {formatDateDisplay(request.date)}</p>
                     <p className="muted">{request.reason}</p>
                   </div>
                   <div className="correction-history-meta">

@@ -12,6 +12,7 @@ export const NAVIGATION_ITEMS: NavItem[] = [
   { title: "Attendance History", href: ROUTES.ATTENDANCE_HISTORY },
   { title: "Attendance Corrections", href: ROUTES.ATTENDANCE_CORRECTIONS },
   { title: "Staff", href: ROUTES.STAFF },
+  { title: "Departments", href: ROUTES.DEPARTMENTS },
   { title: "Schedules", href: ROUTES.SCHEDULES },
   { title: "Reports", href: ROUTES.REPORTS },
   { title: "Activities", href: ROUTES.ACTIVITIES },

@@ -15,6 +15,7 @@ import { staffKeys } from "../staff.keys";
 import { useStaff } from "../hooks/use-staff";
 import { dialog } from "@/components/common/dialog-manager";
 import { Trash2, Edit2, X, LayoutGrid, List, Search, Send } from "lucide-react";
+import { formatDateDisplay } from "@/lib/format/dates";
 
 type Translate = (key: TranslationKey) => string;
 
@@ -549,16 +550,16 @@ function computeStaffMonthStats(
   // Per-status record lists used to populate the list-view dropdowns.
   const presentOptions = presentRecords.map((r) => ({
     date: r.date,
-    label: `${r.date} · ${t("att.checkIn")} ${formatTime(r.checkIn)}`,
+    label: `${formatDateDisplay(r.date)} · ${t("att.checkIn")} ${formatTime(r.checkIn)}`,
   }));
   const lateOptions = lateRecords.map((r) => ({
     date: r.date,
-    label: `${r.date} · ${r.note || formatTime(r.checkIn)}`,
+    label: `${formatDateDisplay(r.date)} · ${r.note || formatTime(r.checkIn)}`,
   }));
-  const absentOptions = absentDates.map((date) => ({ date, label: date }));
+  const absentOptions = absentDates.map((date) => ({ date, label: formatDateDisplay(date) }));
   const earlyOptions = earlyRecords.map((r) => ({
     date: r.date,
-    label: `${r.date} · ${t("att.checkOut")} ${formatTime(r.checkOut)}`,
+    label: `${formatDateDisplay(r.date)} · ${t("att.checkOut")} ${formatTime(r.checkOut)}`,
   }));
   const joinEventOptions = joinEventRecords.map((r) => ({
     date: r.date,
@@ -587,13 +588,13 @@ function StaffDetailModal({
     [t("staff.department"), staff.department],
     [t("staff.role"), staffRoleText(staff, t)],
     [t("staff.employmentStatusLabel"), t(EMPLOYMENT_STATUSES.find((s) => s.value === normalizeEmploymentStatus(staff.employmentStatus))?.labelKey ?? "staff.statusActive")],
-    [t("staff.joinedSince"), stats.joinDate],
-    [t("staff.startDate"), staff.startDate || "-"],
-    [t("staff.endDate"), staff.endDate || "-"],
+    [t("staff.joinedSince"), formatDateDisplay(stats.joinDate)],
+    [t("staff.startDate"), formatDateDisplay(staff.startDate)],
+    [t("staff.endDate"), formatDateDisplay(staff.endDate)],
     [t("staff.email"), staff.email || "-"],
     [t("staff.phone"), staff.phone || "-"],
     [t("staff.gender"), staff.gender || "-"],
-    [t("staff.dateOfBirth"), staff.dateOfBirth || "-"],
+    [t("staff.dateOfBirth"), formatDateDisplay(staff.dateOfBirth)],
     [t("staff.address"), staff.address || "-"],
   ];
 
@@ -1035,15 +1036,15 @@ export default function StaffPage() {
               </div>
               <div style={{ padding: "0.5rem 0.65rem", background: "var(--surface)", borderRadius: "10px", border: "1px solid var(--border)" }}>
                 <p style={{ margin: 0, fontSize: "0.65rem", fontWeight: 700, color: "var(--muted)", textTransform: "uppercase", letterSpacing: "0.05em" }}>{t("staff.joinedSince")}</p>
-                <p style={{ margin: "2px 0 0", fontSize: "0.85rem", fontWeight: 600, color: "var(--ink)" }}>{stats.joinDate}</p>
+                <p style={{ margin: "2px 0 0", fontSize: "0.85rem", fontWeight: 600, color: "var(--ink)" }}>{formatDateDisplay(stats.joinDate)}</p>
               </div>
               <div style={{ padding: "0.5rem 0.65rem", background: "var(--surface)", borderRadius: "10px", border: "1px solid var(--border)" }}>
                 <p style={{ margin: 0, fontSize: "0.65rem", fontWeight: 700, color: "var(--muted)", textTransform: "uppercase", letterSpacing: "0.05em" }}>{t("staff.startDate")}</p>
-                <p style={{ margin: "2px 0 0", fontSize: "0.85rem", fontWeight: 600, color: "var(--ink)" }}>{staff.startDate || "-"}</p>
+                <p style={{ margin: "2px 0 0", fontSize: "0.85rem", fontWeight: 600, color: "var(--ink)" }}>{formatDateDisplay(staff.startDate)}</p>
               </div>
               <div style={{ padding: "0.5rem 0.65rem", background: "var(--surface)", borderRadius: "10px", border: "1px solid var(--border)" }}>
                 <p style={{ margin: 0, fontSize: "0.65rem", fontWeight: 700, color: "var(--muted)", textTransform: "uppercase", letterSpacing: "0.05em" }}>{t("staff.endDate")}</p>
-                <p style={{ margin: "2px 0 0", fontSize: "0.85rem", fontWeight: 600, color: "var(--ink)" }}>{staff.endDate || "-"}</p>
+                <p style={{ margin: "2px 0 0", fontSize: "0.85rem", fontWeight: 600, color: "var(--ink)" }}>{formatDateDisplay(staff.endDate)}</p>
               </div>
             </div>
 
@@ -1052,7 +1053,7 @@ export default function StaffPage() {
                 {staff.email && <p style={{ margin: 0 }}><strong>{t("staff.email")}:</strong> {staff.email}</p>}
                 {staff.phone && <p style={{ margin: 0 }}><strong>{t("staff.phone")}:</strong> {staff.phone}</p>}
                 {staff.gender && <p style={{ margin: 0 }}><strong>{t("staff.gender")}:</strong> {staff.gender}</p>}
-                {staff.dateOfBirth && <p style={{ margin: 0 }}><strong>{t("staff.dob")}:</strong> {staff.dateOfBirth}</p>}
+                {staff.dateOfBirth && <p style={{ margin: 0 }}><strong>{t("staff.dob")}:</strong> {formatDateDisplay(staff.dateOfBirth)}</p>}
                 {staff.address && <p style={{ margin: 0 }}><strong>{t("staff.address")}:</strong> {staff.address}</p>}
               </div>
             )}
@@ -1246,15 +1247,15 @@ export default function StaffPage() {
                   </div>
                   <div style={{ padding: "0.5rem 0.65rem", background: "var(--surface)", borderRadius: "10px", border: "1px solid var(--border)" }}>
                     <p style={{ margin: 0, fontSize: "0.65rem", fontWeight: 700, color: "var(--muted)", textTransform: "uppercase", letterSpacing: "0.05em" }}>{t("staff.joinedSince")}</p>
-                    <p style={{ margin: "2px 0 0", fontSize: "0.85rem", fontWeight: 600, color: "var(--ink)" }}>{stats.joinDate}</p>
+                    <p style={{ margin: "2px 0 0", fontSize: "0.85rem", fontWeight: 600, color: "var(--ink)" }}>{formatDateDisplay(stats.joinDate)}</p>
                   </div>
                   <div style={{ padding: "0.5rem 0.65rem", background: "var(--surface)", borderRadius: "10px", border: "1px solid var(--border)" }}>
                     <p style={{ margin: 0, fontSize: "0.65rem", fontWeight: 700, color: "var(--muted)", textTransform: "uppercase", letterSpacing: "0.05em" }}>{t("staff.startDate")}</p>
-                    <p style={{ margin: "2px 0 0", fontSize: "0.85rem", fontWeight: 600, color: "var(--ink)" }}>{staff.startDate || "-"}</p>
+                    <p style={{ margin: "2px 0 0", fontSize: "0.85rem", fontWeight: 600, color: "var(--ink)" }}>{formatDateDisplay(staff.startDate)}</p>
                   </div>
                   <div style={{ padding: "0.5rem 0.65rem", background: "var(--surface)", borderRadius: "10px", border: "1px solid var(--border)" }}>
                     <p style={{ margin: 0, fontSize: "0.65rem", fontWeight: 700, color: "var(--muted)", textTransform: "uppercase", letterSpacing: "0.05em" }}>{t("staff.endDate")}</p>
-                    <p style={{ margin: "2px 0 0", fontSize: "0.85rem", fontWeight: 600, color: "var(--ink)" }}>{staff.endDate || "-"}</p>
+                    <p style={{ margin: "2px 0 0", fontSize: "0.85rem", fontWeight: 600, color: "var(--ink)" }}>{formatDateDisplay(staff.endDate)}</p>
                   </div>
                   <div style={{ padding: "0.5rem 0.65rem", background: "var(--surface)", borderRadius: "10px", border: "1px solid var(--border)" }}>
                     <p style={{ margin: 0, fontSize: "0.65rem", fontWeight: 700, color: "var(--muted)", textTransform: "uppercase", letterSpacing: "0.05em" }}>{t("staff.employmentStatusLabel")}</p>
@@ -1289,7 +1290,7 @@ export default function StaffPage() {
                     {staff.email && <p style={{ margin: 0 }}><strong>{t("staff.email")}:</strong> {staff.email}</p>}
                     {staff.phone && <p style={{ margin: 0 }}><strong>{t("staff.phone")}:</strong> {staff.phone}</p>}
                     {staff.gender && <p style={{ margin: 0 }}><strong>{t("staff.gender")}:</strong> {staff.gender}</p>}
-                    {staff.dateOfBirth && <p style={{ margin: 0 }}><strong>{t("staff.dob")}:</strong> {staff.dateOfBirth}</p>}
+                    {staff.dateOfBirth && <p style={{ margin: 0 }}><strong>{t("staff.dob")}:</strong> {formatDateDisplay(staff.dateOfBirth)}</p>}
                     {staff.address && <p style={{ margin: 0 }}><strong>{t("staff.address")}:</strong> {staff.address}</p>}
                   </div>
                 )}
@@ -1410,9 +1411,9 @@ export default function StaffPage() {
                               </select>
                             </div>
                           </td>
-                          <td>{stats.joinDate}</td>
-                          <td>{staff.startDate || "-"}</td>
-                          <td>{staff.endDate || "-"}</td>
+                          <td>{formatDateDisplay(stats.joinDate)}</td>
+                          <td>{formatDateDisplay(staff.startDate)}</td>
+                          <td>{formatDateDisplay(staff.endDate)}</td>
                           {ATTENDANCE_STATUS_OPTIONS.map((o) => (
                             <td key={o.value}>
                               <span
