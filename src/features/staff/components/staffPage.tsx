@@ -147,12 +147,15 @@ function ProfileEditModal({
   staff,
   actorUserId,
   canChangeStatus,
+  restrictToCore,
   onClose,
   onSaved,
 }: {
   staff: StaffMember;
   actorUserId?: string;
   canChangeStatus?: boolean;
+  /** Super admin may only edit start date, end date, department and status. */
+  restrictToCore?: boolean;
   onClose: () => void;
   onSaved: (updated: StaffMember) => void;
 }) {
@@ -215,18 +218,26 @@ function ProfileEditModal({
       const fd = new FormData();
       fd.append("staffId", staff.id);
       fd.append("actorUserId", actorUserId || "");
-      if (photoFile) fd.append("photo", photoFile);
-      fd.append("email", form.email);
-      fd.append("phone", form.phone);
-      fd.append("gender", form.gender);
-      fd.append("dateOfBirth", form.dateOfBirth);
-      fd.append("address", form.address);
-      fd.append("role", form.role);
-      fd.append("employeeType", form.employeeType);
-      fd.append("employmentStatus", form.employmentStatus);
-      fd.append("startDate", form.startDate);
-      fd.append("endDate", form.endDate);
-      fd.append("departmentId", form.departmentId);
+      // Super admin may only edit start date, end date, department and status.
+      if (restrictToCore) {
+        fd.append("employmentStatus", form.employmentStatus);
+        fd.append("startDate", form.startDate);
+        fd.append("endDate", form.endDate);
+        fd.append("departmentId", form.departmentId);
+      } else {
+        if (photoFile) fd.append("photo", photoFile);
+        fd.append("email", form.email);
+        fd.append("phone", form.phone);
+        fd.append("gender", form.gender);
+        fd.append("dateOfBirth", form.dateOfBirth);
+        fd.append("address", form.address);
+        fd.append("role", form.role);
+        fd.append("employeeType", form.employeeType);
+        fd.append("employmentStatus", form.employmentStatus);
+        fd.append("startDate", form.startDate);
+        fd.append("endDate", form.endDate);
+        fd.append("departmentId", form.departmentId);
+      }
       const res = await fetch("/api/v1/staff-profile", { method: "PATCH", body: fd });
       const data = await res.json().catch(() => ({}) as { staff?: StaffMember; error?: string });
       if (!res.ok) throw new Error(data.error || "Failed to save");
@@ -262,7 +273,7 @@ function ProfileEditModal({
         <h2 style={{ margin: "0 0 1rem", fontSize: "1.2rem", fontWeight: 700 }}>{t("staff.editProfile")}</h2>
 
         {/* Photo Upload */}
-        <div style={{ display: "flex", alignItems: "center", gap: "1rem", marginBottom: "1.25rem" }}>
+        {!restrictToCore && <div style={{ display: "flex", alignItems: "center", gap: "1rem", marginBottom: "1.25rem" }}>
           <div
             onClick={() => fileRef.current?.click()}
             style={{
@@ -311,10 +322,11 @@ function ProfileEditModal({
             style={{ display: "none" }}
             onChange={handlePhotoChange}
           />
-        </div>
+        </div>}
 
         {/* Detail Fields */}
         <div style={{ display: "grid", gap: "0.75rem" }}>
+          {!restrictToCore && <>
           <div className="field">
             <label>{t("staff.email")}</label>
             <input
@@ -361,6 +373,7 @@ function ProfileEditModal({
               <input value={form.role} disabled readOnly />
             </div>
           </div>
+          </>}
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "0.75rem" }}>
             <div className="field">
               <label>{t("staff.startDate")}</label>
@@ -405,7 +418,7 @@ function ProfileEditModal({
               ))}
             </select>
           </div>
-          <div className="field">
+          {!restrictToCore && <div className="field">
             <label>{t("staff.address")}</label>
             <textarea
               value={form.address}
@@ -414,7 +427,7 @@ function ProfileEditModal({
               rows={2}
               style={{ resize: "vertical" }}
             />
-          </div>
+          </div>}
         </div>
 
         {/* Actions */}
@@ -973,8 +986,8 @@ export default function StaffPage() {
         )}
       </header>
 
-      {/* ── Current user's own card (HR / Staff) – always at the top ── */}
-      {myStaffCard && (() => {
+      {/* ── Current user's own card (Staff / Intern only) – always at the top ── */}
+      {myStaffCard && (currentUser?.role === "staff" || currentUser?.role === "intern") && (() => {
         const staff = myStaffCard;
         const stats = monthStatsById.get(staff.id) ?? computeStaffMonthStats(staff, snapshot, selectedMonth, todayStr, isPastCutoffToday, t, statsContext, monthSystemDays);
 
@@ -1501,6 +1514,7 @@ export default function StaffPage() {
           staff={editingStaff}
           actorUserId={currentUser?.id}
           canChangeStatus={canChangeStatus}
+          restrictToCore={currentUser?.role === "super_admin" || currentUser?.role === "admin" || currentUser?.role === "boss" || currentUser?.role === "hr"}
           onClose={() => setEditingStaff(null)}
           onSaved={handleProfileSaved}
         />

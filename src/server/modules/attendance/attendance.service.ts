@@ -18,6 +18,7 @@ import { validateAttendanceToken } from "@/server/modules/attendance/attendance-
 import { calculateAttendanceStatus } from "@/server/modules/attendance/attendance-status";
 import { sendAttendanceTelegramAlert } from "@/server/integrations/telegram";
 import { validateOfficeLocation } from "@/server/modules/attendance/utils/office-location";
+import { getEventLateAfterMinutes } from "@/server/modules/attendance/utils/attendanceData";
 
 /** Result of a successful scan. */
 export interface ScanResult {
@@ -97,7 +98,7 @@ async function getActiveSchedule() {
       morningCheckInTime: "08:00",
       lateAfter: "08:15",
       lunchCheckOutTime: "12:00",
-      afternoonCheckInTime: "13:00",
+      afternoonCheckInTime: "12:30",
       endOfDayCheckOutTime: "17:00",
       absentDetectionTime: "09:00",
       workingDays: "1,2,3,4,5",
@@ -253,8 +254,8 @@ function isScanError(value: AttendanceEventType | ScanError): value is ScanError
  *
  * Time windows (from company schedule):
  *   - 08:00-12:00  -> MORNING_IN
- *   - 12:00-13:00  -> LUNCH_OUT
- *   - 13:00-17:00  -> AFTERNOON_IN
+ *   - 12:00-12:30  -> LUNCH_OUT
+ *   - 12:30-17:00  -> AFTERNOON_IN
  *   - 17:00+       -> END_OF_DAY_OUT
  *
  * Returns the event type to record, or a ScanError if the scan is invalid
@@ -276,7 +277,7 @@ function determineEventForScan(
 ): AttendanceEventType | ScanError {
   const morningStart = timeToMinutes(schedule.morningCheckInTime); // 08:00
   const lunchStart = timeToMinutes(schedule.lunchCheckOutTime); // 12:00
-  const afternoonStart = timeToMinutes(schedule.afternoonCheckInTime); // 13:00
+  const afternoonStart = timeToMinutes(schedule.afternoonCheckInTime); // 12:30
   const endOfDayStart = timeToMinutes(schedule.endOfDayCheckOutTime); // 17:00
 
   // Determine the event whose time window currently contains the scan time.
@@ -356,11 +357,12 @@ function determineEventForScan(
   // Check if late or early and require reason.
   //
   // A late check-in (morning OR afternoon) needs an explanation. The afternoon
-  // grace period mirrors the morning's (lateAfter minus the morning start),
-  // applied to the afternoon check-in start time.
+  // Late threshold comes from the shared Afternoon Session rule (Late after
+  // 13:10) so every check-in feature classifies it identically.
   const lateAfter = timeToMinutes(schedule.lateAfter);
-  const graceMinutes = Math.max(0, lateAfter - morningStart);
-  const afternoonLateAfter = timeToMinutes(schedule.afternoonCheckInTime) + graceMinutes;
+  const afternoonLateAfter =
+    getEventLateAfterMinutes(AttendanceEventType.AFTERNOON_IN) ??
+    timeToMinutes(schedule.afternoonCheckInTime);
 
   let isLateOrEarly = false;
   if (selectedEvent === AttendanceEventType.MORNING_IN && scanMinutes > lateAfter) {

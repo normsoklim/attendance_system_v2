@@ -14,6 +14,7 @@ cloudinary.config({
   api_secret: process.env.CLOUDINARY_API_SECRET,
 });
 
+
 function normalizeEmployeeType(value?: string | null): EmployeeType {
   return value === "intern" || value === "probation" || value === "regular" ? value : "regular";
 }
@@ -233,21 +234,37 @@ export async function PATCH(request: NextRequest) {
     data:  { status: nextEmploymentStatus },
   });
 
+  // HR, admin, boss and super admin editing another user may only change start
+  // date, end date, department and status — every other profile field is left
+  // untouched.
+  const restrictToCore =
+    (actorRoleName === RoleName.SUPER_ADMIN ||
+      actorRoleName === RoleName.ADMIN ||
+      actorRoleName === RoleName.BOSS ||
+      actorRoleName === RoleName.HR) &&
+    actorUserId !== staffId;
+  const profileUpdateData = restrictToCore
+    ? {
+        startDate: startDate || null,
+        endDate: endDate || null,
+      }
+    : {
+        email,
+        phone,
+        gender,
+        dateOfBirth,
+        address,
+        position: role,
+        employeeType: normalizeEmployeeType(employeeType),
+        startDate: startDate || null,
+        endDate: endDate || null,
+        ...(photoUrl !== undefined && { photoUrl }),
+      };
+
   // Upsert profile in Neon
   const updatedProfile = await prisma.profile.upsert({
     where: { userId: staffId },
-    update: {
-      email,
-      phone,
-      gender,
-      dateOfBirth,
-      address,
-      position: role,
-      employeeType: normalizeEmployeeType(employeeType),
-      startDate: startDate || null,
-      endDate: endDate || null,
-      ...(photoUrl !== undefined && { photoUrl }),
-    },
+    update: profileUpdateData,
     create: {
       userId:     staffId,
       name:       user.name,

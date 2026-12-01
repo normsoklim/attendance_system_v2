@@ -7,7 +7,7 @@
 //
 //   morningCheckInTime  -> MORNING_IN      (08:00 - before lunch)
 //   lunchCheckOutTime   -> LUNCH_OUT       (12:00 - before afternoon)
-//   afternoonCheckInTime-> AFTERNOON_IN    (13:00 - before end of day)
+//   afternoonCheckInTime-> AFTERNOON_IN    (12:30 - before end of day)
 //   endOfDayCheckOutTime-> END_OF_DAY_OUT  (17:00 onwards)
 //
 // Before the morning start time no action is available (too early).
@@ -27,7 +27,7 @@ export type AttendanceScheduleTimes = {
 export const DEFAULT_ATTENDANCE_SCHEDULE: AttendanceScheduleTimes = {
   morningCheckInTime: "08:00",
   lunchCheckOutTime: "12:00",
-  afternoonCheckInTime: "13:00",
+  afternoonCheckInTime: "12:30",
   endOfDayCheckOutTime: "17:00",
 };
 

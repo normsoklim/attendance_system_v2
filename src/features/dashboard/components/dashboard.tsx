@@ -52,7 +52,6 @@ import {
 import type {
   AttendanceRecord,
   AttendanceSnapshot,
-  StaffMember,
 } from "@/shared/types";
 import { LEAVE_TYPE_LABELS } from "@/shared/types";
 import { useSession } from "@/app/lib/session-context";
@@ -1055,6 +1054,62 @@ export default function Dashboard({ snapshot }: { snapshot: AttendanceSnapshot }
               })}
             </tbody>
           </table>
+        </div>
+
+        {/* 4.3 Attendance Table — mobile card list (shown instead of the table on small screens) */}
+        <div className="dashboard-attendance-mobile-list">
+          {paginatedRows.map(({ staff, record, finalStatus, workingHours }) => (
+            <article key={staff.id} className="dashboard-attendance-mobile-card">
+              <div className="dashboard-attendance-mobile-head">
+                <div className="staff-line">
+                  {staff.photoUrl ? (
+                    <Image
+                      className="avatar-photo"
+                      src={staff.photoUrl}
+                      alt={staff.name}
+                      width={40}
+                      height={40}
+                    />
+                  ) : (
+                    <span className="avatar">{getStaffInitials(staff.name)}</span>
+                  )}
+                  <div className="staff-line-meta">
+                    <p className="item-title">{staff.name}</p>
+                    <p className="muted staff-line-dept">{staff.department}</p>
+                  </div>
+                </div>
+                <span className={`pill ${finalStatus !== "-" ? statusClass(finalStatus) : "pending"}`}>
+                  {statusLabel(finalStatus)}
+                </span>
+              </div>
+              <div className="dashboard-attendance-mobile-grid">
+                <div>
+                  <span>{t("dash.checkIn")}</span>
+                  <strong>{formatTime(record?.morningIn || record?.checkIn)}</strong>
+                </div>
+                <div>
+                  <span>{t("dash.lunchOut")}</span>
+                  <strong>{formatTime(record?.lunchOut)}</strong>
+                </div>
+                <div>
+                  <span>{t("dash.afternoonIn")}</span>
+                  <strong>{formatTime(record?.afternoonIn)}</strong>
+                </div>
+                <div>
+                  <span>{t("dash.checkOut")}</span>
+                  <strong>{formatTime(record?.endOut || record?.checkOut)}</strong>
+                </div>
+                <div>
+                  <span>{t("dash.workingHours")}</span>
+                  <strong>
+                    {workingHours && workingHours.isComplete
+                      ? formatWorkingHours(workingHours.totalMinutes)
+                      : "—"}
+                  </strong>
+                </div>
+              </div>
+            </article>
+          ))}
         </div>
 
         {/* Pagination */}

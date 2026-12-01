@@ -285,7 +285,7 @@ model CompanySchedule {
   morningCheckInTime   String   @default("08:00")
   lateAfter            String   @default("08:15")
   lunchCheckOutTime    String   @default("12:00")
-  afternoonCheckInTime String   @default("13:00")
+  afternoonCheckInTime String   @default("12:30")
   endOfDayCheckOutTime String   @default("17:00")
   absentDetectionTime  String   @default("09:00")
   workingDays          String   @default("1,2,3,4,5")

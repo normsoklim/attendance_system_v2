@@ -246,33 +246,20 @@ export default function ProfilePage({
       </header>
 
       <div className="card profile-card" style={{ display: "grid", gap: "1rem" }}>
-        <div style={{ display: "flex", alignItems: "center", gap: "1rem", flexWrap: "wrap" }}>
+        <div className="profile-hero">
           <button
             type="button"
             onClick={() => editing && fileRef.current?.click()}
-            style={{
-              width: 96,
-              height: 96,
-              borderRadius: 20,
-              overflow: "hidden",
-              background: "var(--soft)",
-              border: "2px solid var(--line-light)",
-              display: "grid",
-              placeItems: "center",
-              color: "var(--company)",
-              fontWeight: 800,
-              fontSize: "1.6rem",
-              position: "relative",
-            }}
+            className="profile-avatar"
             title={editing ? t("profile.uploadPhoto") : t("profile.profileImage")}
           >
             {preview ? (
-              <Image src={preview} alt={profile.name} width={96} height={96} style={{ width: "100%", height: "100%", borderRadius: "inherit", objectFit: "cover" }} />
+              <Image src={preview} alt={profile.name} width={96} height={96} />
             ) : (
               currentUser.name.charAt(0).toUpperCase()
             )}
             {editing && (
-              <span style={{ position: "absolute", right: 6, bottom: 6, display: "grid", placeItems: "center", width: 28, height: 28, borderRadius: 8, background: "rgba(8,100,68,0.9)", color: "#fff" }}>
+              <span className="profile-avatar-camera">
                 <Camera size={15} />
               </span>
             )}
@@ -295,26 +282,19 @@ export default function ProfilePage({
               setPreview(URL.createObjectURL(file));
             }}
           />
-          <div>
-            <p className="item-title" style={{ fontSize: "1.05rem" }}>{profile.name}</p>
+          <div className="profile-hero-copy">
+            <p className="item-title profile-hero-name">{profile.name}</p>
             <p className="muted">{isIntern ? t("profile.intern") : (profile.position || roleLabel)}</p>
           </div>
-          <div style={{ marginLeft: "auto", display: "flex", alignItems: "center", gap: "0.5rem", flexWrap: "wrap" }}>
+          <div className="profile-hero-actions">
             <span
+              className="profile-status-pill"
               style={{
-                display: "inline-flex",
-                alignItems: "center",
-                gap: "0.35rem",
-                padding: "0.3rem 0.7rem",
-                borderRadius: 999,
-                fontSize: "0.78rem",
-                fontWeight: 700,
                 color: statusColor(profile.employmentStatus),
-                background: "var(--surface-2)",
                 border: `1px solid ${statusColor(profile.employmentStatus)}`,
               }}
             >
-              <span style={{ width: 8, height: 8, borderRadius: "50%", background: statusColor(profile.employmentStatus) }} />
+              <span className="profile-status-dot" style={{ background: statusColor(profile.employmentStatus) }} />
               {statusLabel(profile.employmentStatus)}
             </span>
             {editing ? (
@@ -402,7 +382,7 @@ export default function ProfilePage({
               <textarea id="profile-bio" rows={4} value={profile.bio || ""} onChange={(event) => updateField("bio", event.target.value)} placeholder={t("profile.bioPlaceholder")} />
             </div>
 
-            <button className="btn" type="button" onClick={saveProfile} disabled={saving} style={{ justifyContent: "center" }}>
+            <button className="btn profile-save-btn" type="button" onClick={saveProfile} disabled={saving}>
               <Save size={18} /> {saving ? t("profile.saving") : t("profile.saveProfile")}
             </button>
           </>

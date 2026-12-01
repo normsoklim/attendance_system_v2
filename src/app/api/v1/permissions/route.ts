@@ -229,9 +229,10 @@ export async function POST(request: Request) {
     if (
       staffRoleName !== RoleName.STAFF &&
       staffRoleName !== RoleName.HR &&
-      staffRoleName !== RoleName.ADMIN
+      staffRoleName !== RoleName.ADMIN &&
+      staffRoleName !== RoleName.SUPER_ADMIN
     ) {
-      return jsonError("Only staff, HR and admin can request permission.", 403);
+      return jsonError("Only staff, HR, admin and super admin can request permission.", 403);
     }
 
     const finalToDate = toDate || returnDate || addDaysIso(fromDate!, Math.ceil(days) - 1);
@@ -298,8 +299,13 @@ export async function PATCH(request: Request) {
       return Response.json({ snapshot: await publicSnapshot() });
     }
 
-    if (body.actorRole !== "boss" && body.actorRole !== "hr" && body.actorRole !== "super_admin") {
-      return jsonError("Only boss, HR, or super admin role can approve or reject permission.", 403);
+    if (
+      body.actorRole !== "boss" &&
+      body.actorRole !== "hr" &&
+      body.actorRole !== "admin" &&
+      body.actorRole !== "super_admin"
+    ) {
+      return jsonError("Only boss, HR, admin or super admin role can approve or reject permission.", 403);
     }
 
     if (!body.id || !body.status || !["approved", "rejected", "pending"].includes(body.status)) {

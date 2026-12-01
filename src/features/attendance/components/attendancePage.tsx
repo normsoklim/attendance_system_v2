@@ -267,6 +267,13 @@ export default function AttendancePage({
   );
   const alreadyCheckedIn  = !!todayRecord?.morningIn;
   const alreadyCheckedOut = !!todayRecord?.endOut;
+  const hasAfternoonIn    = !!todayRecord?.afternoonIn;
+  // A check-in is only fully complete once BOTH the morning and afternoon
+  // check-ins are recorded. This keeps the check-in button enabled in the
+  // afternoon so an employee who already checked in this morning can still
+  // record their afternoon check-in (the backend picks the right event from
+  // the current time window).
+  const checkInComplete   = alreadyCheckedIn && hasAfternoonIn;
 
   // Early check-out is offered once the employee has checked in, has not yet
   // checked out, and it is still before the scheduled end-of-day time.
@@ -1245,10 +1252,10 @@ export default function AttendancePage({
             className="btn quick-checkin"
             type="button"
             onClick={() => handleQuickAttendance("check-in")}
-            disabled={busy || alreadyCheckedIn}
+            disabled={busy || checkInComplete}
           >
             <CheckCircle2 size={18} />
-            {alreadyCheckedIn ? t("att.checkedIn") : t("att.quickCheckIn")}
+            {checkInComplete ? t("att.checkedIn") : t("att.quickCheckIn")}
           </button>
           <button
             className="btn quick-checkout"

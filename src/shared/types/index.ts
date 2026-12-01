@@ -227,7 +227,6 @@ export type PageType =
   | "my-permission"
   | "report"
   | "report-backup"
-  | "admins"
   | "reset-password"
   | "profile"
   | "super-admin-roles";
@@ -237,6 +236,5 @@ export const FULL_SNAPSHOT_PAGES: PageType[] = [
   "attendance-history",
   "staff",
   "report",
-  "admins",
   "super-admin-roles",
 ];

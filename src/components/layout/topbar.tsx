@@ -15,7 +15,6 @@ import {
   Menu,
   Moon,
   Search,
-  ShieldCheck,
   Sun,
   User,
   UserCircle,
@@ -93,13 +92,6 @@ const SEARCH_PAGES = [
     group: "Management",
     icon: Users,
     keywords: ["employees", "people", "team", "interns"],
-  },
-  {
-    page: "admins" as PageType,
-    label: "Role",
-    group: "Management",
-    icon: ShieldCheck,
-    keywords: ["roles", "admins", "performance"],
   },
   {
     page: "super-admin-roles" as PageType,

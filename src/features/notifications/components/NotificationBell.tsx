@@ -2,7 +2,7 @@
 
 "use client";
 
-import { Bell, Check, CheckCircle2, Clock, FilePenLine, Eye, XCircle } from "lucide-react";
+import { AlertTriangle, Bell, Check, CheckCircle2, Clock, FilePenLine, Eye, XCircle } from "lucide-react";
 import { useState, useRef, useEffect, useMemo } from "react";
 import type { AttendanceSnapshot, SessionUser } from "@/shared/types";
 import { LEAVE_TYPE_LABELS } from "@/shared/types";
@@ -16,6 +16,7 @@ type NotificationItem = {
     | "attendance-late"
     | "attendance-checkin"
     | "attendance-checkout"
+    | "attendance-missed"
     | "permission-request"
     | "permission-approved"
     | "permission-rejected"
@@ -88,6 +89,8 @@ function getNotificationIcon(type: NotificationItem["type"]) {
       return <CheckCircle2 size={16} />;
     case "attendance-checkout":
       return <CheckCircle2 size={16} />;
+    case "attendance-missed":
+      return <AlertTriangle size={16} />;
     case "permission-request":
     case "correction-request":
     case "correction-submitted":
@@ -111,6 +114,8 @@ function getNotificationColor(type: NotificationItem["type"]): string {
     case "permission-request":
     case "correction-request":
       return "#d97706";
+    case "attendance-missed":
+      return "#dc2626";
     case "attendance-checkin":
     case "permission-approved":
     case "correction-approved":
@@ -133,6 +138,50 @@ function leaveTypeLabel(leaveType?: string) {
   return LEAVE_TYPE_LABELS[leaveType as keyof typeof LEAVE_TYPE_LABELS] || leaveType;
 }
 
+// Required-scan deadlines (minutes since midnight) mirroring the default company
+// schedule. After a deadline passes without a matching record the scan is treated
+// as forgotten: morning check-in before 12:00, lunch check-out before 12:30, and
+// afternoon check-in / end-of-day check-out before 17:00.
+const MISSED_SCAN_DEADLINES = {
+  morningIn: { minutes: 12 * 60, time: "12:00", label: "Morning Check-In" },
+  lunchOut: { minutes: 12 * 60 + 30, time: "12:30", label: "Lunch Check-Out" },
+  afternoonIn: { minutes: 17 * 60, time: "17:00", label: "Afternoon Check-In" },
+  endOut: { minutes: 17 * 60, time: "17:00", label: "End-of-Day Check-Out" },
+};
+
+/** Current Phnom Penh time expressed as minutes since midnight. */
+function phnomPenhMinutesNow(): number {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Phnom_Penh",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  })
+    .formatToParts(new Date())
+    .reduce((acc, p) => ({ ...acc, [p.type]: p.value }), {} as Record<string, string>);
+  return Number(parts.hour) * 60 + Number(parts.minute);
+}
+
+/** ISO timestamp for today's Phnom Penh date at the given "HH:MM" local time. */
+function phnomPenhTodayAt(hhmm: string): string {
+  const date = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Phnom_Penh",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date());
+  return new Date(`${date}T${hhmm}:00+07:00`).toISOString();
+}
+
+/** Returns true when the given Phnom Penh ISO date falls on a weekend. */
+function isWeekendPhnomPenh(dateIso: string): boolean {
+  const weekday = new Intl.DateTimeFormat("en-US", {
+    timeZone: "Asia/Phnom_Penh",
+    weekday: "long",
+  }).format(new Date(`${dateIso}T12:00:00+07:00`));
+  return weekday === "Saturday" || weekday === "Sunday";
+}
+
 export default function NotificationBell({
   snapshot,
   currentUser,
@@ -150,7 +199,9 @@ export default function NotificationBell({
 
   const isBoss = currentUser?.role === "boss";
   const isHR = currentUser?.role === "hr";
-  const isPrivileged = isBoss || isHR || currentUser?.role === "super_admin";
+  const isAdmin = currentUser?.role === "admin";
+  const isPrivileged =
+    isBoss || isHR || isAdmin || currentUser?.role === "super_admin";
   // Everyone else who is linked to a staff profile sees only their own activity.
   const isRegularUser = !isPrivileged && !!currentUser?.staffId;
   const ownStaffId = currentUser?.staffId || "";
@@ -247,6 +298,64 @@ export default function NotificationBell({
           }),
         );
       });
+
+      // Missed check-in / check-out — one notification per forgotten required
+      // scan for today (working days only, excluding staff on approved leave).
+      if (!isWeekendPhnomPenh(today)) {
+        const nowMinutes = phnomPenhMinutesNow();
+
+        snapshot.staff.forEach((staff) => {
+          const onLeave = snapshot.permissions?.some(
+            (p) =>
+              p.staffId === staff.id &&
+              p.status === "approved" &&
+              today >= p.fromDate &&
+              today <= (p.toDate || p.fromDate),
+          );
+          if (onLeave) return;
+
+          const record = snapshot.records.find(
+            (r) => r.staffId === staff.id && r.date === today,
+          );
+          const hasMorning = Boolean(record?.morningIn || record?.checkIn);
+
+          const missed: { key: keyof typeof MISSED_SCAN_DEADLINES }[] = [];
+          if (!hasMorning) {
+            if (nowMinutes >= MISSED_SCAN_DEADLINES.morningIn.minutes) {
+              missed.push({ key: "morningIn" });
+            }
+          } else {
+            if (!record?.lunchOut && nowMinutes >= MISSED_SCAN_DEADLINES.lunchOut.minutes) {
+              missed.push({ key: "lunchOut" });
+            }
+            if (!record?.afternoonIn && nowMinutes >= MISSED_SCAN_DEADLINES.afternoonIn.minutes) {
+              missed.push({ key: "afternoonIn" });
+            }
+            if (
+              !record?.endOut &&
+              !record?.checkOut &&
+              nowMinutes >= MISSED_SCAN_DEADLINES.endOut.minutes
+            ) {
+              missed.push({ key: "endOut" });
+            }
+          }
+
+          missed.forEach(({ key }) => {
+            const deadline = MISSED_SCAN_DEADLINES[key];
+            const id = `att-missed-${staff.id}-${key}`;
+            items.push({
+              id,
+              type: "attendance-missed",
+              title: "Missed Check-In / Check-Out",
+              message: `${staff.name} forgot to scan ${deadline.label} (due ${deadline.time})`,
+              timestamp: phnomPenhTodayAt(deadline.time),
+              read: readIds.includes(id),
+              staffName: staff.name,
+              targetPage: "attendance",
+            });
+          });
+        });
+      }
     }
 
     if (isRegularUser && ownStaffId) {

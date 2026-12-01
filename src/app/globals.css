@@ -3348,6 +3348,126 @@ button.stat-card {
   word-break: break-word;
 }
 
+/* Profile page — responsive layout */
+.profile-page {
+  display: grid;
+  gap: 1.15rem;
+}
+
+.profile-card {
+  gap: 1rem !important;
+}
+
+.profile-hero {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  flex-wrap: wrap;
+}
+
+.profile-avatar {
+  width: 96px;
+  height: 96px;
+  border-radius: 20px;
+  overflow: hidden;
+  background: var(--soft);
+  border: 2px solid var(--line-light);
+  display: grid;
+  place-items: center;
+  color: var(--company);
+  font-weight: 800;
+  font-size: 1.6rem;
+  position: relative;
+  flex-shrink: 0;
+}
+
+.profile-avatar img {
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+  object-fit: cover;
+}
+
+.profile-avatar-camera {
+  position: absolute;
+  right: 6px;
+  bottom: 6px;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  background: rgba(8, 100, 68, 0.9);
+  color: #fff;
+}
+
+.profile-hero-copy {
+  min-width: 0;
+  flex: 1 1 12rem;
+}
+
+.profile-hero-name {
+  font-size: 1.05rem;
+  overflow-wrap: anywhere;
+}
+
+.profile-hero-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.profile-status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.3rem 0.7rem;
+  border-radius: 999px;
+  font-size: 0.78rem;
+  font-weight: 700;
+  background: var(--surface-2);
+}
+
+.profile-status-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.profile-save-btn {
+  width: 100%;
+  justify-content: center;
+}
+
+@media (max-width: 640px) {
+  .profile-hero {
+    gap: 0.85rem;
+  }
+
+  .profile-avatar {
+    width: 76px;
+    height: 76px;
+    border-radius: 16px;
+    font-size: 1.3rem;
+  }
+
+  .profile-hero-copy {
+    flex: 1 1 100%;
+  }
+
+  .profile-hero-actions {
+    width: 100%;
+    justify-content: space-between;
+  }
+
+  .profile-hero-actions .btn {
+    flex: 1;
+    justify-content: center;
+  }
+}
+
 .staff-my-info-grid {
   grid-template-columns: repeat(3, 1fr);
 }
@@ -5358,6 +5478,150 @@ button.stat-card {
 
   .history-pagination {
     justify-content: space-between;
+  }
+}
+
+
+/* ───────────── Attendance History · Mobile responsiveness ─────────────
+   Phones (≤ 640px): stack the toolbar, enlarge tap targets, keep the chart
+   and summary readable, and make the export dialog a bottom sheet. */
+@media (max-width: 640px) {
+  .attendance-history-grid {
+    gap: 0.75rem;
+  }
+
+  .attendance-history-controls {
+    gap: 0.85rem;
+    padding: 0.9rem;
+  }
+
+  .attendance-history-person {
+    gap: 0.6rem;
+  }
+
+  .attendance-history-person .avatar {
+    width: 2.4rem;
+    height: 2.4rem;
+    font-size: 0.8rem;
+  }
+
+  .attendance-history-person .item-title {
+    font-size: 0.92rem;
+  }
+
+  /* Toolbar: stack every control full-width with thumb-friendly targets. */
+  .history-control-row,
+  .history-control-row--with-staff {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0.6rem;
+  }
+
+  .history-control-row > .field {
+    width: 100%;
+  }
+
+  .history-mode-toggle,
+  .history-stepper {
+    width: 100%;
+    min-height: 3rem;
+  }
+
+  .history-mode-toggle button {
+    flex: 1;
+    min-height: 2.5rem;
+    padding: 0 0.4rem;
+    font-size: 0.82rem;
+  }
+
+  .history-stepper button {
+    flex: 1;
+    width: auto;
+    height: 2.9rem;
+  }
+
+  .history-export-btn {
+    width: 100%;
+    min-height: 3rem;
+    justify-content: center;
+  }
+
+  /* Summary: 2 x 2 grid with tighter padding. */
+  .history-summary {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.5rem;
+  }
+
+  .history-summary div {
+    padding: 0.65rem;
+  }
+
+  .history-summary strong {
+    font-size: 1.15rem;
+  }
+
+  /* Chart card header wraps so the title + status filter stay readable. */
+  .attendance-history-daily .att-card-header {
+    flex-wrap: wrap;
+    gap: 0.5rem;
+  }
+
+  .attendance-history-daily-chart .recharts-wrapper {
+    font-size: 0.8rem;
+  }
+
+  /* People rail: smaller cards, edge-to-edge scroll. */
+  .history-person-card {
+    width: 150px;
+  }
+
+  /* Year report toolbar stacks. */
+  .history-year-toolbar {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .history-pagination {
+    justify-content: space-between;
+  }
+
+  /* Mobile list items: a touch more breathing room. */
+  .attendance-history-mobile-list .mobile-item {
+    padding: 0.85rem;
+  }
+
+  /* Export dialog becomes a bottom sheet. */
+  .history-export-modal {
+    align-items: flex-end;
+    padding: 0;
+  }
+
+  .history-export-dialog {
+    width: 100%;
+    max-height: 92vh;
+    max-height: 92dvh;
+    border-radius: 22px 22px 0 0;
+    padding: 1.1rem 1rem calc(1.1rem + env(safe-area-inset-bottom));
+    animation: faceScanSheetIn 0.32s cubic-bezier(0.16, 1, 0.3, 1);
+  }
+
+  .history-export-dates {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 400px) {
+  .history-mode-toggle button {
+    font-size: 0.76rem;
+  }
+
+  .history-summary strong {
+    font-size: 1.05rem;
+  }
+
+  .history-summary span {
+    font-size: 0.68rem;
   }
 }
 
@@ -9975,6 +10239,138 @@ body,
 :root[data-theme="dark"] .daily-rate-bar {
   background: var(--surface-3) !important;
 }
+
+/* ───────────── User Management (Super Admin roles) · Mobile ─────────────
+   The user list is a wide read-only table and the assign-role dialog is a
+   centered modal. On phones the table scrolls horizontally and the modal
+   becomes a bottom sheet with stacked actions. */
+@media (max-width: 768px) {
+  /* Wide user table scrolls horizontally inside its wrapper. */
+  .table-wrap {
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .data-table {
+    min-width: 640px;
+  }
+
+  /* Pagination spreads edge-to-edge. */
+  .perm-pagination {
+    justify-content: space-between;
+  }
+
+  /* Assign-role modal → bottom sheet. The dialog uses inline fixed
+     centering, so override with !important. */
+  .logout-dialog-backdrop {
+    align-items: flex-end !important;
+    padding: 0 !important;
+  }
+
+  .logout-dialog {
+    top: auto !important;
+    left: 0 !important;
+    bottom: 0 !important;
+    transform: none !important;
+    width: 100% !important;
+    max-height: 92vh !important;
+    max-height: 92dvh !important;
+    border-radius: 22px 22px 0 0 !important;
+    padding-bottom: env(safe-area-inset-bottom);
+    animation: faceScanSheetIn 0.32s cubic-bezier(0.16, 1, 0.3, 1) !important;
+  }
+}
+
+@media (max-width: 480px) {
+  /* Modal action buttons stack full-width on very small screens. */
+  .logout-dialog > div > div:last-child[style*="display: flex"] {
+    flex-direction: column-reverse !important;
+    align-items: stretch !important;
+  }
+
+  .logout-dialog > div > div:last-child[style*="display: flex"] > button {
+    width: 100% !important;
+    margin-right: 0 !important;
+  }
+}
+
+
+/* ───────────── Staff page · Mobile responsiveness ─────────────
+   The staff cards use inline 6-column stat grids and a 1200px-wide
+   list table. On phones we collapse the grids, shrink avatars, wrap
+   the toolbar and let the table scroll horizontally. */
+@media (max-width: 768px) {
+  /* Header: stack the month filter under the title. */
+  .page-header > div:last-child {
+    width: 100%;
+    justify-content: flex-start;
+  }
+
+  /* Search + view toggle toolbar wraps full-width. */
+  .staff-search-field {
+    max-width: none;
+    flex: 1 1 100%;
+  }
+
+  /* Collapse the inline 6-column stat grids to 3 columns. */
+  .staff-my-stats-grid,
+  article.card > div[style*="repeat(6"] {
+    grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+  }
+
+  /* Role / joined / start / end info grid to 2 columns. */
+  .staff-my-info-grid,
+  article.card > div[style*="repeat(3"] {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  }
+
+  /* Shrink the large 96px avatars on cards. */
+  article.card img[style*="96"],
+  article.card .avatar[style*="96"] {
+    width: 64px !important;
+    height: 64px !important;
+    font-size: 1.1rem !important;
+    border-radius: 14px !important;
+  }
+
+  /* Card padding tighter on phones. */
+  article.card {
+    padding: 1rem !important;
+  }
+
+  /* The wide list table scrolls horizontally inside its wrapper. */
+  .table-wrap {
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .data-table {
+    min-width: 720px;
+  }
+
+  /* Pagination spreads edge-to-edge. */
+  .perm-pagination {
+    justify-content: space-between;
+  }
+}
+
+@media (max-width: 480px) {
+  /* Very small phones: stat grids go 2-up, info grid single column. */
+  .staff-my-stats-grid,
+  article.card > div[style*="repeat(6"] {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  }
+
+  .staff-my-info-grid,
+  article.card > div[style*="repeat(3"] {
+    grid-template-columns: 1fr !important;
+  }
+
+  /* Tab bar buttons shrink their labels. */
+  .tab-bar .btn {
+    font-size: 0.78rem;
+    padding: 0.45rem 0.5rem;
+  }
+}
+
 
 /* ───────────── Result Dialog (SweetAlert2 replacement) ───────────── */
 

@@ -33,6 +33,7 @@ import {
   getPhnomPenhWorkDate,
   timeToMinutes,
 } from "./utils/phnomPenhTime";
+import { getEventLateAfterMinutes } from "./utils/attendanceData";
 import { validateOfficeLocation } from "./utils/office-location";
 
 /** Error codes returned by the quick-attendance endpoint. */
@@ -364,14 +365,13 @@ export async function recordQuickAttendance(
 
           // A late morning OR afternoon check-in must include a reason. The client
           // prompts the employee to choose/type one; reject the request if it is
-          // missing so a late arrival is always explained. The afternoon grace
-          // period mirrors the morning's (lateAfter minus the morning start),
-          // applied to the afternoon check-in start time.
+          // missing so a late arrival is always explained. The afternoon Late
+          // threshold comes from the shared Afternoon Session rule (Late after
+          // 13:10) so every check-in feature classifies it identically.
           const lateAfterMinutes = timeToMinutes(schedule.lateAfter);
-          const morningStartMinutes = timeToMinutes(schedule.morningCheckInTime);
-          const graceMinutes = Math.max(0, lateAfterMinutes - morningStartMinutes);
           const afternoonLateAfterMinutes =
-            timeToMinutes(schedule.afternoonCheckInTime) + graceMinutes;
+            getEventLateAfterMinutes(AttendanceEventType.AFTERNOON_IN) ??
+            timeToMinutes(schedule.afternoonCheckInTime);
 
           const isLateMorningIn =
             action === AttendanceEventType.MORNING_IN && scanMinutes > lateAfterMinutes;

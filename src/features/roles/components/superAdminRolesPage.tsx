@@ -12,6 +12,7 @@ import {
   AlertCircle,
   Trash2,
   X,
+  RefreshCw,
 } from "lucide-react";
 import { dialog } from "@/components/common/dialog-manager";
 import type { UserRole } from "@/shared/types";
@@ -110,6 +111,9 @@ export default function SuperAdminRolesPage({
 
   // Auto-refresh the user list on a timer.
   const [autoRefresh, setAutoRefresh] = useState(true);
+  // Timestamp of the last successful load and a flag for background refreshes.
+  const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
+  const [refreshing, setRefreshing] = useState(false);
 
   const canManageUsers = !!currentUser && MANAGEABLE_ROLES.includes(currentUser.role as UserRole);
   const actorRole = (currentUser?.role as UserRole | undefined) ?? "staff";
@@ -177,7 +181,10 @@ export default function SuperAdminRolesPage({
   }, [canManageUsers, autoRefresh]);
 
   async function loadUsers() {
-    setLoading(true);
+    // Only show the full-page loader on the very first load; background
+    // auto-refreshes update the table silently via the refreshing flag.
+    if (users.length === 0) setLoading(true);
+    setRefreshing(true);
     try {
       const res = await fetch(
         `/api/v1/super-admin/roles?actorId=${currentUser!.id}`,
@@ -190,11 +197,13 @@ export default function SuperAdminRolesPage({
       const data = await res.json();
       setUsers(data.users || []);
       setRoles(data.roles || []);
+      setLastUpdated(new Date());
       setError("");
     } catch (err) {
       setError(err instanceof Error ? err.message : t("sroles.loadFailed"));
     } finally {
       setLoading(false);
+      setRefreshing(false);
     }
   }
 
@@ -399,28 +408,67 @@ export default function SuperAdminRolesPage({
             }}
           />
         </div>
-        <label
+        <div
           style={{
             display: "inline-flex",
             alignItems: "center",
-            gap: "0.5rem",
-            fontSize: "0.82rem",
-            fontWeight: 600,
-            color: "var(--muted)",
-            cursor: "pointer",
-            userSelect: "none",
+            gap: "0.75rem",
             marginLeft: "auto",
             whiteSpace: "nowrap",
+            flexWrap: "wrap",
           }}
         >
-          <input
-            type="checkbox"
-            checked={autoRefresh}
-            onChange={(e) => setAutoRefresh(e.target.checked)}
-            style={{ width: "16px", height: "16px", cursor: "pointer", accentColor: "var(--company)" }}
-          />
-          {t("sroles.autoRefresh")}
-        </label>
+          {lastUpdated && (
+            <span style={{ fontSize: "0.75rem", color: "var(--muted)" }}>
+              {t("sroles.lastUpdated")}: {lastUpdated.toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit", second: "2-digit" })}
+            </span>
+          )}
+          <button
+            type="button"
+            onClick={() => loadUsers()}
+            disabled={refreshing}
+            title={t("sroles.refreshNow")}
+            aria-label={t("sroles.refreshNow")}
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              justifyContent: "center",
+              gap: "0.4rem",
+              padding: "0.5rem 0.85rem",
+              borderRadius: "10px",
+              border: "1px solid var(--line)",
+              background: "var(--surface)",
+              color: "var(--company)",
+              fontSize: "0.82rem",
+              fontWeight: 600,
+              cursor: refreshing ? "wait" : "pointer",
+              opacity: refreshing ? 0.7 : 1,
+            }}
+          >
+            <RefreshCw size={14} className={refreshing ? "spinning" : undefined} />
+            {refreshing ? t("sroles.refreshing") : t("sroles.refreshNow")}
+          </button>
+          <label
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: "0.5rem",
+              fontSize: "0.82rem",
+              fontWeight: 600,
+              color: "var(--muted)",
+              cursor: "pointer",
+              userSelect: "none",
+            }}
+          >
+            <input
+              type="checkbox"
+              checked={autoRefresh}
+              onChange={(e) => setAutoRefresh(e.target.checked)}
+              style={{ width: "16px", height: "16px", cursor: "pointer", accentColor: "var(--company)" }}
+            />
+            {t("sroles.autoRefresh")}
+          </label>
+        </div>
       </div>
 
       {/* User list table (read-only display) */}
@@ -912,6 +960,13 @@ export default function SuperAdminRolesPage({
         @keyframes fadeInUp {
           from { opacity: 0; transform: translateY(12px); }
           to { opacity: 1; transform: translateY(0); }
+        }
+        @keyframes spin {
+          from { transform: rotate(0deg); }
+          to { transform: rotate(360deg); }
+        }
+        .spinning {
+          animation: spin 0.8s linear infinite;
         }
         @keyframes dialogIn {
           from { opacity: 0; transform: translate(-50%, -48%) scale(0.96); }

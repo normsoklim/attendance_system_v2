@@ -8,7 +8,6 @@ export const ROUTES = {
   SCHEDULES: "/dashboard/schedules",
   REPORTS: "/dashboard/reports",
   ACTIVITIES: "/dashboard/activities",
-  ROLES: "/dashboard/roles",
   PERMISSIONS: "/dashboard/permissions",
   PROFILE: "/dashboard/profile",
   SUPER_ADMIN_ROLES: "/dashboard/super-admin-roles",

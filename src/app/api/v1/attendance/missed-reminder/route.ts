@@ -26,7 +26,11 @@ import QRCode from "qrcode";
 import { AttendanceEventType, RoleName, WorkSchedule } from "@prisma/client";
 import { prisma } from "@/server/database/prisma";
 import { sendAttendanceReminderEmail } from "@/server/modules/auth/emailService";
-import { sendAttendanceQrTelegram, sendTelegramMessage } from "@/server/integrations/telegram";
+import {
+  sendAttendanceQrTelegram,
+  sendAttendanceReminderTelegram,
+  sendTelegramMessage,
+} from "@/server/integrations/telegram";
 import { isKhmerNonWorkingHoliday } from "@/server/modules/attendance/utils/attendanceData";
 import {
   getOrCreatePermanentCheckInCheckOutTokens,
@@ -177,16 +181,13 @@ async function runReminders() {
     const missed = statuses.filter((s) => s.status === "MISSED");
     if (missed.length === 0) continue;
 
-    // Reminders already sent for this user today, keyed by event+channel.
+    // Reminders already sent for this user today, keyed by event+channel. This
+    // is the ONLY deduplication we need: it is per-event, so each of the four
+    // events (morning check-in, lunch check-out, afternoon check-in, end-of-day
+    // check-out) can be reminded at most once per channel per day, while still
+    // allowing every missed event to be reminded.
     const alreadySent = new Set(
       user.attendanceReminders.map((r) => `${r.eventType}:${r.channel}`),
-    );
-
-    // QR categories (check-in / check-out) already reminded today. This
-    // guarantees we send ONLY a check-in QR when a check-in is missed and ONLY a
-    // check-out QR when a check-out is missed — at most one of each per day.
-    const sentCategories = new Set(
-      user.attendanceReminders.map((r) => getTokenCategory(r.eventType)),
     );
 
     // Resolve the private Telegram chat id (chat id set at connection time,
@@ -203,14 +204,13 @@ async function runReminders() {
       const channels: string[] = [];
       const label = EVENT_LABELS[entry.eventType];
 
-      // Only one QR per category per day: if a check-in QR was already sent (or
-      // a check-out QR for a check-out miss), skip this event entirely.
-      const category = getTokenCategory(entry.eventType);
-      if (sentCategories.has(category)) continue;
-
       // Render the QR that matches the missed event's category, so both the
-      // email and the Telegram reminder can include the scannable code.
+      // email and the Telegram reminder can include the scannable code. The same
+      // check-in (or check-out) QR is reused for both events in a category; the
+      // backend resolves the exact event from the scan time.
+      const category = getTokenCategory(entry.eventType);
       const token = category === "check-in" ? checkIn : checkOut;
+
       const scanUrl = buildAttendanceScanUrl(token.token, token.category);
       const qrPng = await QRCode.toBuffer(scanUrl, {
         width: 600,
@@ -243,15 +243,31 @@ async function runReminders() {
         }
       }
 
-      // --- Telegram direct message reminder (with the check-in / check-out QR) ---
+      // --- Telegram direct message reminder (text + the check-in / check-out QR) ---
+      // The employee gets a clear reminder message AND the scannable QR image,
+      // auto-sent to their own Telegram chat so they can check in / out from
+      // their phone. Delivery is all-or-nothing per event: the QR is only sent
+      // when the text reminder was accepted, and the run is logged once.
       if (hasTelegram && !alreadySent.has(`${entry.eventType}:TELEGRAM`)) {
-        const ok = await sendAttendanceQrTelegram({
+        const textOk = await sendAttendanceReminderTelegram({
           chatId: telegramChatId as string,
           staffName: user.name,
           eventTypeLabel: label,
-          qrPng,
+          date: prettyDate,
           appUrl,
         });
+
+        let ok = textOk;
+        if (textOk) {
+          ok = await sendAttendanceQrTelegram({
+            chatId: telegramChatId as string,
+            staffName: user.name,
+            eventTypeLabel: label,
+            qrPng,
+            appUrl,
+          });
+        }
+
         if (ok) {
           channels.push("telegram");
           await prisma.attendanceReminderLog
@@ -277,9 +293,6 @@ async function runReminders() {
       }
 
       if (channels.length > 0) {
-        // Remember this QR category so we never send a second QR of the same
-        // category (check-in / check-out) to this employee today.
-        sentCategories.add(category);
         reminded++;
         details.push({ userId: user.id, name: user.name, event: entry.eventType, channels });
       }

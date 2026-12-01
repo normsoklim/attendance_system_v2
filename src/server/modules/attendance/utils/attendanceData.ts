@@ -196,6 +196,63 @@ export function getEventTimingStatus(
   return "normal";
 }
 
+/**
+ * Normalize an event identifier to the shared {@link AttendanceAction} key.
+ * Accepts both the client-side literal form ("afternoonIn") and the Prisma
+ * enum form ("AFTERNOON_IN") so server services can pass the enum directly
+ * without importing Prisma into this shared module.
+ */
+function normalizeAttendanceAction(event: string): AttendanceAction | null {
+  switch (event) {
+    case "morningIn":
+    case "MORNING_IN":
+      return "morningIn";
+    case "lunchOut":
+    case "LUNCH_OUT":
+      return "lunchOut";
+    case "afternoonIn":
+    case "AFTERNOON_IN":
+      return "afternoonIn";
+    case "endOut":
+    case "END_OF_DAY_OUT":
+      return "endOut";
+    default:
+      return null;
+  }
+}
+
+/**
+ * The "Late after" threshold (minutes since midnight) for an event — i.e. the
+ * end of its Normal (on-time) band. A check-in/check-out recorded strictly after
+ * this minute is classified as Late and must include a reason. Returns null for
+ * an unknown event.
+ *
+ * This is the single source of truth every check-in / check-out feature (QR
+ * scan, mobile GPS, quick button, face scan) uses so the Afternoon Session rule
+ * (Check In Late after 13:10, Check Out Late after 17:10, ...) is applied
+ * identically everywhere. Accepts either the shared literal ("afternoonIn") or
+ * the Prisma enum ("AFTERNOON_IN").
+ */
+export function getEventLateAfterMinutes(event: string): number | null {
+  const key = normalizeAttendanceAction(event);
+  if (!key) return null;
+  const band = EVENT_TIMING_NORMAL_BANDS[key];
+  return band ? band.normalEnd : null;
+}
+
+/**
+ * The "Early before" threshold (minutes since midnight) for an event — i.e. the
+ * start of its Normal (on-time) band. A record strictly before this minute is
+ * classified as Early. Returns null for an unknown event. Accepts either the
+ * shared literal ("afternoonIn") or the Prisma enum ("AFTERNOON_IN").
+ */
+export function getEventEarlyBeforeMinutes(event: string): number | null {
+  const key = normalizeAttendanceAction(event);
+  if (!key) return null;
+  const band = EVENT_TIMING_NORMAL_BANDS[key];
+  return band ? band.normalStart : null;
+}
+
 export function formatCheckInLabel(time: string): string {
   const status = getStatusForCheckIn(time);
   if (status === "early") return "Early check in";

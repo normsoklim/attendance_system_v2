@@ -42,6 +42,7 @@ import {
   timeToMinutes,
 } from "./utils/phnomPenhTime";
 import { getEffectiveWorkSchedule } from "./mobile-attendance.service";
+import { getEventLateAfterMinutes } from "./utils/attendanceData";
 import { validateOfficeLocation } from "./utils/office-location";
 
 /** Error codes returned by the face attendance endpoint. */
@@ -439,14 +440,13 @@ export async function recordFaceAttendance(
 
   // 7b. A late morning OR afternoon check-in must include a reason. The client
   //     prompts the employee to choose/type one and resubmits; reject if missing.
-  //     The afternoon grace period mirrors the morning's (lateAfter minus the
-  //     morning start), applied to the afternoon check-in start time.
+  //     The afternoon Late threshold comes from the shared Afternoon Session rule
+  //     (Late after 13:10) so every check-in feature classifies it identically.
   const scanMinutes = getPhnomPenhMinutes(scannedAt);
   const lateAfterMinutes = timeToMinutes(schedule.lateAfter);
-  const morningStartMinutes = timeToMinutes(schedule.morningCheckInTime);
-  const graceMinutes = Math.max(0, lateAfterMinutes - morningStartMinutes);
   const afternoonLateAfterMinutes =
-    timeToMinutes(schedule.afternoonCheckInTime) + graceMinutes;
+    getEventLateAfterMinutes(AttendanceEventType.AFTERNOON_IN) ??
+    timeToMinutes(schedule.afternoonCheckInTime);
 
   const isLateMorningIn =
     action === AttendanceEventType.MORNING_IN && scanMinutes > lateAfterMinutes;

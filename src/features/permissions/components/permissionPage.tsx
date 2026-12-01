@@ -29,7 +29,8 @@ export default function PermissionPage({
   mode?: "default" | "review" | "request";
 }) {
   const isBoss = currentUser?.role === "boss";
-  const isHR   = currentUser?.role === "hr";
+  const isHR = currentUser?.role === "hr";
+  const isAdmin = currentUser?.role === "admin";
   const isSuperAdmin = currentUser?.role === "super_admin";
   const ownStaffId = currentUser?.staffId || "";
   const { t } = useLanguage();
@@ -49,9 +50,9 @@ export default function PermissionPage({
   const [requestPage, setRequestPage] = useState(1);
   const sickDocRef = useRef<HTMLInputElement>(null);
 
-  // Superadmin / boss / HR can review ALL staff requests. Everyone else only
-  // sees the requests they created themselves.
-  const canReviewAll = isBoss || isHR || isSuperAdmin;
+  // Boss, HR, admin and super admin can review ALL staff requests. Everyone else
+  // only sees and submits the requests they created themselves.
+  const canReviewAll = isBoss || isHR || isAdmin || isSuperAdmin;
   const visibleRequests = canReviewAll
     ? snapshot.permissions
     : snapshot.permissions.filter((r) => r.staffId === ownStaffId);
@@ -571,8 +572,8 @@ export default function PermissionPage({
     );
   }
 
-  // ── Boss / Super Admin view: review ALL staff requests ────────────────────
-  if (isBoss || isSuperAdmin) {
+  // ── Boss / HR / Admin / Super Admin view: review ALL + submit own request ──
+  if (canReviewAll) {
     return (
       <section className="perm-page">
         <header className="page-header">
@@ -646,91 +647,7 @@ export default function PermissionPage({
     );
   }
 
-  // ── HR view: approve/reject + submit own request ─────────────────────────
-  if (isHR) {
-    const isRequestPage = mode === "request";
-
-    return (
-      <section className="perm-page">
-        <header className="page-header">
-          <div>
-            <p className="eyebrow">{t("perm.eyebrow")}</p>
-            <h1 className="page-title">{isRequestPage ? t("perm.myRequestTitle") : t("perm.hrTitle")}</h1>
-            <p className="page-subtitle">
-              {isRequestPage ? t("perm.myRequestSub") : t("perm.approvalSub")}
-            </p>
-          </div>
-        </header>
-        <div className={isRequestPage ? "perm-single" : "perm-full"}>
-          {/* Left: approve/reject all requests */}
-          {!isRequestPage && <div className="card">
-            <h2 className="section-title">{t("perm.allStaffRequests")}</h2>
-            {visibleRequests.length === 0 ? (
-              <div className="empty-state">{t("perm.noRequests")}</div>
-            ) : (
-              <>
-                <div className="table-wrap desktop-only">
-                  <table className="data-table">
-                    <thead><tr><th>{t("perm.staff")}</th><th>{t("perm.leaveType")}</th><th>{t("perm.days")}</th><th>{t("perm.from")}</th><th>{t("perm.to")}</th><th>{t("perm.status")}</th><th>{t("perm.action")}</th></tr></thead>
-                    <tbody>
-                      {paginatedRequests.map((request) => {
-                        const staff = snapshot.staff.find((s) => s.id === request.staffId);
-                        const isExpanded = expandedId === request.id;
-                        return (
-                          <React.Fragment key={request.id}>
-                            <tr style={{ cursor: "pointer" }} onClick={() => { const next = isExpanded ? null : request.id; setExpandedId(next); if (next && isNewPermission(request)) markPermissionsAsRead([request.id]); }}>
-                              <td>{renderStaffLine(staff, request, isExpanded)}</td>
-                              <td style={{ fontSize: "0.78rem" }}>{leaveTypeLabel(request.leaveType)}</td>
-                              <td>{request.days}</td><td>{request.fromDate}</td><td>{request.toDate || ""}</td>
-                              <td><span className={`pill ${request.status}`}>{statusLabel(request.status)}</span></td>
-                              <td><div className="toolbar" onClick={(e) => e.stopPropagation()}>
-                                <button className="btn secondary" onClick={() => updatePermission(request.id, "approved")} style={{ padding: "0.3rem 0.6rem" }}><Check size={16} /></button>
-                                <button className="btn danger" onClick={() => updatePermission(request.id, "rejected")} style={{ padding: "0.3rem 0.6rem" }}><X size={16} /></button>
-                              </div></td>
-                            </tr>
-                            {isExpanded && (<tr><td colSpan={7} style={{ padding: "0.4rem 0.6rem" }}><div className="card" style={{ padding: "0.85rem", background: "var(--surface-2)", boxShadow: "none" }}>{renderRequestDetails(request, staff)}</div></td></tr>)}
-                          </React.Fragment>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
-                <div className="mobile-list mobile-only">
-                  {paginatedRequests.map((request) => {
-                    const staff = snapshot.staff.find((s) => s.id === request.staffId);
-                    const isExpanded = expandedId === request.id;
-                    return (
-                      <div key={request.id} className="mobile-item" onClick={() => { const next = isExpanded ? null : request.id; setExpandedId(next); if (next && isNewPermission(request)) markPermissionsAsRead([request.id]); }}>
-                        <div className="mobile-row"><div style={{ fontWeight: 600 }}>{renderStaffLine(staff, request, isExpanded)}</div><span className={`pill ${request.status}`}>{statusLabel(request.status)}</span></div>
-                      <div className="mobile-row" style={{ fontSize: "0.85rem", color: "var(--muted)" }}><span><strong>{t("perm.type")}:</strong> {leaveTypeLabel(request.leaveType)}</span><span><strong>{t("perm.duration")}:</strong> {request.days} {request.days > 1 ? t("perm.daysPlural") : t("perm.day")}</span></div>
-                      <div className="mobile-row" style={{ fontSize: "0.82rem", color: "var(--muted)" }}><span><strong>{t("perm.from")}:</strong> {request.fromDate}</span><span><strong>{t("perm.to")}:</strong> {request.toDate || ""}</span></div>
-                      <div className="muted" style={{ fontSize: "0.7rem", marginTop: "0.1rem" }}>{t("perm.submitted")}: {new Date(request.createdAt).toLocaleString("en-US", { timeZone: "Asia/Phnom_Penh", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}</div>
-                        {isExpanded && (<div className="card" style={{ marginTop: "0.75rem", padding: "0.75rem", background: "var(--surface-2)", boxShadow: "none" }}>{renderRequestDetails(request, staff, true)}</div>)}
-                        <div className="toolbar" style={{ marginTop: "0.75rem", display: "flex", gap: "0.5rem" }} onClick={(e) => e.stopPropagation()}>
-                        <button className="btn secondary" style={{ flex: 1, justifyContent: "center" }} onClick={() => updatePermission(request.id, "approved")}><Check size={16} /> {t("perm.approve")}</button>
-                        <button className="btn danger" style={{ flex: 1, justifyContent: "center" }} onClick={() => updatePermission(request.id, "rejected")}><X size={16} /> {t("perm.reject")}</button>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-                {renderPagination()}
-              </>
-            )}
-            </div>}
-
-          {/* Right: HR submits their own permission */}
-          {isRequestPage && <div className="card">
-            <h2 className="section-title">{t("perm.myRequestTitle")}</h2>
-            {renderLeaveForm({ submitLabel: t("perm.sendRequest"), onSubmit: submitPermission, disabled: false })}
-            {message && <div className="alert-box" style={{ marginTop: "0.5rem" }}>{message}</div>}
-          </div>}
-        </div>
-      </section>
-    );
-  }
-
-  // ── Staff view ────────────────────────────────────────────────────────────
+  // ── Staff / HR / Admin / Super Admin view: submit own request ─────────────
   return (
     <section className="perm-page">
       <header className="page-header">

@@ -42,8 +42,11 @@ export default function AttendanceCorrectionPage({
 }) {
   const isBoss = currentUser?.role === "boss";
   const isHR = currentUser?.role === "hr";
+  const isAdmin = currentUser?.role === "admin";
   const isSuperAdmin = currentUser?.role === "super_admin";
-  const canReview = isBoss || isHR || isSuperAdmin;
+  // Boss, HR, admin and super admin can approve/reject correction requests.
+  // Everyone (including these roles) may also submit their own correction requests.
+  const canReview = isBoss || isHR || isAdmin || isSuperAdmin;
   const userStaffId = currentUser?.staffId || "";
   const { t } = useLanguage();
   const statusLabel = (status: string) =>

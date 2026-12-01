@@ -54,7 +54,8 @@ export async function POST(request: Request) {
     if (
       staffRoleName !== RoleName.STAFF &&
       staffRoleName !== RoleName.HR &&
-      staffRoleName !== RoleName.ADMIN
+      staffRoleName !== RoleName.ADMIN &&
+      staffRoleName !== RoleName.SUPER_ADMIN
     ) {
       return jsonError("Staff not found.", 404);
     }
@@ -146,8 +147,13 @@ export async function PATCH(request: Request) {
       managerComment?: string;
     };
 
-    if (body.actorRole !== "boss" && body.actorRole !== "hr" && body.actorRole !== "super_admin") {
-      return jsonError("Only boss, HR or super admin can review correction requests.", 403);
+    if (
+      body.actorRole !== "boss" &&
+      body.actorRole !== "hr" &&
+      body.actorRole !== "admin" &&
+      body.actorRole !== "super_admin"
+    ) {
+      return jsonError("Only boss, HR, admin or super admin can review correction requests.", 403);
     }
     if (!body.id || (body.status !== "approved" && body.status !== "rejected")) {
       return jsonError("Valid correction id and status are required.");
