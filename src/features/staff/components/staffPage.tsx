@@ -14,7 +14,7 @@ import type { AttendanceSnapshot, EmployeeType, EmploymentStatus, SessionUser, S
 import { staffKeys } from "../staff.keys";
 import { useStaff } from "../hooks/use-staff";
 import { dialog } from "@/components/common/dialog-manager";
-import { Trash2, Edit2, X, LayoutGrid, List, Eye, Search, Send } from "lucide-react";
+import { Trash2, Edit2, X, LayoutGrid, List, Search, Send } from "lucide-react";
 
 type Translate = (key: TranslationKey) => string;
 
@@ -1192,7 +1192,12 @@ export default function StaffPage() {
                       {getStaffInitials(staff.name)}
                     </span>
                   )}
-                  <div style={{ flex: 1, minWidth: 0 }}>
+                  <div
+                    style={{ flex: 1, minWidth: 0, cursor: "pointer" }}
+                    onClick={() => setDetailStaff(staff)}
+                    title={t("staff.viewDetails")}
+                    role="button"
+                  >
                     <p className="item-title" style={{ fontSize: "1rem", margin: 0 }}>{staff.name}</p>
                     <p className="muted" style={{ fontSize: "0.78rem", margin: "2px 0 0" }}>{staff.department || "-"}</p>
                   </div>
@@ -1212,14 +1217,6 @@ export default function StaffPage() {
                         style={{ display: "flex", alignItems: "center", justifyContent: "center", width: 30, height: 30, color: "#fff", background: staff.telegramConnected ? "#0088cc" : staff.email ? "#0891b2" : "#9ca3af", border: "none", borderRadius: 8, cursor: sendingQrId === staff.id ? "wait" : "pointer", padding: 0, opacity: sendingQrId === staff.id ? 0.6 : 1 }}
                       >
                         <Send size={15} />
-                      </button>
-                      <button
-                        onClick={() => setDetailStaff(staff)}
-                        title={t("staff.viewDetails")}
-                        aria-label={`${t("staff.viewDetails")} ${staff.name}`}
-                        style={{ display: "flex", alignItems: "center", justifyContent: "center", width: 30, height: 30, color: "#fff", background: "var(--company)", border: "none", borderRadius: 8, cursor: "pointer", padding: 0 }}
-                      >
-                        <Eye size={15} />
                       </button>
                       <button
                         onClick={() => setEditingStaff(staff)}
@@ -1359,7 +1356,6 @@ export default function StaffPage() {
                       ))}
                       <th>{t("staff.thPermission")}</th>
                       <th>{t("staff.thEdit")}</th>
-                      <th>{t("staff.thDetails")}</th>
                       <th>{t("staff.sendQr")}</th>
                       <th>{t("staff.thRemove")}</th>
                     </tr>
@@ -1369,7 +1365,13 @@ export default function StaffPage() {
                       return (
                         <tr key={staff.id}>
                           <td>
-                            <div className="staff-line">
+                            <div
+                              className="staff-line"
+                              style={{ cursor: "pointer" }}
+                              onClick={() => setDetailStaff(staff)}
+                              title={t("staff.viewDetails")}
+                              role="button"
+                            >
                               {staff.photoUrl ? (
                                 <Image
                                   src={staff.photoUrl}
@@ -1436,16 +1438,6 @@ export default function StaffPage() {
                               aria-label={`${t("staff.editRoleStatus")} ${staff.name}`}
                             >
                               <Edit2 size={15} />
-                            </button>
-                          </td>
-                          <td>
-                            <button
-                              onClick={() => setDetailStaff(staff)}
-                              style={{ display: "flex", alignItems: "center", justifyContent: "center", width: 30, height: 30, color: "#fff", background: "var(--company)", border: "none", borderRadius: 8, cursor: "pointer", padding: 0 }}
-                              title={t("staff.viewDetails")}
-                              aria-label={`${t("staff.viewDetails")} ${staff.name}`}
-                            >
-                              <Eye size={15} />
                             </button>
                           </td>
                           <td>
