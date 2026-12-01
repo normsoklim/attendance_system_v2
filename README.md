@@ -1,236 +1,153 @@
-# attendance_tracking
+<div align="center">
 
-## Telegram Attendance Alerts
+# 📋 Attendance Tracking
 
-1. Open Telegram and message `@BotFather`.
-2. Run `/newbot`, choose a name and username, then copy the bot token.
-3. Add the bot to your office attendance group.
-4. Make the bot an admin in that group so it can post attendance alerts reliably.
-5. Find the group chat id. The easiest test path is:
-   - Send any message in the group.
-   - Open `https://api.telegram.org/botYOUR_TOKEN/getUpdates`.
-   - Copy the group `chat.id` value, usually starting with `-100`.
-6. Add these values to your production environment:
+**QR & face-recognition attendance system for the office — built with Next.js, Prisma, and Telegram alerts.**
+
+![Next.js](https://img.shields.io/badge/Next.js-15-000000?logo=nextdotjs&logoColor=white)
+![Prisma](https://img.shields.io/badge/Prisma-ORM-2D3748?logo=prisma&logoColor=white)
+![PostgreSQL](https://img.shields.io/badge/PostgreSQL-Neon-336791?logo=postgresql&logoColor=white)
+![TypeScript](https://img.shields.io/badge/TypeScript-3178C6?logo=typescript&logoColor=white)
+![Deploy](https://img.shields.io/badge/Deploy-Vercel-black?logo=vercel)
+
+</div>
+
+---
+
+## 📑 Table of Contents
+
+- [✨ Features](#-features)
+- [🚀 Getting Started](#-getting-started)
+- [🔐 Environment Setup](#-environment-setup)
+- [📱 Mobile Testing](#-mobile-testing)
+- [🛡️ Face Liveness](#️-face-liveness)
+- [📁 Project Structure](#-project-structure)
+- [🧭 Data: Local vs Vercel](#-data-local-vs-vercel)
+
+---
+
+## ✨ Features
+
+- 📷 **QR check-in / check-out** with regenerating codes
+- 🧑‍💼 **Face recognition** enrollment & check-in (AES-256-GCM encrypted templates)
+- 🛡️ **Active-liveness** anti-spoofing prototype (blink / turn / smile)
+- 🔔 **Telegram alerts** for every check-in and check-out
+- 🗂️ Attendance corrections, permissions & role-based access control
+
+---
+
+## 🚀 Getting Started
+
+```bash
+npm install
+npm run dev        # http://localhost:3000
+npm run dev:https  # HTTPS (required for phone camera access)
+```
+
+> Deploying runs `prisma migrate deploy`, which applies pending migrations **without** resetting data.
+> **Never** run `prisma migrate reset` against production.
+
+---
+
+## 🔐 Environment Setup
+
+Keep production and localhost on **separate** environment values.
+
+| Where | What to set |
+|-------|-------------|
+| **Vercel (production)** | Real `DATABASE_URL`, `DIRECT_URL`, `NEXT_PUBLIC_APP_URL`, `FACE_TEMPLATE_ENCRYPTION_KEY`, and Telegram values |
+| **Localhost** | A separate test Neon / local Postgres database in `.env` |
+
+> `.env` and `.env.local` are git-ignored. `.env.example` is a template only — never put real tokens, passwords, or secrets there.
+
+### 🔑 Face template encryption key
+
+Face enrollment encrypts each template with AES-256-GCM before storing it. The key **must** be set in every environment (including Vercel) — otherwise enrollment returns `HTTP 503` and nothing is stored.
+
+```bash
+# Generate a 32-byte base64 key
+node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"
+```
+
+```env
+FACE_TEMPLATE_ENCRYPTION_KEY="<paste-the-generated-base64-key>"
+```
+
+### 🤖 Telegram alerts
+
+1. Message [`@BotFather`](https://t.me/BotFather) → `/newbot` → copy the token.
+2. Add the bot to your office group and make it **admin**.
+3. Send a message in the group, then open `https://api.telegram.org/botYOUR_TOKEN/getUpdates` and copy the `chat.id` (usually starts with `-100`).
 
 ```env
 TELEGRAM_BOT_TOKEN="YOUR_TOKEN"
 TELEGRAM_CHAT_ID="-1001234567890"
 ```
 
-After deployment, every successful check-in and check-out sends an alert to the group.
+After deployment, every successful check-in and check-out posts an alert to the group.
 
-## Local vs Vercel Data
-
-Keep production and localhost on different environment values.
-
-- Vercel production should use the real production `DATABASE_URL`, `DIRECT_URL`, `NEXT_PUBLIC_APP_URL`, `FACE_TEMPLATE_ENCRYPTION_KEY`, and Telegram values in the Vercel dashboard.
-- Localhost testing should use a separate test Neon database or local Postgres database in `.env`.
-
-### Face template encryption key
-
-Face enrollment encrypts the employee's face template with AES-256-GCM before
-storing it. The key must be set in **every** environment that runs the app,
-including Vercel. If it is missing, enrollment returns HTTP 503 and no face is
-stored.
-
-Generate a 32-byte key:
-
-```bash
-node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"
-```
-
-Add it to `.env` locally and to the Vercel project settings:
+### 🌐 Public app URL (QR codes)
 
 ```env
-FACE_TEMPLATE_ENCRYPTION_KEY="<paste-the-generated-base64-key>"
-```
-- `.env` and `.env.local` are ignored by git, so local testing secrets are not pushed.
-- `.env.example` is only a template. Do not put real tokens, database passwords, or Cloudinary secrets there.
-
-Deploying this app runs `prisma migrate deploy`, which applies pending migrations. It does not reset or delete deployed data. Avoid `prisma migrate reset` on production.
-
-For production QR codes, set:
-
-```env
+# Production
 NEXT_PUBLIC_APP_URL="https://aa-attendance.vercel.app"
-```
 
-Set this value in the Vercel project that serves staff attendance and redeploy.
-After deployment, regenerate both check-in and check-out QR codes and replace
-printed or shared copies pointing to `attendance-tracking-dkar.vercel.app`.
-The old host redirects to the current host only if it serves this updated app;
-if it belongs to a separate Vercel project, configure its domain redirect there.
-
-For local testing, set it to your local test host, for example:
-
-```env
+# Local
 NEXT_PUBLIC_APP_URL="http://localhost:3000"
 ```
 
-## Mobile testing (camera + face recognition)
+After changing the production URL, regenerate both check-in and check-out QR codes and replace printed/shared copies. Old hosts only redirect if they serve this updated app.
 
-Phone browsers only expose the camera on a **secure origin** (HTTPS or
-`localhost`). Opening the development server at `http://<lan-ip>:3000` from a
-phone will not start the camera, so face enrollment and face check-in cannot
-run.
+---
 
-Use the HTTPS development server instead:
+## 📱 Mobile Testing
+
+Phone browsers only expose the camera on a **secure origin** (HTTPS or `localhost`). A LAN IP like `http://<lan-ip>:3000` will **not** start the camera.
 
 ```bash
 npm run dev:https
 ```
 
-Then open `https://<your-computer-ip>:3000` on the phone and accept the
-self-signed certificate warning. The camera, face enrollment and face check-in
-will work. For a public HTTPS URL, use a tunnel such as ngrok or cloudflared
-(both are already allowed in `next.config.ts`).
+Then open `https://<your-computer-ip>:3000` on the phone and accept the self-signed certificate warning. For a public HTTPS URL, use a tunnel such as **ngrok** or **cloudflared** (already allowed in [`next.config.ts`](qr-scan-attendance-v2/next.config.ts:1)).
 
-## Face liveness check (anti-spoofing prototype)
+---
 
-Face check-in runs a short **active-liveness** challenge before it will capture a
-face: the employee is asked to perform three randomly ordered actions (blink,
-turn left, turn right, smile) and must complete them before the **Capture face**
-button is enabled. The check reuses the MediaPipe FaceLandmarker
-(`public/models/face_landmarker.task`, self-hosted) for blendshape and landmark
-signals, alongside the existing face detector — there is no second camera stream
-or second animation loop.
+## 🛡️ Face Liveness
 
-Enrolment is unchanged: it captures three samples and does not require liveness.
+Face check-in runs a short **active-liveness** challenge before capture: the employee performs three randomly ordered actions (blink, turn left, turn right, smile) to enable **Capture face**. It reuses the self-hosted MediaPipe FaceLandmarker ([`face_landmarker.task`](qr-scan-attendance-v2/public/models/face_landmarker.task)) — no second camera stream. Enrollment is unchanged (three samples, no liveness).
 
-**Important limitation:** blink / head-turn / smile checks are basic
-active-liveness signals, not proof against a determined attacker. A video replay
-or real-time deepfake may still pass. This client-side flag is a prototype
-workflow only — it can be bypassed by calling `/api/v1/face/attendance` directly.
-Production anti-spoofing must be enforced server-side with a validated
-presentation-attack-detection (PAD) model and a short-lived, single-use challenge
-session; never trust a client-submitted `livenessPassed` value.
+> ⚠️ **Limitation:** These are basic active-liveness signals, **not** proof against a determined attacker. A video replay or deepfake may still pass, and the client-side flag can be bypassed by calling `/api/v1/face/attendance` directly. Production anti-spoofing must be enforced **server-side** with a validated PAD model and a short-lived, single-use challenge session — never trust a client-submitted `livenessPassed` value.
 
-## Project Structure
+---
+
+## 📁 Project Structure
 
 ```
-attendance_tracking/
-├── .env.example
-├── .gitignore
-├── AGENTS.md
-├── CLAUDE.md
-├── datatest.txt
-├── eslint.config.mjs
-├── git
+qr-scan-attendance-v2/
+├── prisma/              # schema, seed & migrations
+├── public/              # static assets, face models, sounds
+├── scripts/             # maintenance & Telegram helper scripts
+├── src/
+│   ├── app/             # App Router: pages, API routes, lib
+│   ├── components/      # shared UI (layout, face)
+│   ├── features/        # feature modules (attendance, auth, staff, ...)
+│   ├── server/          # services, integrations, security
+│   └── shared/          # shared types & navigation
 ├── next.config.ts
-├── package-lock.json
 ├── package.json
-├── postcss.config.mjs
-├── README.md
-├── tsconfig.json
-├── app/
-│   ├── favicon.ico
-│   ├── globals.css
-│   ├── layout.tsx
-│   ├── manifest.ts
-│   ├── page.tsx
-│   ├── api/
-│   │   ├── admin/
-│   │   │   ├── reset-password/
-│   │   │   │   └── route.ts
-│   │   │   └── roles/
-│   │   │       └── route.ts
-│   │   ├── attendance/
-│   │   │   ├── route.ts
-│   │   │   └── reset/
-│   │   │       └── route.ts
-│   │   ├── attendance-corrections/
-│   │   │   └── route.ts
-│   │   ├── attendance-token/
-│   │   │   └── route.ts
-│   │   ├── auth/
-│   │   │   ├── route.ts
-│   │   │   └── route.ts.bak
-│   │   ├── permission-count/
-│   │   │   └── route.ts
-│   │   ├── permissions/
-│   │   │   └── route.ts
-│   │   ├── staff-profile/
-│   │   │   └── route.ts
-│   │   ├── super-admin/
-│   │   │   ├── route.ts
-│   │   │   └── [userId]/
-│   │   │       └── route.ts
-│   │   └── user-profile/
-│   │       └── route.ts
-│   ├── components/
-│   │   ├── activityPage.tsx
-│   │   ├── adminRolesPage.tsx
-│   │   ├── attendanceCorrectionPage.tsx
-│   │   ├── attendanceHistoryPage.tsx
-│   │   ├── attendancePage.tsx
-│   │   ├── BossLateAlertWatcher.tsx
-│   │   ├── dashboard.tsx
-│   │   ├── khmerCalender.tsx
-│   │   ├── loginPage.tsx
-│   │   ├── NotificationBell.tsx
-│   │   ├── permissionPage.tsx
-│   │   ├── profilePage.tsx
-│   │   ├── reportPage.tsx
-│   │   ├── resetPasswordPage.tsx
-│   │   ├── schedulePage.tsx
-│   │   ├── sidebar.tsx
-│   │   └── staffPage.tsx
-│   └── lib/
-│       ├── attendanceData.ts
-│       ├── attendanceLocations.ts
-│       ├── attendanceReason.module.css
-│       ├── attendanceReason.ts
-│       ├── authData.ts
-│       ├── checkOutStatus.ts
-│       ├── correctionData.ts
-│       ├── db.ts
-│       ├── permissionData.ts
-│       ├── prisma.ts
-│       ├── promptAttendanceReason.ts
-│       ├── qrToken.ts
-│       ├── rbac.ts
-│       ├── sounds.ts
-│       ├── telegram.ts
-│       └── types.ts
-├── data/
-│   └── attendance-db.json
-├── prisma/
-│   ├── schema.prisma
-│   ├── seed.ts
-│   └── migrations/
-│       ├── migration_lock.toml
-│       ├── 20260605013257_add_hr_role/
-│       │   └── migration.sql
-│       ├── 20260605023243_make_phone_optional/
-│       │   └── migration.sql
-│       ├── 20260629090034_mealea/
-│       │   └── migration.sql
-│       ├── 20260703000000_permissions_hosting/
-│       │   └── migration.sql
-│       ├── 20260703010000_profile_employee_type/
-│       │   └── migration.sql
-│       ├── 20260713090000_attendance_corrections/
-│       │   └── migration.sql
-│       ├── 20260813090000_startup_performance_indexes/
-│       │   └── migration.sql
-│       ├── 20260813100000_joined_event_attendance_status/
-│       │   └── migration.sql
-│       ├── 20261118073800_add_role_and_user_role_tables/
-│       │   └── migration.sql
-│       ├── 20261118080922_add_boss_and_internship_roles/
-│       │   └── migration.sql
-│       ├── 20261118083000_remove_role_from_user/
-│       │   └── migration.sql
-│       └── 20261118090000_add_super_admin_role/
-│           └── migration.sql
-├── public/
-│   ├── file.svg
-│   ├── globe.svg
-│   ├── Law_Firm_Logo.png
-│   ├── loading-logo.png
-│   ├── next.svg
-│   ├── vercel.svg
-│   └── window.svg
-└── tests/
-    └── attendance-reasons.cjs
+└── tsconfig.json
 ```
+
+---
+
+## 🧭 Data: Local vs Vercel
+
+- **Production (Vercel):** real production database + secrets in the Vercel dashboard.
+- **Localhost:** a separate test Neon or local Postgres database in `.env`.
+- Deploy applies pending migrations only — it never resets or deletes deployed data.
+
+---
+
+<div align="center">
+<sub>Built with ❤️ for the team · Attendance Tracking</sub>
+</div>
