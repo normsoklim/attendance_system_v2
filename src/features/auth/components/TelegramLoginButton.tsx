@@ -33,10 +33,19 @@ export default function TelegramLoginButton({
 }: { className?: string; mode?: AuthMode; role?: "" | "staff" | "intern" }) {
   const { t } = useLanguage();
   const clientId = process.env.NEXT_PUBLIC_TELEGRAM_CLIENT_ID;
-  const appUrl = process.env.NEXT_PUBLIC_APP_URL || "";
-  const authUrl = appUrl
-    ? `${appUrl.replace(/\/$/, "")}/api/v1/auth/telegram/callback`
-    : "";
+  const configuredAppUrl = process.env.NEXT_PUBLIC_APP_URL || "";
+
+  // Resolve the callback URL at click time. Prefer the host the page is actually
+  // served from (window.location.origin) so the callback always matches the
+  // current deployment and never a stale build-time value baked into the bundle.
+  // Fall back to NEXT_PUBLIC_APP_URL when running server-side / origin missing.
+  const resolveAuthUrl = () => {
+    const origin =
+      typeof window !== "undefined" && window.location?.origin
+        ? window.location.origin
+        : configuredAppUrl.replace(/\/$/, "");
+    return origin ? `${origin}/api/v1/auth/telegram/callback` : "";
+  };
 
   // Expose the global handler the widget calls via data-onauth. Defined on mount
   // so it exists before the user can click the button.
@@ -61,15 +70,18 @@ export default function TelegramLoginButton({
       if (role) {
         params.set("role", role);
       }
-      window.location.href = `${authUrl}?${params.toString()}`;
+      const authUrl = resolveAuthUrl();
+      if (authUrl) {
+        window.location.href = `${authUrl}?${params.toString()}`;
+      }
     };
     return () => {
       delete window.onTelegramAuth;
     };
-  }, [authUrl, role]);
+  }, [configuredAppUrl, role]);
 
   // If configuration is missing, render nothing (feature disabled).
-  if (!clientId || !authUrl) return null;
+  if (!clientId || (!configuredAppUrl && typeof window === "undefined")) return null;
 
   const buttonText = mode === "register" ? t("login.signUpWithTelegram") : t("login.signInWithTelegram");
 

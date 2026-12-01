@@ -28,14 +28,18 @@ function isInWindow(open: string, close: string) {
 
 export async function GET(request: Request) {
   const configuredBase = process.env.NEXT_PUBLIC_APP_URL?.trim().replace(/\/$/, "");
-  const canonicalBase = "https://aa-attendance.vercel.app";
+  const canonicalBase = "https://attendancesystemv2.vercel.app";
+  const legacyHosts = [
+    "attendancesystemv2.vercel.app",
+    "aa-attendance.vercel.app",
+    "attendance-tracking-dkar.vercel.app",
+  ];
   const requestOrigin = new URL(request.url).origin;
-  const isProductionHost = ["aa-attendance.vercel.app", "attendance-tracking-dkar.vercel.app"]
-    .includes(new URL(request.url).hostname);
+  const isProductionHost = legacyHosts.includes(new URL(request.url).hostname);
   const candidateBase = process.env.VERCEL_ENV === "production" || isProductionHost
     ? canonicalBase
     : configuredBase || requestOrigin;
-  const base = new URL(candidateBase).hostname === "attendance-tracking-dkar.vercel.app"
+  const base = legacyHosts.includes(new URL(candidateBase).hostname)
     ? canonicalBase
     : candidateBase;
 

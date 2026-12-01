@@ -1,6 +1,6 @@
 import type { NextConfig } from "next";
 
-const appUrl = process.env.NEXT_PUBLIC_APP_URL || "http://192.168.8.72:3000";
+const appUrl = process.env.NEXT_PUBLIC_APP_URL || "https://attendancesystemv2.vercel.app";
 const appOrigin = new URL(appUrl);
 const appHost = appOrigin.host;
 const appHostname = appOrigin.hostname;
@@ -33,7 +33,13 @@ const nextConfig: NextConfig = {
     return [{
       source: "/:path*",
       has: [{ type: "host", value: "attendance-tracking-dkar.vercel.app" }],
-      destination: "https://aa-attendance.vercel.app/:path*",
+      destination: "https://attendancesystemv2.vercel.app/:path*",
+      permanent: false,
+    },
+    {
+      source: "/:path*",
+      has: [{ type: "host", value: "aa-attendance.vercel.app" }],
+      destination: "https://attendancesystemv2.vercel.app/:path*",
       permanent: false,
     }];
   },
