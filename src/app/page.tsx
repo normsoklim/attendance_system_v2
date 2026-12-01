@@ -12,8 +12,12 @@ function HomeContent() {
 
   const callbackUrl = searchParams.get("callbackUrl") || "/dashboard";
 
-  function onLogin(user: Parameters<typeof login>[0], snapshot?: Parameters<typeof login>[1]) {
-    login(user, snapshot);
+  function onLogin(
+    user: Parameters<typeof login>[0],
+    snapshot?: Parameters<typeof login>[1],
+    remember?: Parameters<typeof login>[2]
+  ) {
+    login(user, snapshot, remember);
     router.replace(callbackUrl);
   }
 

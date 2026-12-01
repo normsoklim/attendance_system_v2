@@ -2,7 +2,7 @@
 
 "use client";
 
-import { Check, Eye, FilePenLine, Send, XCircle } from "lucide-react";
+import { Check, Eye, FilePenLine, Search, Send, X, XCircle } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { dialog } from "@/components/common/dialog-manager";
 import type { AttendanceCorrectionRequest, AttendanceSnapshot, SessionUser } from "@/shared/types";
@@ -92,13 +92,33 @@ export default function AttendanceCorrectionPage({
   const [correctionReason, setCorrectionReason] = useState("");
   const [reviewNotes, setReviewNotes] = useState<Record<string, string>>({});
   const [reviewHistoryPage, setReviewHistoryPage] = useState(1);
+  const [reviewQuery, setReviewQuery] = useState("");
 
   const corrections = snapshot.corrections || [];
   const ownCorrections = corrections
     .filter((request) => request.staffId === userStaffId)
     .slice(0, 8);
-  const pendingCorrections = corrections.filter((request) => request.status === "pending");
-  const reviewedCorrections = corrections.filter((request) => request.status !== "pending");
+  const matchesReviewQuery = (request: AttendanceCorrectionRequest) => {
+    const q = reviewQuery.trim().toLowerCase();
+    if (!q) return true;
+    const staff = snapshot.staff.find((item) => item.id === request.staffId);
+    return [
+      staff?.name,
+      request.date,
+      formatDateDisplay(request.date),
+      request.reason,
+      statusLabel(request.status),
+    ]
+      .join(" ")
+      .toLowerCase()
+      .includes(q);
+  };
+  const pendingCorrections = corrections.filter(
+    (request) => request.status === "pending" && matchesReviewQuery(request),
+  );
+  const reviewedCorrections = corrections.filter(
+    (request) => request.status !== "pending" && matchesReviewQuery(request),
+  );
 
   // Pagination for the review history list (10 per page).
   const REVIEW_HISTORY_PAGE_SIZE = 10;
@@ -494,6 +514,29 @@ export default function AttendanceCorrectionPage({
     if (!canReview) return null;
     return (
       <>
+        <div className="att-card correction-search-card" style={{ gridColumn: "1 / -1" }}>
+          <div className="dept-search">
+            <Search size={16} />
+            <input
+              type="search"
+              value={reviewQuery}
+              onChange={(e) => setReviewQuery(e.target.value)}
+              placeholder={t("activity.searchPlaceholder")}
+              aria-label={t("activity.searchPlaceholder")}
+            />
+            {reviewQuery && (
+              <button
+                type="button"
+                className="dept-search-clear"
+                onClick={() => setReviewQuery("")}
+                aria-label={t("activity.searchClear")}
+              >
+                <X size={14} />
+              </button>
+            )}
+          </div>
+        </div>
+
         <div className="att-card correction-review-card">
           <div className="att-card-header">
             <h2 className="att-card-title">

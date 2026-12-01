@@ -378,29 +378,25 @@ export default function SuperAdminRolesPage({
 
       {/* Toolbar: search + assign role button */}
       <div className="card" style={{ padding: "1rem 1.25rem", display: "flex", alignItems: "center", gap: "0.75rem", flexWrap: "wrap" }}>
-        <div style={{ position: "relative", flex: 1, minWidth: 0, maxWidth: "340px" }}>
-          <Search
-            size={16}
-            style={{
-              position: "absolute",
-              left: "0.9rem",
-              top: "50%",
-              transform: "translateY(-50%)",
-              color: "var(--muted)",
-            }}
-          />
+        <div className="dept-search" style={{ flex: "1 1 16rem", minWidth: "12rem", maxWidth: "340px" }}>
+          <Search size={16} />
           <input
-            className="field input"
+            type="search"
             placeholder={t("sroles.searchPlaceholder")}
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            style={{
-              paddingLeft: "2.4rem",
-              width: "100%",
-              minWidth: 0,
-              borderRadius: "12px",
-            }}
+            aria-label={t("sroles.searchPlaceholder")}
           />
+          {search && (
+            <button
+              type="button"
+              className="dept-search-clear"
+              onClick={() => setSearch("")}
+              aria-label={t("sroles.searchClear")}
+            >
+              <X size={14} />
+            </button>
+          )}
         </div>
         <div
           style={{

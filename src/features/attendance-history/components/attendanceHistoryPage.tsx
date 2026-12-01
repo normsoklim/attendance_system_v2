@@ -943,14 +943,16 @@ export default function AttendanceHistoryPage({
                   {canViewAllStaff ? (
                     <>
                       <th colSpan={5} className="group-head">{t("hist.dailyReport")} · {t("hist.allUsersLower")}</th>
-                      <th colSpan={4} className="group-head">
+                      <th colSpan={6} className="group-head">
                         {t("hist.selectedUser")} · {selectedStaff?.name || currentUser?.name || t("hist.myAttendance")}
                       </th>
                     </>
                   ) : (
                     <>
-                      <th>{t("hist.in")}</th>
-                      <th>{t("hist.out")}</th>
+                      <th>{t("hist.morningIn")}</th>
+                      <th>{t("hist.lunchOut")}</th>
+                      <th>{t("hist.afternoonIn")}</th>
+                      <th>{t("hist.endOut")}</th>
                       <th>{t("hist.status")}</th>
                       <th>{t("hist.reasonNote")}</th>
                     </>
@@ -964,8 +966,10 @@ export default function AttendanceHistoryPage({
                     <th>{t("hist.absent")}</th>
                     <th>{t("hist.permission")}</th>
                     <th>{t("hist.rate")}</th>
-                    <th>{t("hist.in")}</th>
-                    <th>{t("hist.out")}</th>
+                    <th>{t("hist.morningIn")}</th>
+                    <th>{t("hist.lunchOut")}</th>
+                    <th>{t("hist.afternoonIn")}</th>
+                    <th>{t("hist.endOut")}</th>
                     <th>{t("hist.status")}</th>
                     <th>{t("hist.reasonNote")}</th>
                   </tr>
@@ -997,8 +1001,10 @@ export default function AttendanceHistoryPage({
                         </td>
                       </>
                     )}
-                    <td>{row.record?.checkIn || "-"}</td>
-                    <td>{row.record?.checkOut || "-"}</td>
+                    <td>{row.record?.morningIn || row.record?.checkIn || "-"}</td>
+                    <td>{row.record?.lunchOut || "-"}</td>
+                    <td>{row.record?.afternoonIn || "-"}</td>
+                    <td>{row.record?.endOut || row.record?.checkOut || "-"}</td>
                     <td>
                       <div style={{ display: "flex", flexDirection: "column", gap: "0.25rem", minWidth: "8rem" }}>
                         <span className="pill" style={{ background: `${statusColor(row.status)}22`, color: statusColor(row.status) }}>
@@ -1063,8 +1069,10 @@ export default function AttendanceHistoryPage({
                   <span className="pill" style={{ background: `${statusColor(row.status)}22`, color: statusColor(row.status) }}>{statusLabel(row.status)}</span>
                 </div>
                 <div className="history-mobile-times">
-                  <span><Clock size={13} /> In: {row.record?.checkIn || "-"}</span>
-                  <span>Out: {row.record?.checkOut || "-"}</span>
+                  <span><Clock size={13} /> {t("hist.morningIn")}: {row.record?.morningIn || row.record?.checkIn || "-"}</span>
+                  <span>{t("hist.lunchOut")}: {row.record?.lunchOut || "-"}</span>
+                  <span>{t("hist.afternoonIn")}: {row.record?.afternoonIn || "-"}</span>
+                  <span>{t("hist.endOut")}: {row.record?.endOut || row.record?.checkOut || "-"}</span>
                 </div>
                 <p className="history-note">{row.note || "-"}</p>
                 {canRequestRowCorrection(row) && (

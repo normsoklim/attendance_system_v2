@@ -2,7 +2,7 @@
 
 "use client";
 
-import { Check, ChevronDown, ChevronUp, Send, X, Upload, FileText, Mail } from "lucide-react";
+import { Check, ChevronDown, ChevronUp, Search, Send, X, Upload, FileText, Mail } from "lucide-react";
 import type { AttendanceSnapshot, LeaveType, PermissionStatus, SessionUser } from "@/shared/types";
 import { LEAVE_TYPE_LABELS } from "@/shared/types";
 import React, { useRef, useState } from "react";
@@ -65,6 +65,7 @@ export default function PermissionPage({
   const [sickDocument, setSickDocument] = useState<File | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [requestPage, setRequestPage] = useState(1);
+  const [requestQuery, setRequestQuery] = useState("");
   const sickDocRef = useRef<HTMLInputElement>(null);
   // A leave with a half-day fraction (0.5, 1.5, ...) ends on a half day, so the
   // employee must choose which half of the final day they are off.
@@ -73,9 +74,26 @@ export default function PermissionPage({
   // Boss, HR, admin and super admin can review ALL staff requests. Everyone else
   // only sees and submits the requests they created themselves.
   const canReviewAll = isBoss || isHR || isAdmin || isSuperAdmin;
-  const visibleRequests = canReviewAll
+  const baseRequests = canReviewAll
     ? snapshot.permissions
     : snapshot.permissions.filter((r) => r.staffId === ownStaffId);
+  const requestQueryLower = requestQuery.trim().toLowerCase();
+  const visibleRequests = requestQueryLower
+    ? baseRequests.filter((request) => {
+        const staff = snapshot.staff.find((s) => s.id === request.staffId);
+        return [
+          staff?.name,
+          request.reason,
+          leaveTypeLabel(request.leaveType),
+          statusLabel(request.status),
+          formatDateDisplay(request.fromDate),
+          formatDateDisplay(request.toDate),
+        ]
+          .join(" ")
+          .toLowerCase()
+          .includes(requestQueryLower);
+      })
+    : baseRequests;
 
   // Pagination for the request lists (10 per page).
   const REQUEST_PAGE_SIZE = 10;
@@ -623,6 +641,31 @@ export default function PermissionPage({
     );
   }
 
+  function renderRequestSearch() {
+    return (
+      <div className="dept-search" style={{ marginBottom: "0.85rem" }}>
+        <Search size={16} />
+        <input
+          type="search"
+          value={requestQuery}
+          onChange={(e) => setRequestQuery(e.target.value)}
+          placeholder={t("activity.searchPlaceholder")}
+          aria-label={t("activity.searchPlaceholder")}
+        />
+        {requestQuery && (
+          <button
+            type="button"
+            className="dept-search-clear"
+            onClick={() => setRequestQuery("")}
+            aria-label={t("activity.searchClear")}
+          >
+            <X size={14} />
+          </button>
+        )}
+      </div>
+    );
+  }
+
   function renderPagination() {
     return (
       <div className="perm-pagination">
@@ -666,6 +709,7 @@ export default function PermissionPage({
         </header>
         <div className="card">
           <h2 className="section-title">{t("perm.allRequests")}</h2>
+          {renderRequestSearch()}
           {visibleRequests.length === 0 ? (
             <div className="empty-state">{t("perm.noRequests")}</div>
           ) : (
@@ -752,6 +796,7 @@ export default function PermissionPage({
         </div>
         <div className="card">
           <h2 className="section-title">{t("perm.myRequests")}</h2>
+          {renderRequestSearch()}
           {visibleRequests.length === 0 ? (
             <div className="my-req-empty">
               <span className="my-req-empty-icon"><FileText size={22} /></span>

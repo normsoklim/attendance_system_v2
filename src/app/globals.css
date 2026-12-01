@@ -6982,6 +6982,103 @@ button.stat-card {
   font-size: 0.75rem;
 }
 
+/* Clickable activity row — opens the detail dialog */
+.dashboard-activity-item--clickable {
+  width: 100%;
+  text-align: left;
+  cursor: pointer;
+  font: inherit;
+  color: inherit;
+  transition: border-color var(--transition-fast), background var(--transition-fast),
+    box-shadow var(--transition-fast), transform var(--transition-fast);
+}
+
+.dashboard-activity-item--clickable:hover {
+  border-color: var(--company);
+  background: var(--soft);
+  box-shadow: 0 4px 14px rgba(8, 100, 68, 0.08);
+  transform: translateY(-1px);
+}
+
+.dashboard-activity-item--clickable:focus-visible {
+  outline: 2px solid var(--company);
+  outline-offset: 2px;
+}
+
+.dashboard-activity-item-copy {
+  flex: 1;
+  min-width: 0;
+}
+
+.activity-item-chevron {
+  flex-shrink: 0;
+  color: var(--muted-light);
+  transition: color var(--transition-fast), transform var(--transition-fast);
+}
+
+.dashboard-activity-item--clickable:hover .activity-item-chevron {
+  color: var(--company);
+  transform: translateX(2px);
+}
+
+/* Activity detail dialog rows */
+.activity-detail-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.6rem;
+}
+
+.activity-detail-row {
+  display: grid;
+  gap: 0.2rem;
+  padding: 0.7rem 0.8rem;
+  border: 1px solid var(--line-light);
+  border-radius: 12px;
+  background: var(--surface-2);
+  min-width: 0;
+}
+
+.activity-detail-row--wide {
+  grid-column: 1 / -1;
+}
+
+.activity-detail-label {
+  color: var(--muted);
+  font-size: 0.66rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.activity-detail-value {
+  color: var(--ink);
+  font-size: 0.9rem;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.activity-detail-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  width: fit-content;
+  color: var(--company);
+  font-size: 0.88rem;
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.activity-detail-link:hover {
+  color: var(--company-dark);
+  text-decoration: underline;
+}
+
+@media (max-width: 480px) {
+  .activity-detail-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
 .dashboard-attendance-mobile-list {
   display: none;
 }

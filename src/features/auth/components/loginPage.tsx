@@ -867,10 +867,11 @@ export default function LoginPage({
                   checked={remember}
                   onChange={(e) => setRemember(e.target.checked)}
                   style={{
-                    width: "1rem",
-                    height: "2.70rem",
+                    width: "1.1rem",
+                    height: "1.1rem",
                     accentColor: "var(--company)",
                     cursor: "pointer",
+                    flexShrink: 0,
                   }}
                 />
                 {t("login.rememberMe")}
