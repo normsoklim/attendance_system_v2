@@ -1,0 +1,609 @@
+// src/app/api/v1/auth/route.ts
+
+import { cookies } from "next/headers";
+import { prisma } from "@/server/database/prisma";
+import bcrypt from "bcryptjs";
+import { Prisma, RoleName } from "@prisma/client";
+import type { AppUser, EmployeeType, SessionUser, UserRole } from "@/shared/types";
+import { toSessionUser, normalizeCredential } from "@/server/modules/auth/authData";
+import { prismaRoleToClient } from "@/server/security/rbac";
+import { SESSION_COOKIE_KEY, SESSION_TTL_SECONDS } from "@/app/lib/session";
+import { ERROR_MESSAGES, SUCCESS_MESSAGES } from "@/shared/constants";
+import { validatePhone, validateFullName, validateEmail, validatePassword, validateConfirmPassword, validateFields, cleanPhone } from "@/shared/validators";
+import { sendOtpEmail, sendVerificationEmail } from "@/server/modules/auth/emailService";
+
+export const dynamic = "force-dynamic";
+
+function getUserRoleName(user: { userRoles: { role: { name: RoleName } }[] } | null): RoleName | null {
+  return user?.userRoles?.[0]?.role?.name ?? null;
+}
+
+function localSessionUser(user: AppUser): SessionUser {
+  return {
+    id: user.id,
+    staffId: user.staffId,
+    username: user.username,
+    email: user.email,
+    phone: user.phone,
+    role: user.role,
+    name: user.name,
+    photoUrl: user.photoUrl,
+  };
+}
+
+function isDatabaseConnectionError(error: unknown) {
+  return error instanceof Error && (
+    error.message.includes("Can't reach database server") ||
+    error.name === "PrismaClientInitializationError"
+  );
+}
+
+// Set the session cookie that src/middleware.ts checks to authenticate
+// dashboard requests. Mirrors the cookie written client-side by writeStoredSession.
+//
+// When `remember` is true the cookie persists for 30 days (SESSION_TTL_SECONDS);
+// otherwise it is a browser-session cookie that is cleared when the browser closes.
+async function setSessionCookie(user: SessionUser, remember = false): Promise<void> {
+  const payload = encodeURIComponent(JSON.stringify({ user, lastSeen: Date.now() }));
+  const cookieStore = await cookies();
+  cookieStore.set(SESSION_COOKIE_KEY, payload, {
+    ...(remember ? { maxAge: SESSION_TTL_SECONDS } : {}),
+    path: "/",
+    sameSite: "lax",
+  });
+}
+
+async function handleLocalAuth(body: {
+  action?: "login" | "register";
+  fullName?: string;
+  phone?: string;
+  password?: string;
+  confirmPassword?: string;
+}) {
+  // Local JSON fallback removed - Prisma is the single source of truth
+  return Response.json(
+    { message: "Local authentication fallback is no longer available. Please ensure the database is running." },
+    { status: 503 }
+  );
+}
+
+// Generate a numeric OTP of the configured length
+function generateOtp(length: number): string {
+  let otp = "";
+  for (let i = 0; i < length; i++) {
+    otp += Math.floor(Math.random() * 10);
+  }
+  return otp;
+}
+
+// Create a fresh email verification OTP for a user, invalidating any
+// previous unused codes, and send it via email. Returns the expiry in minutes.
+async function issueEmailVerificationOtp(userId: string, email: string): Promise<number> {
+  const otpLength = Number(process.env.OTP_LENGTH) || 6;
+  const otpExpiresInMinutes = Number(process.env.OTP_EXPIRES_IN_MINUTES) || 10;
+
+  await prisma.emailVerificationToken.updateMany({
+    where: { userId, used: false },
+    data: { used: true },
+  });
+
+  const otp = generateOtp(otpLength);
+  const expiresAt = new Date(Date.now() + otpExpiresInMinutes * 60 * 1000);
+
+  await prisma.emailVerificationToken.create({
+    data: { userId, token: otp, expiresAt },
+  });
+
+  const emailResult = await sendVerificationEmail({
+    to: email,
+    otp,
+    expiresInMinutes: otpExpiresInMinutes,
+  });
+
+  if (!emailResult.success) {
+    console.error("[auth] Failed to send verification email:", emailResult.error);
+  }
+
+  return otpExpiresInMinutes;
+}
+
+// Verify the OTP submitted after registration. On success the user's
+// emailVerified flag is set and a session is established.
+async function handleVerifyEmail(body: { email?: string; otp?: string; remember?: boolean }) {
+  const email = body.email?.trim();
+  const otp = body.otp?.trim();
+
+  if (!email || !otp) {
+    return Response.json({ message: "Email and verification code are required." }, { status: 400 });
+  }
+
+  const user = await prisma.user.findUnique({ where: { email } });
+  if (!user) {
+    return Response.json({ message: "Invalid email or verification code." }, { status: 400 });
+  }
+
+  if (user.emailVerified) {
+    return Response.json({ message: "This email is already verified. Please login." }, { status: 400 });
+  }
+
+  const tokenRecord = await prisma.emailVerificationToken.findFirst({
+    where: {
+      userId: user.id,
+      token: otp,
+      used: false,
+      expiresAt: { gt: new Date() },
+    },
+  });
+
+  if (!tokenRecord) {
+    await prisma.emailVerificationToken.updateMany({
+      where: { userId: user.id, token: otp, used: false },
+      data: { attempts: { increment: 1 } },
+    });
+    return Response.json({ message: "Invalid or expired verification code." }, { status: 400 });
+  }
+
+  const maxAttempts = Number(process.env.OTP_MAX_ATTEMPTS) || 5;
+  if (tokenRecord.attempts >= maxAttempts) {
+    return Response.json({ message: "Too many attempts. Please request a new code." }, { status: 400 });
+  }
+
+  // Mark the token used and verify the user's email.
+  await prisma.emailVerificationToken.update({
+    where: { id: tokenRecord.id },
+    data: { used: true },
+  });
+
+  const updated = await prisma.user.update({
+    where: { id: user.id },
+    data: { emailVerified: true },
+    include: { profile: true, userRoles: { include: { role: true } } },
+  });
+
+  const dbRole = getUserRoleName(updated);
+  const isIntern = updated.profile?.employeeType === "intern" || updated.profile?.position === "Internship";
+  const baseRole = dbRole ? prismaRoleToClient(dbRole) : "not_yet_role";
+  const clientRole: UserRole =
+    isIntern && (baseRole === "staff" || baseRole === "not_yet_role") ? "intern" : baseRole;
+
+  const sessionUser: SessionUser = {
+    id:        updated.id,
+    username:  updated.name,
+    name:      updated.profile?.name || updated.name,
+    email:     updated.email,
+    phone:     updated.profile?.phone || updated.phone,
+    role:      clientRole,
+    staffId:   updated.id,
+    photoUrl:  updated.profile?.photoUrl || undefined,
+  };
+
+  await setSessionCookie(sessionUser, body.remember === true);
+
+  return Response.json({ user: sessionUser, message: "Email verified successfully." });
+}
+
+// Resend a verification code to a not-yet-verified account.
+async function handleResendVerification(body: { email?: string }) {
+  const email = body.email?.trim();
+  if (!email) {
+    return Response.json({ message: "Email is required." }, { status: 400 });
+  }
+
+  const user = await prisma.user.findUnique({ where: { email } });
+  // Always return success to avoid leaking which emails are registered.
+  if (!user || user.emailVerified) {
+    return Response.json({ message: "If an unverified account exists with this email, a new code has been sent." });
+  }
+
+  await issueEmailVerificationOtp(user.id, email);
+
+  return Response.json({ message: "If an unverified account exists with this email, a new code has been sent." });
+}
+
+async function handleForgotPassword(body: { email?: string }) {
+  const email = body.email?.trim();
+  if (!email) {
+    return Response.json({ message: "Email is required." }, { status: 400 });
+  }
+
+  const emailResult = validateEmail(email);
+  if (!emailResult.valid && emailResult.error) {
+    return Response.json({ message: emailResult.error }, { status: 400 });
+  }
+
+  const user = await prisma.user.findUnique({
+    where: { email },
+  });
+
+  // Always return success to prevent email enumeration
+  if (!user) {
+    return Response.json({ message: "If an account exists with this email, a reset code has been sent." });
+  }
+
+  // Invalidate any existing unused tokens for this user
+  await prisma.passwordResetToken.updateMany({
+    where: { userId: user.id, used: false },
+    data: { used: true },
+  });
+
+  const otpLength = Number(process.env.OTP_LENGTH) || 6;
+  const otpExpiresInMinutes = Number(process.env.OTP_EXPIRES_IN_MINUTES) || 10;
+  const otp = generateOtp(otpLength);
+  const expiresAt = new Date(Date.now() + otpExpiresInMinutes * 60 * 1000);
+
+  await prisma.passwordResetToken.create({
+    data: {
+      userId: user.id,
+      token: otp,
+      expiresAt,
+    },
+  });
+
+  const emailResult2 = await sendOtpEmail({
+    to: email,
+    otp,
+    expiresInMinutes: otpExpiresInMinutes,
+  });
+
+  if (!emailResult2.success) {
+    console.error("[auth] Failed to send OTP email:", emailResult2.error);
+    // Still return success to the client; the token is stored in DB
+  }
+
+  return Response.json({ message: "If an account exists with this email, a reset code has been sent." });
+}
+
+async function handleVerifyOtp(body: { email?: string; otp?: string }) {
+  const email = body.email?.trim();
+  const otp = body.otp?.trim();
+
+  if (!email || !otp) {
+    return Response.json({ message: "Email and OTP code are required." }, { status: 400 });
+  }
+
+  const user = await prisma.user.findUnique({
+    where: { email },
+  });
+
+  if (!user) {
+    return Response.json({ message: "Invalid email or OTP code." }, { status: 400 });
+  }
+
+  const tokenRecord = await prisma.passwordResetToken.findFirst({
+    where: {
+      userId: user.id,
+      token: otp,
+      used: false,
+      expiresAt: { gt: new Date() },
+    },
+  });
+
+  if (!tokenRecord) {
+    // Increment attempts on any matching token (even expired) to track abuse
+    await prisma.passwordResetToken.updateMany({
+      where: { userId: user.id, token: otp, used: false },
+      data: { attempts: { increment: 1 } },
+    });
+    return Response.json({ message: "Invalid or expired OTP code." }, { status: 400 });
+  }
+
+  const maxAttempts = Number(process.env.OTP_MAX_ATTEMPTS) || 5;
+  if (tokenRecord.attempts >= maxAttempts) {
+    return Response.json({ message: "Too many attempts. Please request a new code." }, { status: 400 });
+  }
+
+  // Mark token as verified (not yet used, but validated)
+  // We keep used=false so the reset-password step can consume it
+  return Response.json({
+    message: "OTP verified successfully.",
+    resetToken: tokenRecord.id, // return the token ID as a one-time reset reference
+  });
+}
+
+async function handleResetPassword(body: { resetToken?: string; newPassword?: string }) {
+  const resetToken = body.resetToken?.trim();
+  const newPassword = body.newPassword?.trim();
+
+  if (!resetToken || !newPassword) {
+    return Response.json({ message: "Reset token and new password are required." }, { status: 400 });
+  }
+
+  const passwordResult = validatePassword(newPassword);
+  if (!passwordResult.valid && passwordResult.error) {
+    return Response.json({ message: passwordResult.error }, { status: 400 });
+  }
+
+  const tokenRecord = await prisma.passwordResetToken.findFirst({
+    where: {
+      id: resetToken,
+      used: false,
+      expiresAt: { gt: new Date() },
+    },
+    include: { user: true },
+  });
+
+  if (!tokenRecord) {
+    return Response.json({ message: "Invalid or expired reset token." }, { status: 400 });
+  }
+
+  const hashedPassword = await bcrypt.hash(newPassword, 10);
+
+  await prisma.user.update({
+    where: { id: tokenRecord.userId },
+    data: { password: hashedPassword },
+  });
+
+  // Mark token as used
+  await prisma.passwordResetToken.update({
+    where: { id: resetToken },
+    data: { used: true },
+  });
+
+  // Invalidate all other unused tokens for this user
+  await prisma.passwordResetToken.updateMany({
+    where: { userId: tokenRecord.userId, used: false },
+    data: { used: true },
+  });
+
+  return Response.json({ message: SUCCESS_MESSAGES.passwordChanged });
+}
+
+async function findExistingPrismaUser(fullName: string, email: string | null, phone: string | null) {
+  const whereConditions: any[] = [];
+  if (fullName) whereConditions.push({ name: { equals: fullName, mode: "insensitive" } });
+  if (email) whereConditions.push({ email: { equals: email, mode: "insensitive" } });
+  if (phone) whereConditions.push({ phone });
+
+  return prisma.user.findFirst({
+    where: { OR: whereConditions },
+    include: { profile: true, userRoles: { include: { role: true } } },
+  });
+}
+
+export async function POST(request: Request) {
+  const body = (await request.json()) as {
+    action?: "login" | "register" | "forgot-password" | "verify-otp" | "reset-password" | "verify-email" | "resend-verification";
+    fullName?: string;
+    username?: string; // backward compatibility
+    email?: string;
+    phone?: string;
+    password?: string;
+    newPassword?: string;
+    confirmPassword?: string;
+    resetToken?: string;
+    otp?: string;
+    remember?: boolean; // "Remember me" — keep the session for 30 days
+    role?: unknown; // explicitly rejected - role is assigned by administrator
+  };
+
+  const action = body.action === "register" ? "register" : body.action === "login" ? "login" : (body.action as string);
+
+  // ── Forgot Password ─────────────────────────────────────────────────────────
+  if (action === "forgot-password") {
+    return handleForgotPassword(body);
+  }
+
+  // ── Verify Email (post-registration) ──────────────────────────────────────────
+  if (action === "verify-email") {
+    return handleVerifyEmail(body);
+  }
+
+  // ── Resend Email Verification ───────────────────────────────────────────────
+  if (action === "resend-verification") {
+    return handleResendVerification(body);
+  }
+
+  // ── Verify OTP ──────────────────────────────────────────────────────────────
+  if (action === "verify-otp") {
+    return handleVerifyOtp(body);
+  }
+
+  // ── Reset Password ──────────────────────────────────────────────────────────
+  if (action === "reset-password") {
+    return handleResetPassword(body);
+  }
+
+  // ── Validate the optional self-registration role ──
+  // New users may choose "staff" or "intern". Any other value is rejected;
+  // leaving it empty/undefined defaults to "not yet role" (assigned below).
+  let requestedRole: RoleName = RoleName.NOT_YET_ROLE;
+  if (action === "register" && body.role !== undefined && body.role !== null && body.role !== "") {
+    if (body.role === "staff") {
+      requestedRole = RoleName.STAFF;
+    } else if (body.role === "intern") {
+      requestedRole = RoleName.INTERNSHIP;
+    } else {
+      return Response.json(
+        { message: "Invalid role. Choose either staff or intern." },
+        { status: 400 }
+      );
+    }
+  }
+
+  // Resolve full name (prefer fullName, fall back to username for backward compatibility)
+  const fullNameInput = body.fullName ?? body.username ?? "";
+  const fullName = fullNameInput.trim();
+  const email = body.email?.trim() || null;
+  const phone = body.phone?.trim() || null;
+  const password = body.password ?? "";
+  const confirmPassword = body.confirmPassword ?? "";
+
+  // ── Field validation ──
+  const errors: Record<string, string> = {};
+
+  // For login: require either fullName or email
+  if (action === "login") {
+    if (!fullName && !email) {
+      errors.fullName = "Full name or email is required.";
+    } else if (fullName) {
+      const fullNameResult = validateFullName(fullName);
+      if (!fullNameResult.valid && fullNameResult.error) errors.fullName = fullNameResult.error;
+    }
+    if (email) {
+      const emailResult = validateEmail(email);
+      if (!emailResult.valid && emailResult.error) errors.email = emailResult.error;
+    }
+  } else {
+    // Register: fullName required
+    const fullNameResult = validateFullName(fullName);
+    if (!fullNameResult.valid && fullNameResult.error) errors.fullName = fullNameResult.error;
+  }
+
+  if (action === "register") {
+    const phoneResult = validatePhone(phone ?? "");
+    if (!phoneResult.valid && phoneResult.error) errors.phone = phoneResult.error;
+  } else if (phone) {
+    const phoneResult = validatePhone(phone);
+    if (!phoneResult.valid && phoneResult.error) errors.phone = phoneResult.error;
+  }
+
+  const passwordResult = validatePassword(password);
+  if (!passwordResult.valid && passwordResult.error) errors.password = passwordResult.error;
+
+  if (action === "register") {
+    const confirmResult = validateConfirmPassword(password, confirmPassword);
+    if (!confirmResult.valid && confirmResult.error) errors.confirmPassword = confirmResult.error;
+  }
+
+  if (Object.keys(errors).length > 0) {
+    return Response.json(
+      { message: "Validation failed. Please correct the errors and try again.", errors },
+      { status: 400 }
+    );
+  }
+
+  let existingUser: Awaited<ReturnType<typeof findExistingPrismaUser>>;
+  try {
+    existingUser = await findExistingPrismaUser(fullName, email, phone);
+  } catch (error) {
+    if (isDatabaseConnectionError(error)) {
+      console.warn("[auth] Database unavailable. Using local JSON fallback.");
+      return handleLocalAuth({ action: action as "login" | "register", fullName, phone, password, confirmPassword });
+    }
+    throw error;
+  }
+
+  console.log("[auth] Auth attempt:", { action, fullName, userFound: !!existingUser });
+
+  if (action === "register" && existingUser) {
+    return Response.json(
+      { message: "This full name or phone number is already registered. Please login instead." },
+      { status: 409 }
+    );
+  }
+
+  if (action === "login" && !existingUser) {
+    return Response.json(
+      { message: "Account not found. Please register first, then login." },
+      { status: 404 }
+    );
+  }
+
+  // ── LOGIN ─────────────────────────────────────────────────────────────────
+  if (existingUser) {
+    const passwordMatch = await bcrypt.compare(password, existingUser.password);
+
+    console.log("[auth] Password check:", { passwordMatch, dbRole: getUserRoleName(existingUser) });
+
+    if (!passwordMatch) {
+      return Response.json(
+        { message: "Incorrect password. Please try again." },
+        { status: 401 }
+      );
+    }
+
+    // Block login until the email has been verified via OTP.
+    if (!existingUser.emailVerified) {
+      return Response.json(
+        {
+          message: "Please verify your email before logging in. Enter the code we sent you.",
+          requiresVerification: true,
+          email: (existingUser as any).email,
+        },
+        { status: 403 }
+      );
+    }
+
+    const dbRole = getUserRoleName(existingUser);
+    const savedProfile = existingUser.profile;
+    const isIntern = existingUser.profile?.employeeType === "intern" || existingUser.profile?.position === "Internship";
+    const baseRole = dbRole ? prismaRoleToClient(dbRole) : "not_yet_role";
+    const clientRole: UserRole =
+      isIntern && (baseRole === "staff" || baseRole === "not_yet_role")
+        ? "intern"
+        : baseRole;
+
+    const sessionUser: SessionUser = {
+      id:        existingUser.id,
+      username:  existingUser.name,
+      name:      existingUser.profile?.name || existingUser.name,
+      email:     (existingUser as any).email,
+      phone:     existingUser.profile?.phone || existingUser.phone,
+      role:      clientRole,
+      staffId:   existingUser.id,
+      photoUrl:  existingUser.profile?.photoUrl || savedProfile?.photoUrl || undefined,
+    };
+
+    // Establish the server-side session cookie so the middleware recognises
+    // the user as authenticated on subsequent requests (e.g. /dashboard).
+    // Honour "Remember me" by persisting the cookie for 30 days.
+    await setSessionCookie(sessionUser, body.remember === true);
+
+    return Response.json({ user: sessionUser });
+  }
+
+  // ── REGISTER ──────────────────────────────────────────────────────────────
+  const hashedPassword = await bcrypt.hash(password, 10);
+
+  const user = await prisma.user.create({
+    data: {
+      name:          fullName,
+      email:         email,
+      phone:         phone,
+      password:      hashedPassword,
+      emailVerified: false,
+    } as any,
+  });
+
+  // Assign the chosen role via UserRole relationship.
+  // Defaults to not_yet_role when the user did not select staff/intern.
+  const role = await prisma.role.upsert({
+    where: { name: requestedRole },
+    update: {},
+    create: {
+      id: crypto.randomUUID(),
+      name: requestedRole,
+      description: `Auto-created ${requestedRole} role`,
+    } as Prisma.RoleUncheckedCreateInput,
+  });
+  await prisma.userRole.create({
+    data: { userId: user.id, roleId: role.id },
+  });
+
+  // Send an email verification OTP. The account is created but the user must
+  // verify their email before a session is established and they can log in.
+  let verificationSent = true;
+  if (email) {
+    try {
+      await issueEmailVerificationOtp(user.id, email);
+    } catch (error) {
+      verificationSent = false;
+      console.error("[auth] Failed to issue verification OTP:", error);
+    }
+  } else {
+    verificationSent = false;
+  }
+
+  // Do NOT establish a session yet — the user must verify their email first.
+  return Response.json(
+    {
+      requiresVerification: true,
+      email: email,
+      verificationSent,
+      message: verificationSent
+        ? "Account created. We sent a verification code to your email."
+        : "Account created, but we could not send a verification code. Please request a new one.",
+    },
+    { status: 201 }
+  );
+}

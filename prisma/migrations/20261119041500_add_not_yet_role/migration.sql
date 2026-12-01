@@ -1,0 +1,1 @@
+-- NOT_YET_ROLE already exists in database; no-op

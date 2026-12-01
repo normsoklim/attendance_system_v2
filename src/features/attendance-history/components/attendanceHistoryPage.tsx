@@ -1,0 +1,1213 @@
+// src/features/attendance-history/components/attendanceHistoryPage.tsx
+
+"use client";
+
+import { BarChart3, CalendarDays, ChevronDown, ChevronLeft, ChevronRight, Clock, Download, FilePenLine, Search, Users, X } from "lucide-react";
+import Image from "next/image";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { getAbsenceCountingStartDate, getStaffInitials, isKhmerPublicHoliday, WORK_RULES } from "@/server/modules/attendance/utils/attendanceData";
+import { LEAVE_TYPE_LABELS, ATTENDANCE_STATUSES, ATTENDANCE_STATUS_COLORS } from "@/shared/types";
+import type { AttendanceStatus } from "@/shared/types";
+import { dialog } from "@/components/common/dialog-manager";
+import { useLanguage } from "@/app/lib/language-context";
+import type { TranslationKey } from "@/app/lib/i18n/translations";
+import type { AttendanceRecord, AttendanceSnapshot, PermissionRequest, SessionUser } from "@/shared/types";
+import {
+  downloadCsvReport,
+  downloadExcelReport,
+  printReportPdf,
+  REPORT_GROUP_LABELS,
+  REPORT_HEADERS,
+  type ReportFormat,
+  type ReportGranularity,
+  type ReportMeta,
+  type ReportRow,
+  type ReportScope,
+  type ReportTotals,
+} from "@/features/attendance-history/utils/export";
+
+type HistoryMode = "day" | "week" | "month" | "year";
+const CORRECTION_DRAFT_KEY = "ann-attendance-correction-draft";
+const MONTHS_SHORT = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"] as const;
+// ~31 rows per page keeps a yearly report to roughly 12 predictable pages.
+const YEAR_PAGE_SIZE = 31;
+
+function todayIso() {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Phnom_Penh",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date());
+}
+
+function parseLocalDate(value: string) {
+  const [year, month, day] = value.split("-").map(Number);
+  return new Date(year, month - 1, day);
+}
+
+function toIsoDate(date: Date) {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
+function addDays(date: Date, days: number) {
+  const next = new Date(date);
+  next.setDate(next.getDate() + days);
+  return next;
+}
+
+function getWeekStart(date: Date) {
+  const next = new Date(date);
+  const day = next.getDay();
+  const offset = day === 0 ? -6 : 1 - day;
+  next.setDate(next.getDate() + offset);
+  return next;
+}
+
+function getRange(anchorIso: string, mode: HistoryMode) {
+  const anchor = parseLocalDate(anchorIso);
+  let start: Date;
+  let end: Date;
+
+  if (mode === "day") {
+    start = anchor;
+    end = anchor;
+  } else if (mode === "week") {
+    start = getWeekStart(anchor);
+    end = addDays(start, 6);
+  } else if (mode === "year") {
+    start = new Date(anchor.getFullYear(), 0, 1);
+    end = new Date(anchor.getFullYear(), 11, 31);
+  } else {
+    start = new Date(anchor.getFullYear(), anchor.getMonth(), 1);
+    end = new Date(anchor.getFullYear(), anchor.getMonth() + 1, 0);
+  }
+
+  const dates: string[] = [];
+  for (let date = new Date(start); date <= end; date = addDays(date, 1)) {
+    dates.push(toIsoDate(date));
+  }
+  return { start, end, dates };
+}
+
+function formatDate(value: string) {
+  return new Intl.DateTimeFormat("en-US", {
+    timeZone: "Asia/Phnom_Penh",
+    weekday: "short",
+    month: "short",
+    day: "numeric",
+  }).format(parseLocalDate(value));
+}
+
+function formatRange(start: Date, end: Date, mode: HistoryMode) {
+  if (mode === "day") {
+    return new Intl.DateTimeFormat("en-US", {
+      timeZone: "Asia/Phnom_Penh",
+      weekday: "long",
+      month: "long",
+      day: "numeric",
+      year: "numeric",
+    }).format(start);
+  }
+  if (mode === "month") {
+    return new Intl.DateTimeFormat("en-US", {
+      month: "long",
+      year: "numeric",
+    }).format(start);
+  }
+  if (mode === "year") {
+    return new Intl.DateTimeFormat("en-US", { year: "numeric" }).format(start);
+  }
+  const formatter = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric" });
+  return `${formatter.format(start)} - ${formatter.format(end)}`;
+}
+
+// Group an ascending list of ISO dates into report buckets for a granularity.
+function groupDates(dates: string[], granularity: ReportGranularity) {
+  const buckets = new Map<string, { key: string; label: string; dates: string[] }>();
+
+  for (const date of dates) {
+    const parsed = parseLocalDate(date);
+    let key: string;
+    let label: string;
+
+    if (granularity === "daily") {
+      key = date;
+      label = formatDate(date);
+    } else if (granularity === "weekly") {
+      const weekStart = getWeekStart(parsed);
+      key = toIsoDate(weekStart);
+      const weekEnd = addDays(weekStart, 6);
+      const formatter = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric" });
+      label = `${formatter.format(weekStart)} - ${formatter.format(weekEnd)}, ${weekEnd.getFullYear()}`;
+    } else if (granularity === "monthly") {
+      key = date.slice(0, 7);
+      label = new Intl.DateTimeFormat("en-US", { month: "long", year: "numeric" }).format(parsed);
+    } else {
+      key = date.slice(0, 4);
+      label = key;
+    }
+
+    const existing = buckets.get(key);
+    if (existing) existing.dates.push(date);
+    else buckets.set(key, { key, label, dates: [date] });
+  }
+
+  return Array.from(buckets.values());
+}
+
+function modeToGranularity(mode: HistoryMode): ReportGranularity {
+  if (mode === "day") return "daily";
+  if (mode === "week") return "weekly";
+  if (mode === "year") return "yearly";
+  return "monthly";
+}
+
+// Inclusive list of ISO dates between two ISO dates (empty when invalid/reversed).
+function datesBetween(fromIso: string, toIso: string) {
+  const result: string[] = [];
+  if (!fromIso || !toIso) return result;
+  const cursorStart = parseLocalDate(fromIso);
+  const end = parseLocalDate(toIso);
+  if (Number.isNaN(cursorStart.getTime()) || Number.isNaN(end.getTime()) || cursorStart > end) return result;
+  for (let cursor = cursorStart; cursor <= end; cursor = addDays(cursor, 1)) {
+    result.push(toIsoDate(cursor));
+  }
+  return result;
+}
+
+function formatIsoRange(fromIso: string, toIso: string) {
+  const from = parseLocalDate(fromIso);
+  const to = parseLocalDate(toIso);
+  const dayFormatter = new Intl.DateTimeFormat("en-US", {
+    timeZone: "Asia/Phnom_Penh",
+    weekday: "short",
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+  });
+  if (fromIso === toIso) return dayFormatter.format(from);
+  return `${dayFormatter.format(from)} - ${dayFormatter.format(to)}`;
+}
+
+function isWeekend(dateIso: string) {
+  const weekday = new Intl.DateTimeFormat("en-US", {
+    timeZone: "Asia/Phnom_Penh",
+    weekday: "long",
+  }).format(parseLocalDate(dateIso));
+  return weekday === "Saturday" || weekday === "Sunday";
+}
+
+function permissionCoversDate(permission: PermissionRequest, dateIso: string) {
+  const from = permission.fromDate;
+  const to = permission.toDate || permission.fromDate;
+  return permission.status === "approved" && dateIso >= from && dateIso <= to;
+}
+
+function getRecordStatus(record: AttendanceRecord | undefined, permission: PermissionRequest | undefined, dayOff: boolean, upcoming: boolean, beforeAbsenceStart: boolean) {
+  if (upcoming) return "upcoming";
+  if (dayOff) return "day off";
+  if (beforeAbsenceStart) return "not started";
+  if (permission) return "on_leave";
+  return record?.status || "absent";
+}
+
+export default function AttendanceHistoryPage({
+  snapshot,
+  currentUser,
+  onRequestCorrection,
+  onRefresh,
+}: {
+  snapshot: AttendanceSnapshot;
+  currentUser: SessionUser | null;
+  onRequestCorrection: () => void;
+  onRefresh?: () => void | Promise<void>;
+}) {
+  const isBoss = currentUser?.role === "boss";
+  const isSuperAdmin = currentUser?.role === "super_admin";
+  const canViewAllStaff = isBoss || isSuperAdmin;
+  const canEditStatus =
+    canViewAllStaff || currentUser?.role === "admin" || currentUser?.role === "hr";
+  const { t } = useLanguage();
+  const groupLabelKey: Record<ReportGranularity, TranslationKey> = {
+    daily: "hist.groupDaily",
+    weekly: "hist.groupWeekly",
+    monthly: "hist.groupMonthly",
+    yearly: "hist.groupYearly",
+  };
+  const ownStaffId = currentUser?.staffId || "";
+  const [mode, setMode] = useState<HistoryMode>("month");
+  const [anchorDate, setAnchorDate] = useState(todayIso());
+  const [page, setPage] = useState(0);
+  const [selectedStaffId, setSelectedStaffId] = useState(
+    canViewAllStaff ? snapshot.staff[0]?.id || ownStaffId : ownStaffId
+  );
+  const [userSearch, setUserSearch] = useState("");
+  const [statusFilter, setStatusFilter] = useState<AttendanceStatus | "all">("all");
+  const [savingStatusId, setSavingStatusId] = useState<string | null>(null);
+  const peopleTrackRef = useRef<HTMLDivElement>(null);
+
+  const STATUS_LABEL_KEYS: Record<AttendanceStatus, TranslationKey> = {
+    present: "hist.present",
+    absent: "hist.absent",
+    late: "hist.late",
+    half_day: "hist.halfDay",
+    early_leave: "hist.earlyLeave",
+    incomplete: "hist.incomplete",
+    on_leave: "hist.permission",
+    holiday: "hist.holiday",
+    day_off: "hist.dayOff",
+    joined_event: "hist.joinedEvent",
+  };
+
+  function statusLabel(status: string): string {
+    if (status === "day off") return t("hist.dayOff");
+    if (status === "upcoming") return t("hist.upcoming");
+    if (status === "not started") return t("hist.notStarted");
+    const key = STATUS_LABEL_KEYS[status as AttendanceStatus];
+    return key ? t(key) : status;
+  }
+
+  function statusColor(status: string): string {
+    return ATTENDANCE_STATUS_COLORS[status as AttendanceStatus] ?? "var(--muted)";
+  }
+
+  async function updateStatus(record: AttendanceRecord, next: AttendanceStatus) {
+    if (!canEditStatus) return;
+    setSavingStatusId(record.id);
+    try {
+      const res = await fetch("/api/v1/attendance", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ recordId: record.id, status: next }),
+      });
+      const data = await res.json().catch(() => ({}) as { message?: string });
+      if (!res.ok) throw new Error(data.message || "Failed to update status");
+      await onRefresh?.();
+      void dialog.show({
+        icon: "success",
+        title: t("hist.statusUpdated"),
+        text: t("hist.statusUpdatedText"),
+        confirmButtonColor: "#086444",
+        timer: 1500,
+        timerProgressBar: true,
+      });
+    } catch (err) {
+      void dialog.show({
+        icon: "error",
+        title: t("hist.statusUpdateFailed"),
+        text: err instanceof Error ? err.message : t("hist.statusUpdateFailedText"),
+        confirmButtonColor: "#086444",
+      });
+    } finally {
+      setSavingStatusId(null);
+    }
+  }
+
+  const [exportOpen, setExportOpen] = useState(false);
+  const [exportGroup, setExportGroup] = useState<ReportGranularity>("monthly");
+  const [exportFormat, setExportFormat] = useState<ReportFormat>("excel");
+  const [exportScope, setExportScope] = useState<ReportScope>(canViewAllStaff ? "all" : "selected");
+  const [exportFrom, setExportFrom] = useState(todayIso());
+  const [exportTo, setExportTo] = useState(todayIso());
+
+  useEffect(() => {
+    if (!exportOpen) return;
+    function handleKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape") setExportOpen(false);
+    }
+    document.addEventListener("keydown", handleKeyDown);
+    return () => document.removeEventListener("keydown", handleKeyDown);
+  }, [exportOpen]);
+
+  const staffId = canViewAllStaff ? selectedStaffId : ownStaffId;
+  const selectedStaff = snapshot.staff.find((staff) => staff.id === staffId);
+
+  const visibleStaff = useMemo(() => {
+    const term = userSearch.trim().toLowerCase();
+    if (!term) return snapshot.staff;
+    return snapshot.staff.filter((staff) =>
+      [staff.name, staff.department, staff.role, staff.email]
+        .filter(Boolean)
+        .some((value) => String(value).toLowerCase().includes(term))
+    );
+  }, [snapshot.staff, userSearch]);
+
+  const { start, end, dates } = useMemo(() => getRange(anchorDate, mode), [anchorDate, mode]);
+  const canRequestCorrection = !canViewAllStaff && !!ownStaffId;
+
+  // Index records and permissions once so per-day lookups stay O(1) even for a
+  // full-year range (365 days x every staff member).
+  const recordByKey = useMemo(() => {
+    const map = new Map<string, AttendanceRecord>();
+    for (const record of snapshot.records) {
+      map.set(`${record.staffId}|${record.date}`, record);
+    }
+    return map;
+  }, [snapshot.records]);
+
+  const permissionsByStaff = useMemo(() => {
+    const map = new Map<string, PermissionRequest[]>();
+    for (const permission of snapshot.permissions) {
+      const list = map.get(permission.staffId);
+      if (list) list.push(permission);
+      else map.set(permission.staffId, [permission]);
+    }
+    return map;
+  }, [snapshot.permissions]);
+
+  const findPermission = useCallback(
+    (targetStaffId: string, date: string) =>
+      permissionsByStaff.get(targetStaffId)?.find((permission) => permissionCoversDate(permission, date)),
+    [permissionsByStaff]
+  );
+
+  // Absence counting starts at each staff member's first recorded day (or join
+  // date). Precompute it once so the per-day loops stay cheap for a year range.
+  const absenceStartByStaff = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const staff of snapshot.staff) {
+      map.set(staff.id, getAbsenceCountingStartDate(staff, snapshot.records));
+    }
+    return map;
+  }, [snapshot.staff, snapshot.records]);
+
+  const countsAbsence = useCallback(
+    (targetStaffId: string, date: string) => {
+      const startDate = absenceStartByStaff.get(targetStaffId);
+      return !startDate || date >= startDate;
+    },
+    [absenceStartByStaff]
+  );
+
+  const rows = useMemo(() => dates.map((date) => {
+    const record = recordByKey.get(`${staffId}|${date}`);
+    const permission = findPermission(staffId, date);
+    const dayOff = isWeekend(date);
+    const holiday = isKhmerPublicHoliday(date);
+    const upcoming = date > todayIso();
+    const beforeAbsenceStart = selectedStaff ? !countsAbsence(staffId, date) : false;
+    const status = getRecordStatus(record, permission, dayOff, upcoming, beforeAbsenceStart);
+    const note = permission
+      ? `${LEAVE_TYPE_LABELS[permission.leaveType]}: ${permission.reason}`
+      : holiday
+        ? `${holiday.nameEn || holiday.nameKm}`
+        : record?.note || (status === "absent" ? t("hist.noPermissionRecorded") : "");
+
+    return { date, record, permission, dayOff, status, note };
+  }), [dates, recordByKey, findPermission, countsAbsence, selectedStaff, staffId]);
+
+  // Paginate the (bounded) set of days with a fixed offset page size. Yearly mode
+  // keeps ~31 rows per page; day/week/month use 10 per page.
+  const pageSize = mode === "year" ? YEAR_PAGE_SIZE : 10;
+  const pageCount = Math.max(1, Math.ceil(rows.length / pageSize));
+  const currentPage = Math.min(page, pageCount - 1);
+  const visibleRows = useMemo(
+    () => rows
+      .slice(currentPage * pageSize, currentPage * pageSize + pageSize)
+      .filter((row) => statusFilter === "all" || row.status === statusFilter),
+    [rows, currentPage, pageSize, statusFilter]
+  );
+
+  const summary = useMemo(() => ({
+    present: rows.filter((row) => row.status === "present" || row.status === "joined_event").length,
+    late: rows.filter((row) => row.status === "late").length,
+    absent: rows.filter((row) => row.status === "absent").length,
+    permission: rows.filter((row) => row.status === "on_leave").length,
+  }), [rows]);
+
+  // Years available for the yearly report: every year present in the records,
+  // plus the current and selected year so the dropdown is never empty.
+  const selectedYear = parseLocalDate(anchorDate).getFullYear();
+  const yearOptions = useMemo(() => {
+    const years = new Set<number>();
+    for (const record of snapshot.records) {
+      const year = Number(record.date.slice(0, 4));
+      if (Number.isFinite(year)) years.add(year);
+    }
+    years.add(parseLocalDate(todayIso()).getFullYear());
+    years.add(parseLocalDate(anchorDate).getFullYear());
+    return Array.from(years).sort((a, b) => b - a);
+  }, [snapshot.records, anchorDate]);
+
+  // Yearly report pagination resets to the first page whenever the range or the
+  // selected person changes.
+  function changeMode(next: HistoryMode) {
+    setMode(next);
+    setPage(0);
+  }
+
+  function changeAnchor(next: string) {
+    setAnchorDate(next);
+    setPage(0);
+  }
+
+  function changeStaff(next: string) {
+    setSelectedStaffId(next);
+    setPage(0);
+  }
+
+  function selectYear(year: number) {
+    const current = parseLocalDate(anchorDate);
+    changeAnchor(toIsoDate(new Date(year, current.getMonth(), 1)));
+  }
+
+  // Daily overview: aggregates every day in the selected range. Privileged roles
+  // (super admin / boss) see all users, everyone else sees their own attendance.
+  const dailyReportStaff = useMemo(
+    () => (canViewAllStaff ? snapshot.staff : selectedStaff ? [selectedStaff] : []),
+    [canViewAllStaff, selectedStaff, snapshot.staff]
+  );
+
+  const dailyReport = useMemo(() => dates.map((date) => {
+    let present = 0;
+    let late = 0;
+    let absent = 0;
+    let permission = 0;
+
+    dailyReportStaff.forEach((staff) => {
+      const record = recordByKey.get(`${staff.id}|${date}`);
+      const staffPermission = findPermission(staff.id, date);
+      const status = getRecordStatus(
+        record,
+        staffPermission,
+        isWeekend(date),
+        date > todayIso(),
+        !countsAbsence(staff.id, date)
+      );
+
+      if (status === "present" || status === "joined_event" || status === "early_leave") present += 1;
+      else if (status === "late") late += 1;
+      else if (status === "absent") absent += 1;
+      else if (status === "on_leave") permission += 1;
+    });
+
+    const expected = present + late + absent;
+    const rate = expected > 0 ? Math.round(((present + late) / expected) * 100) : 0;
+    const parsed = parseLocalDate(date);
+
+    return {
+      date,
+      fullLabel: formatDate(date),
+      label: mode === "week"
+        ? new Intl.DateTimeFormat("en-US", { timeZone: "Asia/Phnom_Penh", weekday: "short" }).format(parsed)
+        : String(parsed.getDate()),
+      present,
+      late,
+      absent,
+      permission,
+      expected,
+      rate,
+    };
+  }), [dailyReportStaff, dates, recordByKey, findPermission, countsAbsence, mode]);
+
+  const dailyReportTotals = useMemo(() => dailyReport.reduce((acc, day) => ({
+    present: acc.present + day.present,
+    late: acc.late + day.late,
+    absent: acc.absent + day.absent,
+    permission: acc.permission + day.permission,
+  }), { present: 0, late: 0, absent: 0, permission: 0 }), [dailyReport]);
+
+  // A year has ~365 daily buckets, which is unreadable in the chart. Aggregate the
+  // daily figures into 12 monthly buckets for the yearly view; other modes render
+  // one bucket per day.
+  const chartData = useMemo(() => {
+    if (mode !== "year") return dailyReport;
+
+    const buckets = MONTHS_SHORT.map((label, month) => ({
+      label,
+      date: "",
+      fullLabel: new Intl.DateTimeFormat("en-US", { month: "long", year: "numeric" }).format(
+        new Date(start.getFullYear(), month, 1)
+      ),
+      present: 0,
+      late: 0,
+      absent: 0,
+      permission: 0,
+      expected: 0,
+    }));
+
+    dailyReport.forEach((day) => {
+      const month = parseLocalDate(day.date).getMonth();
+      const bucket = buckets[month];
+      bucket.present += day.present;
+      bucket.late += day.late;
+      bucket.absent += day.absent;
+      bucket.permission += day.permission;
+      bucket.expected += day.expected;
+    });
+
+    return buckets.map((bucket) => ({
+      ...bucket,
+      rate: bucket.expected > 0
+        ? Math.round(((bucket.present + bucket.late) / bucket.expected) * 100)
+        : 0,
+    }));
+  }, [dailyReport, mode, start]);
+
+  // One row per day: the daily summary plus the selected user's record.
+  const combinedRows = useMemo(() => {
+    const dayByDate = new Map(dailyReport.map((day) => [day.date, day]));
+    return visibleRows.map((row) => ({ row, day: dayByDate.get(row.date) }));
+  }, [dailyReport, visibleRows]);
+
+  function scrollPeople(direction: -1 | 1) {
+    peopleTrackRef.current?.scrollBy({ left: direction * 240, behavior: "smooth" });
+  }
+
+  function moveRange(direction: -1 | 1) {
+    const current = parseLocalDate(anchorDate);
+    let next: Date;
+    if (mode === "day") {
+      next = addDays(current, direction);
+    } else if (mode === "week") {
+      next = addDays(current, direction * 7);
+    } else if (mode === "year") {
+      next = new Date(current.getFullYear() + direction, current.getMonth(), 1);
+    } else {
+      next = new Date(current.getFullYear(), current.getMonth() + direction, 1);
+    }
+    changeAnchor(toIsoDate(next));
+  }
+
+  // ── Report export (daily / weekly / monthly / yearly) ─────────────────────
+  function buildReport(granularity: ReportGranularity, scope: ReportScope) {
+    const reportStaff = scope === "all" ? snapshot.staff : selectedStaff ? [selectedStaff] : [];
+    const reportRows: ReportRow[] = [];
+    const totals: ReportTotals = { present: 0, late: 0, absent: 0, permission: 0, expected: 0, rate: 0 };
+
+    groupDates(datesBetween(exportFrom, exportTo), granularity).forEach((bucket) => {
+      reportStaff.forEach((staff) => {
+        let present = 0;
+        let late = 0;
+        let absent = 0;
+        let permission = 0;
+
+        bucket.dates.forEach((date) => {
+          const record = recordByKey.get(`${staff.id}|${date}`);
+          const staffPermission = findPermission(staff.id, date);
+          const status = getRecordStatus(
+            record,
+            staffPermission,
+            isWeekend(date),
+            date > todayIso(),
+            !countsAbsence(staff.id, date)
+          );
+
+          if (status === "present" || status === "joined_event" || status === "early_leave") present += 1;
+          else if (status === "late") late += 1;
+          else if (status === "absent") absent += 1;
+          else if (status === "on_leave") permission += 1;
+        });
+
+        const expected = present + late + absent;
+        const rate = expected > 0 ? Math.round(((present + late) / expected) * 100) : 0;
+
+        reportRows.push({
+          period: bucket.key,
+          periodLabel: bucket.label,
+          staffName: staff.name,
+          department: staff.department || "-",
+          present,
+          late,
+          absent,
+          permission,
+          expected,
+          rate,
+        });
+
+        totals.present += present;
+        totals.late += late;
+        totals.absent += absent;
+        totals.permission += permission;
+      });
+    });
+
+    totals.expected = totals.present + totals.late + totals.absent;
+    totals.rate = totals.expected > 0
+      ? Math.round(((totals.present + totals.late) / totals.expected) * 100)
+      : 0;
+
+    return { rows: reportRows, totals };
+  }
+
+  function openExportDialog() {
+    setExportGroup(modeToGranularity(mode));
+    setExportScope(canViewAllStaff ? "all" : "selected");
+    setExportFrom(toIsoDate(start));
+    setExportTo(toIsoDate(end));
+    setExportOpen(true);
+  }
+
+  function handleReportExport() {
+    if (!exportFrom || !exportTo || exportFrom > exportTo) return;
+    const { rows: reportRows, totals } = buildReport(exportGroup, exportScope);
+    const groupLabel = REPORT_GROUP_LABELS[exportGroup];
+    const meta: ReportMeta = {
+      title: `Attendance Report — ${groupLabel}`,
+      groupLabel,
+      rangeLabel: formatIsoRange(exportFrom, exportTo),
+      usersLabel: exportScope === "all"
+        ? `All users (${snapshot.staff.length})`
+        : selectedStaff?.name || currentUser?.name || "Selected user",
+      generatedAt: new Intl.DateTimeFormat("en-US", {
+        timeZone: "Asia/Phnom_Penh",
+        dateStyle: "medium",
+        timeStyle: "short",
+      }).format(new Date()),
+    };
+    const base = `attendance-${exportGroup}-${exportFrom}-to-${exportTo}-${exportScope}`;
+
+    if (exportFormat === "csv") {
+      downloadCsvReport({ filename: `${base}.csv`, meta, rows: reportRows, totals });
+    } else if (exportFormat === "excel") {
+      downloadExcelReport({ filename: `${base}.xls`, sheetName: `${groupLabel} Report`, meta, rows: reportRows, totals });
+    } else {
+      printReportPdf({ filename: `${base}.pdf`, meta, headers: REPORT_HEADERS, rows: reportRows, totals });
+    }
+
+    setExportOpen(false);
+  }
+
+  function canRequestRowCorrection(row: (typeof rows)[number]) {
+    return canRequestCorrection && ["absent", "late", "early_leave"].includes(row.status);
+  }
+
+  function requestCorrection(row: (typeof rows)[number]) {
+    window.sessionStorage.setItem(CORRECTION_DRAFT_KEY, JSON.stringify({
+      date: row.date,
+      checkIn: row.record?.checkIn || "",
+      checkOut: row.record?.checkOut || "",
+      reason: `Attendance history shows ${row.status} on ${row.date}. Please correct this record.`,
+    }));
+    onRequestCorrection();
+  }
+
+  const exportPeriodCount = exportOpen && exportFrom && exportTo && exportFrom <= exportTo
+    ? groupDates(datesBetween(exportFrom, exportTo), exportGroup).length
+    : 0;
+
+  return (
+    <section className="attendance-page">
+      <header className="att-header">
+        <div className="att-header-content">
+          <div className="att-header-badge">
+            <CalendarDays size={16} />
+            <span>{t("hist.badge")}</span>
+          </div>
+          <h1 className="att-header-title">{t("hist.title")}</h1>
+          <p className="att-header-sub">{t("hist.subtitle")}</p>
+        </div>
+      </header>
+
+      <div className="attendance-history-grid">
+        {isSuperAdmin && (
+          <div className="att-card attendance-history-people">
+            <div className="att-card-header">
+              <h2 className="att-card-title">
+                <Users size={18} />
+                {t("hist.allUsers")}
+                <span className="att-card-count">{snapshot.staff.length}</span>
+              </h2>
+              <div className="history-people-nav">
+                <span className="muted history-people-hint">{t("hist.scrollHint")}</span>
+                <button
+                  type="button"
+                  className="history-people-nav-btn"
+                  onClick={() => scrollPeople(-1)}
+                  aria-label={t("hist.scrollLeft")}
+                  title={t("hist.scrollLeft")}
+                >
+                  <ChevronLeft size={16} />
+                </button>
+                <button
+                  type="button"
+                  className="history-people-nav-btn"
+                  onClick={() => scrollPeople(1)}
+                  aria-label={t("hist.scrollRight")}
+                  title={t("hist.scrollRight")}
+                >
+                  <ChevronRight size={16} />
+                </button>
+              </div>
+            </div>
+            <div className="history-people-search">
+              <Search size={16} />
+              <input
+                className="field input"
+                type="search"
+                placeholder={t("hist.searchPlaceholder")}
+                value={userSearch}
+                onChange={(event) => setUserSearch(event.target.value)}
+                aria-label={t("hist.searchPlaceholder")}
+              />
+            </div>
+            <div className="attendance-history-people-grid" ref={peopleTrackRef}>
+              {visibleStaff.map((staff) => {
+                const isActive = staff.id === selectedStaffId;
+                return (
+                  <button
+                    key={staff.id}
+                    type="button"
+                    className={`history-person-card ${isActive ? "active" : ""}`}
+                    onClick={() => changeStaff(staff.id)}
+                    aria-pressed={isActive}
+                    title={`${t("hist.viewHistoryFor")} ${staff.name}`}
+                  >
+                    {staff.photoUrl ? (
+                      <Image
+                        className="history-person-avatar"
+                        src={staff.photoUrl}
+                        alt={staff.name}
+                        width={40}
+                        height={40}
+                      />
+                    ) : (
+                      <span className="avatar">{getStaffInitials(staff.name)}</span>
+                    )}
+                    <span className="history-person-meta">
+                      <span className="history-person-name">{staff.name}</span>
+                      <span className="history-person-role">
+                        {staff.department} · {staff.role}
+                      </span>
+                    </span>
+                  </button>
+                );
+              })}
+              {visibleStaff.length === 0 && (
+                <p className="history-people-empty">{t("hist.noUsers")}</p>
+              )}
+            </div>
+          </div>
+        )}
+
+        <div className="att-card attendance-history-controls">
+          <div className="attendance-history-person">
+            <span className="avatar">{selectedStaff ? getStaffInitials(selectedStaff.name) : "?"}</span>
+            <div>
+              <p className="item-title">{selectedStaff?.name || currentUser?.name || t("hist.myAttendance")}</p>
+              <p className="muted">{t("hist.viewing")} {formatRange(start, end, mode)}</p>
+            </div>
+          </div>
+
+          <div className={`history-control-row${isBoss ? " history-control-row--with-staff" : ""}`}>
+            {isBoss && (
+              <div className="field">
+                <label htmlFor="history-staff">{t("hist.staff")}</label>
+                <select id="history-staff" value={selectedStaffId} onChange={(event) => changeStaff(event.target.value)}>
+                  {snapshot.staff.map((staff) => (
+                    <option key={staff.id} value={staff.id}>{staff.name}</option>
+                  ))}
+                </select>
+              </div>
+            )}
+            <div className="field">
+              <label htmlFor="history-date">{t("hist.date")}</label>
+              <input id="history-date" type="date" value={anchorDate} onChange={(event) => changeAnchor(event.target.value)} />
+            </div>
+            <div className="history-mode-toggle" role="group" aria-label="History range">
+              <button type="button" className={mode === "day" ? "active" : ""} onClick={() => changeMode("day")}>{t("hist.day")}</button>
+              <button type="button" className={mode === "week" ? "active" : ""} onClick={() => changeMode("week")}>{t("hist.week")}</button>
+              <button type="button" className={mode === "month" ? "active" : ""} onClick={() => changeMode("month")}>{t("hist.month")}</button>
+              <button type="button" className={mode === "year" ? "active" : ""} onClick={() => changeMode("year")}>{t("hist.year")}</button>
+            </div>
+            <div className="history-stepper">
+              <button type="button" onClick={() => moveRange(-1)} aria-label={t("hist.previous")} title={t("hist.previous")}>
+                <ChevronLeft size={18} />
+              </button>
+              <button type="button" onClick={() => moveRange(1)} aria-label={t("hist.next")} title={t("hist.next")}>
+                <ChevronRight size={18} />
+              </button>
+            </div>
+            <button type="button" className="btn secondary history-export-btn" onClick={openExportDialog}>
+              <Download size={16} />
+              {t("hist.export")}
+              <ChevronDown size={16} />
+            </button>
+          </div>
+
+          <div className="history-summary">
+            <div><strong>{summary.present}</strong><span>{t("hist.present")}</span></div>
+            <div><strong>{summary.late}</strong><span>{t("hist.late")}</span></div>
+            <div><strong>{summary.absent}</strong><span>{t("hist.absent")}</span></div>
+            <div><strong>{summary.permission}</strong><span>{t("hist.permission")}</span></div>
+          </div>
+        </div>
+
+        <div className="att-card attendance-history-daily attendance-history-combined">
+          <div className="att-card-header">
+            <h2 className="att-card-title">
+              <BarChart3 size={18} />
+              {mode === "year" ? t("hist.monthlyReport") : t("hist.dailyReport")}
+              <span className="att-card-count">{chartData.length} {mode === "year" ? t("hist.months") : t("hist.days")}</span>
+            </h2>
+            <span className="att-card-count" title="Totals across the selected range">
+              {dailyReportTotals.present + dailyReportTotals.late + dailyReportTotals.absent + dailyReportTotals.permission} {t("hist.records")}
+            </span>
+            <label className="history-year-select">
+              <span>{t("hist.status")}</span>
+              <select
+                value={statusFilter}
+                onChange={(event) => setStatusFilter(event.target.value as AttendanceStatus | "all")}
+                aria-label={t("hist.status")}
+              >
+                <option value="all">{t("hist.allStatuses")}</option>
+                {ATTENDANCE_STATUSES.map((status) => (
+                  <option key={status} value={status}>{statusLabel(status)}</option>
+                ))}
+              </select>
+            </label>
+          </div>
+          <p className="muted attendance-history-daily-sub">
+            {canViewAllStaff
+              ? `${mode === "year" ? t("hist.monthlyAttendance") : t("hist.dailyAttendance")} ${t("hist.acrossAll")} ${dailyReportStaff.length} ${t("hist.users")} · ${formatRange(start, end, mode)}`
+              : `${mode === "year" ? t("hist.monthlyAttendance") : t("hist.dailyAttendance")} ${t("hist.for") || ""} ${selectedStaff?.name || currentUser?.name || ""} · ${formatRange(start, end, mode)}`}
+          </p>
+
+          <div className="attendance-history-daily-chart">
+            <ResponsiveContainer width="100%" height={260}>
+              <BarChart data={chartData} margin={{ top: 8, right: 16, left: -12, bottom: 0 }}>
+                <CartesianGrid strokeDasharray="3 3" stroke="#e5e7eb" />
+                <XAxis dataKey="label" tick={{ fontSize: 12 }} interval="preserveStartEnd" />
+                <YAxis allowDecimals={false} tick={{ fontSize: 12 }} />
+                <Tooltip />
+                <Legend />
+                <Bar dataKey="present" stackId="status" fill="#087f5b" name={t("hist.present")} maxBarSize={mode === "day" ? 64 : undefined} />
+                <Bar dataKey="late" stackId="status" fill="#d97706" name={t("hist.late")} maxBarSize={mode === "day" ? 64 : undefined} />
+                <Bar dataKey="absent" stackId="status" fill="#dc2626" name={t("hist.absent")} maxBarSize={mode === "day" ? 64 : undefined} />
+                <Bar dataKey="permission" stackId="status" fill="#7c3aed" name={t("hist.permission")} maxBarSize={mode === "day" ? 64 : undefined} />
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+
+          {mode === "year" && (
+            <div className="history-year-report">
+              <div className="history-year-toolbar">
+                <label className="history-year-select">
+                  <span>{t("hist.year")}</span>
+                  <select value={selectedYear} onChange={(event) => selectYear(Number(event.target.value))}>
+                    {yearOptions.map((year) => (
+                      <option key={year} value={year}>{year}</option>
+                    ))}
+                  </select>
+                </label>
+                <div className="history-pagination">
+                  <button
+                    type="button"
+                    className="history-page-btn"
+                    onClick={() => setPage(Math.max(0, currentPage - 1))}
+                    disabled={currentPage === 0}
+                    aria-label={t("hist.previousPage")}
+                    title={t("hist.previousPage")}
+                  >
+                    <ChevronLeft size={18} />
+                  </button>
+                  <span className="history-pagination-status">
+                    {t("hist.page")} <strong>{currentPage + 1}</strong> {t("dash.of")} {pageCount}
+                  </span>
+                  <button
+                    type="button"
+                    className="history-page-btn"
+                    onClick={() => setPage(Math.min(pageCount - 1, currentPage + 1))}
+                    disabled={currentPage >= pageCount - 1}
+                    aria-label={t("hist.nextPage")}
+                    title={t("hist.nextPage")}
+                  >
+                    <ChevronRight size={18} />
+                  </button>
+                </div>
+              </div>
+              {pageCount > 1 && (
+                <nav className="history-pagination-pages" aria-label="Report pages">
+                  {Array.from({ length: pageCount }, (_, index) => (
+                    <button
+                      key={index}
+                      type="button"
+                      className={`history-page-num${index === currentPage ? " active" : ""}`}
+                      aria-current={index === currentPage ? "page" : undefined}
+                      onClick={() => setPage(index)}
+                    >
+                      {index + 1}
+                    </button>
+                  ))}
+                </nav>
+              )}
+            </div>
+          )}
+
+          <div className={`table-wrap attendance-history-combined-table-wrap${mode === "year" ? " attendance-history-combined-table-wrap--year" : ""}`}>
+            <table className={`data-table attendance-history-table attendance-history-combined-table${canViewAllStaff ? " attendance-history-combined-table--all" : ""}`}>
+              <thead>
+                <tr>
+                  <th rowSpan={canViewAllStaff ? 2 : 1}>{t("hist.date")}</th>
+                  {canViewAllStaff ? (
+                    <>
+                      <th colSpan={5} className="group-head">{t("hist.dailyReport")} · {t("hist.allUsersLower")}</th>
+                      <th colSpan={4} className="group-head">
+                        {t("hist.selectedUser")} · {selectedStaff?.name || currentUser?.name || t("hist.myAttendance")}
+                      </th>
+                    </>
+                  ) : (
+                    <>
+                      <th>{t("hist.in")}</th>
+                      <th>{t("hist.out")}</th>
+                      <th>{t("hist.status")}</th>
+                      <th>{t("hist.reasonNote")}</th>
+                    </>
+                  )}
+                  {canRequestCorrection && <th rowSpan={canViewAllStaff ? 2 : 1}>{t("hist.action")}</th>}
+                </tr>
+                {canViewAllStaff && (
+                  <tr className="group-head-row">
+                    <th>{t("hist.present")}</th>
+                    <th>{t("hist.late")}</th>
+                    <th>{t("hist.absent")}</th>
+                    <th>{t("hist.permission")}</th>
+                    <th>{t("hist.rate")}</th>
+                    <th>{t("hist.in")}</th>
+                    <th>{t("hist.out")}</th>
+                    <th>{t("hist.status")}</th>
+                    <th>{t("hist.reasonNote")}</th>
+                  </tr>
+                )}
+              </thead>
+              <tbody key={mode === "year" ? `page-${currentPage}` : "range"} className={mode === "year" ? "history-page-body" : undefined}>
+                {combinedRows.map(({ row, day }) => (
+                  <tr key={row.date}>
+                    <td>
+                      <span className="history-date-label">{formatDate(row.date)}</span>
+                    </td>
+                    {canViewAllStaff && (
+                      <>
+                        <td>{day?.present ?? 0}</td>
+                        <td>{day?.late ?? 0}</td>
+                        <td>{day?.absent ?? 0}</td>
+                        <td>{day?.permission ?? 0}</td>
+                        <td>
+                          {day && day.expected > 0 ? (
+                            <div className="daily-rate">
+                              <span className="daily-rate-bar" aria-hidden="true">
+                                <span style={{ width: `${day.rate}%` }} />
+                              </span>
+                              <span className="daily-rate-value">{day.rate}%</span>
+                            </div>
+                          ) : (
+                            <span className="muted">—</span>
+                          )}
+                        </td>
+                      </>
+                    )}
+                    <td>{row.record?.checkIn || "-"}</td>
+                    <td>{row.record?.checkOut || "-"}</td>
+                    <td>
+                      <div style={{ display: "flex", flexDirection: "column", gap: "0.25rem", minWidth: "8rem" }}>
+                        <span className="pill" style={{ background: `${statusColor(row.status)}22`, color: statusColor(row.status) }}>
+                          {statusLabel(row.status)}
+                        </span>
+                        {canEditStatus && row.record && (
+                          <select
+                            value={row.record.status}
+                            disabled={savingStatusId === row.record.id}
+                            onChange={(event) => {
+                              const record = row.record;
+                              if (record) void updateStatus(record, event.target.value as AttendanceStatus);
+                            }}
+                            aria-label={t("hist.status")}
+                            style={{
+                              padding: "0.2rem 0.35rem",
+                              fontSize: "0.75rem",
+                              borderRadius: 6,
+                              border: "1px solid var(--border)",
+                              background: "var(--surface)",
+                              color: statusColor(row.record.status),
+                              fontWeight: 600,
+                            }}
+                          >
+                            {ATTENDANCE_STATUSES.map((status) => (
+                              <option key={status} value={status}>{statusLabel(status)}</option>
+                            ))}
+                          </select>
+                        )}
+                      </div>
+                    </td>
+                    <td>
+                      {row.note ? (
+                        <span className="history-note">{row.note}</span>
+                      ) : (
+                        <span className="muted">-</span>
+                      )}
+                    </td>
+                    {canRequestCorrection && (
+                      <td>
+                        {canRequestRowCorrection(row) ? (
+                          <button className="btn secondary history-correction-btn" type="button" onClick={() => requestCorrection(row)}>
+                            <FilePenLine size={14} />
+                            {t("hist.correct")}
+                          </button>
+                        ) : (
+                          <span className="muted">-</span>
+                        )}
+                      </td>
+                    )}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+
+          <div className={`attendance-history-mobile-list${mode === "year" ? " attendance-history-mobile-list--year" : ""}`}>
+            {visibleRows.map((row) => (
+              <article className="mobile-item" key={row.date}>
+                <div className="mobile-row">
+                  <strong>{formatDate(row.date)}</strong>
+                  <span className="pill" style={{ background: `${statusColor(row.status)}22`, color: statusColor(row.status) }}>{statusLabel(row.status)}</span>
+                </div>
+                <div className="history-mobile-times">
+                  <span><Clock size={13} /> In: {row.record?.checkIn || "-"}</span>
+                  <span>Out: {row.record?.checkOut || "-"}</span>
+                </div>
+                <p className="history-note">{row.note || "-"}</p>
+                {canRequestRowCorrection(row) && (
+                  <button className="btn secondary history-correction-btn" type="button" onClick={() => requestCorrection(row)}>
+                    <FilePenLine size={14} />
+                    {t("hist.requestCorrection")}
+                  </button>
+                )}
+              </article>
+            ))}
+          </div>
+
+          {mode !== "year" && rows.length > 0 && (
+            <div className="history-pagination" style={{ marginTop: "0.85rem", justifyContent: "flex-end" }}>
+              <button
+                type="button"
+                className="history-page-btn"
+                onClick={() => setPage(Math.max(0, currentPage - 1))}
+                disabled={currentPage === 0}
+                aria-label={t("hist.previousPage")}
+                title={t("hist.previousPage")}
+              >
+                <ChevronLeft size={18} />
+              </button>
+              <span className="history-pagination-status">
+                {t("hist.page")} <strong>{currentPage + 1}</strong> {t("dash.of")} {pageCount}
+              </span>
+              <button
+                type="button"
+                className="history-page-btn"
+                onClick={() => setPage(Math.min(pageCount - 1, currentPage + 1))}
+                disabled={currentPage >= pageCount - 1}
+                aria-label={t("hist.nextPage")}
+                title={t("hist.nextPage")}
+              >
+                <ChevronRight size={18} />
+              </button>
+            </div>
+          )}
+        </div>
+      </div>
+
+      {exportOpen && (
+        <div className="history-export-modal" role="dialog" aria-modal="true" aria-label="Export attendance report">
+          <button type="button" className="history-export-backdrop" aria-label="Close export dialog" onClick={() => setExportOpen(false)} />
+          <div className="history-export-dialog">
+            <div className="history-export-head">
+              <div>
+                <h2 className="history-export-title">{t("hist.exportTitle")}</h2>
+                <p className="muted history-export-range">{t("hist.viewing")} {formatRange(start, end, mode)}</p>
+              </div>
+              <button type="button" className="history-export-close" onClick={() => setExportOpen(false)} aria-label="Close">
+                <X size={18} />
+              </button>
+            </div>
+
+            <div className="history-export-field">
+              <span className="history-export-label">{t("hist.date")}</span>
+              <div className="history-export-dates">
+                <label>
+                  <span>From</span>
+                  <input type="date" value={exportFrom} max={exportTo || undefined} onChange={(event) => setExportFrom(event.target.value)} />
+                </label>
+                <label>
+                  <span>To</span>
+                  <input type="date" value={exportTo} min={exportFrom || undefined} onChange={(event) => setExportTo(event.target.value)} />
+                </label>
+              </div>
+            </div>
+
+            <div className="history-export-field">
+              <span className="history-export-label">{t("hist.groupBy")}</span>
+              <div className="history-export-seg" role="group" aria-label="Group by">
+                {(["daily", "weekly", "monthly", "yearly"] as const).map((group) => (
+                  <button
+                    key={group}
+                    type="button"
+                    className={exportGroup === group ? "active" : ""}
+                    onClick={() => setExportGroup(group)}
+                  >
+                    {t(groupLabelKey[group])}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="history-export-field">
+              <span className="history-export-label">{t("hist.fileFormat")}</span>
+              <div className="history-export-seg" role="group" aria-label="File format">
+                {(["excel", "csv", "pdf"] as const).map((format) => (
+                  <button
+                    key={format}
+                    type="button"
+                    className={exportFormat === format ? "active" : ""}
+                    onClick={() => setExportFormat(format)}
+                  >
+                    {format === "excel" ? "Excel" : format.toUpperCase()}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {canViewAllStaff && (
+              <div className="history-export-field">
+                <span className="history-export-label">{t("hist.usersLabel")}</span>
+                <div className="history-export-seg" role="group" aria-label="Users">
+                  <button type="button" className={exportScope === "all" ? "active" : ""} onClick={() => setExportScope("all")}>
+                    {t("hist.allUsersLower")} ({snapshot.staff.length})
+                  </button>
+                  <button type="button" className={exportScope === "selected" ? "active" : ""} onClick={() => setExportScope("selected")}>
+                    {t("hist.selectedUser")}
+                  </button>
+                </div>
+              </div>
+            )}
+
+            <p className="muted history-export-hint">
+              {exportFrom && exportTo && exportFrom <= exportTo
+                ? `${exportPeriodCount} ${t(groupLabelKey[exportGroup]).toLowerCase()} · `
+                : `${t("hist.pickRange")} `}
+              {exportScope === "all" ? `${t("hist.allUsersCount")} ${snapshot.staff.length} ${t("hist.users")}` : t("hist.selectedUser")} ·{" "}
+              {exportFormat === "excel" ? "Excel (.xls)" : exportFormat === "csv" ? "CSV" : "PDF"}
+            </p>
+
+            <div className="history-export-actions">
+              <button type="button" className="btn secondary" onClick={() => setExportOpen(false)}>{t("hist.cancel")}</button>
+              <button
+                type="button"
+                className="btn primary"
+                onClick={handleReportExport}
+                disabled={!exportFrom || !exportTo || exportFrom > exportTo}
+              >
+                <Download size={16} />
+                {t("hist.download")} {exportFormat === "excel" ? "Excel" : exportFormat.toUpperCase()}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </section>
+  );
+}

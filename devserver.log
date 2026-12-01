@@ -1,0 +1,19 @@
+
+> attendx-frontend@0.1.0 dev
+> cross-env NODE_OPTIONS=--disable-warning=DEP0205 next dev --webpack -H 0.0.0.0
+
+⚠ Port 3000 is in use by process 1364, using available port 3001 instead.
+▲ Next.js 16.2.2 (webpack)
+- Local:         http://localhost:3001
+- Network:       http://0.0.0.0:3001
+- Environments: .env
+✓ Ready in 381ms
+⨯ Another next dev server is already running.
+
+- Local:        http://localhost:3000
+- PID:          1364
+- Dir:          d:\project-intern\New folder\app\qr-scan-attendance-v2
+- Log:          .next\dev\logs\next-development.log
+
+Run taskkill /PID 1364 /F to stop it.
+[?25h

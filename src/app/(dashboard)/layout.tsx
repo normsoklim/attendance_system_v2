@@ -1,0 +1,290 @@
+"use client";
+
+import { useEffect, useMemo, useRef, useState } from "react";
+import { usePathname, useRouter } from "next/navigation";
+import Sidebar from "@/components/layout/sidebar";
+import BossLateAlertWatcher from "@/features/notifications/components/BossLateAlertWatcher";
+import { useSession } from "@/app/lib/session-context";
+import type { PageType, SessionUser } from "@/shared/types";
+import { FULL_SNAPSHOT_PAGES } from "@/shared/types";
+import { canAccessPage, isPrivilegedRole } from "@/shared/navigation";
+import Topbar from "@/components/layout/topbar";
+import GlobalLoading from "@/components/layout/global-loading";
+import { useLanguage } from "@/app/lib/language-context";
+
+const ROUTE_TO_PAGE: Record<string, PageType> = {
+  dashboard: "dashboard",
+  activities: "activity",
+  attendance: "attendance",
+  "face-enrollment": "face-enrollment",
+  "attendance-corrections": "attendance-correction",
+  "attendance-history": "attendance-history",
+  permissions: "permissions",
+  profile: "profile",
+  reports: "report",
+  "report-backup": "report-backup",
+  roles: "admins",
+  schedules: "schedule",
+  staff: "staff",
+  calendar: "calendar",
+  "reset-password": "reset-password",
+  "my-permission": "my-permission",
+  "super-admin-roles": "super-admin-roles",
+};
+
+const PAGE_TO_ROUTE: Record<PageType, string> = {
+  dashboard: "dashboard",
+  activity: "activities",
+  attendance: "attendance",
+  "face-enrollment": "face-enrollment",
+  "attendance-correction": "attendance-corrections",
+  "attendance-history": "attendance-history",
+  permissions: "permissions",
+  profile: "profile",
+  report: "reports",
+  "report-backup": "report-backup",
+  admins: "roles",
+  schedule: "schedules",
+  staff: "staff",
+  calendar: "calendar",
+  "reset-password": "reset-password",
+  "my-permission": "my-permission",
+  "super-admin-roles": "super-admin-roles",
+};
+
+export default function DashboardLayout({
+  children,
+}: {
+  children: React.ReactNode;
+}) {
+  const router = useRouter();
+  const pathname = usePathname();
+  const { t } = useLanguage();
+  const {
+    currentUser,
+    snapshot,
+    logout,
+    refresh,
+    loading,
+    loadError,
+    setLoading,
+    sessionInitialized,
+  } = useSession();
+
+  // Tracks the previous currentUser so we only react to the null -> user
+  // transition (i.e. a fresh login or session restore from storage).
+  const prevUser = useRef<SessionUser | null>(null);
+
+  // Client-side auth redirect: if no session after hydration, go to login
+  // Only redirect once the session has been initialized (read from localStorage)
+  // so a page refresh doesn't kick the user out of their current route.
+  useEffect(() => {
+    if (typeof window !== "undefined" && sessionInitialized && !currentUser) {
+      router.replace(`/login?callbackUrl=${encodeURIComponent(pathname)}`);
+    }
+  }, [currentUser, sessionInitialized, pathname, router]);
+
+  // Mobile drawer state (the desktop rail is always visible).
+  // Persisted in localStorage so the open/closed state survives a refresh.
+  const [mobileOpen, setMobileOpen] = useState<boolean>(() => {
+    if (typeof window === "undefined") return false;
+    try {
+      return window.localStorage.getItem("ann-sidebar-open") === "true";
+    } catch {
+      return false;
+    }
+  });
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem("ann-sidebar-open", String(mobileOpen));
+    } catch {
+      // Ignore storage errors (e.g. private mode quota exceeded)
+    }
+  }, [mobileOpen]);
+
+  // Track whether the initial data load has completed, so the global
+  // loading overlay only shows on the very first page load and not on
+  // subsequent navigations between already-visited pages.
+  const hasInitialLoaded = useRef(false);
+
+  // Derive the active page directly from the URL.
+  const currentPage = useMemo<PageType>(() => {
+    const segments = pathname.split("/").filter(Boolean);
+    const pageSegment = segments[1] || "dashboard";
+
+    return ROUTE_TO_PAGE[pageSegment] || "dashboard";
+  }, [pathname]);
+
+  // Access control: redirect to fallback if user cannot access current page
+  const needsPageRedirect = !!currentUser && !canAccessPage(currentPage, currentUser?.role);
+  const fallbackPage: PageType = isPrivilegedRole(currentUser?.role) ? "dashboard" : "attendance";
+
+  useEffect(() => {
+    if (!needsPageRedirect) return;
+    const timer = setTimeout(() => {
+      router.replace(`/dashboard/${PAGE_TO_ROUTE[fallbackPage]}`);
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [needsPageRedirect, fallbackPage, router]);
+
+  // Alert counts computed from snapshot + currentUser
+  const sidebarAlertCounts = useMemo(() => {
+    if (!snapshot || !currentUser) return {};
+    const ownStaffId = currentUser.staffId || "";
+    const pendingPermissions = snapshot.permissions.filter((request) => request.status === "pending");
+    const pendingCorrections = (snapshot.corrections || []).filter((request) => request.status === "pending");
+
+    if (isPrivilegedRole(currentUser.role)) {
+      return {
+        permissions: pendingPermissions.length,
+        "attendance-correction": pendingCorrections.length,
+        "my-permission": currentUser.role === "hr"
+          ? pendingPermissions.filter((request) => request.staffId === ownStaffId).length
+          : 0,
+      };
+    }
+
+    return {
+      permissions: pendingPermissions.filter((request) => request.staffId === ownStaffId).length,
+      "attendance-correction": pendingCorrections.filter((request) => request.staffId === ownStaffId).length,
+    };
+  }, [snapshot, currentUser]);
+
+  // Periodic refresh
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      refresh().catch(() => {});
+    }, 30_000);
+    return () => window.clearInterval(timer);
+  }, [refresh]);
+
+  // Full snapshot refresh when navigating to pages that need it
+  useEffect(() => {
+    if (currentUser && FULL_SNAPSHOT_PAGES.includes(currentPage)) {
+      refresh({ scope: "full", showLoader: true }).finally(() => {
+        hasInitialLoaded.current = true;
+      }).catch(() => {
+        hasInitialLoaded.current = true;
+      });
+    }
+  }, [currentPage, currentUser, refresh]);
+
+  // Load snapshot when user is logged in but snapshot hasn't been loaded yet
+  // (e.g. first login where the login response did not include a snapshot).
+  // Without this, the dashboard page stays blank because DashboardPage guards
+  // on !snapshot and returns null.
+  useEffect(() => {
+    if (currentUser && !snapshot) {
+      refresh({ scope: "full", showLoader: true }).finally(() => {
+        hasInitialLoaded.current = true;
+      }).catch(() => {
+        hasInitialLoaded.current = true;
+      });
+    }
+  }, [currentUser, snapshot, refresh]);
+
+  // Session keep-alive on focus/click
+  useEffect(() => {
+    if (!currentUser) return;
+    const refreshSession = () => {
+      // session-context already handles this
+    };
+    window.addEventListener("focus", refreshSession);
+    window.addEventListener("click", refreshSession);
+    return () => {
+      window.removeEventListener("focus", refreshSession);
+      window.removeEventListener("click", refreshSession);
+    };
+  }, [currentUser]);
+
+  // When a user just logged in (currentUser transitions from null to a
+  // value), dismiss the login loading overlay and mark the initial load as
+  // done so the dashboard content renders after the global loading overlay.
+  useEffect(() => {
+    const wasNull = prevUser.current === null;
+    prevUser.current = currentUser;
+    if (wasNull && currentUser !== null) {
+      hasInitialLoaded.current = true;
+      setLoading(false);
+    }
+  }, [currentUser, setLoading]);
+
+  useEffect(() => {
+    if (currentUser && !snapshot) {
+      refresh({ scope: "full", showLoader: true }).finally(() => {
+        hasInitialLoaded.current = true;
+      }).catch(() => {
+        hasInitialLoaded.current = true;
+      });
+    }
+  }, [currentUser, snapshot, refresh]);
+
+
+  function onNavigate(page: PageType, options?: { search?: string }) {
+    if (page === currentPage && !options?.search) return;
+    const route = page === "dashboard" ? "" : PAGE_TO_ROUTE[page];
+    const query = options?.search ? `?search=${encodeURIComponent(options.search)}` : "";
+    router.push(route ? `/dashboard/${route}${query}` : `/dashboard${query}`);
+    if (currentUser && FULL_SNAPSHOT_PAGES.includes(page)) {
+      refresh({ scope: "full", showLoader: true }).catch(() => {});
+    }
+  }
+
+  // While session is still loading (null on first render), show a loader
+  if (currentUser === null) {
+    return (
+      <main className="system-loader-shell" style={{ background: "#ffffff" }}>
+        <GlobalLoading loading={true} message={t("shell.loadingSession")} />
+      </main>
+    );
+  }
+
+  if (loadError) {
+    return (
+      <main className="system-loader-shell">
+        <p className="system-loader-title">{t("shell.paused")}</p>
+        <p className="system-loader-sub">{loadError}</p>
+        <button className="btn" type="button" onClick={() => refresh({ showLoader: true })}>
+          {t("shell.retry")}
+        </button>
+      </main>
+    );
+  }
+
+  return (
+    <div className={`app-shell ${mobileOpen ? "sidebar-open" : ""}`}>
+      <BossLateAlertWatcher
+        isBoss={currentUser.role === "boss" || currentUser.role === "super_admin"}
+      />
+
+      <Topbar
+        onMenuClick={() => setMobileOpen((prev) => !prev)}
+        sidebarOpen={mobileOpen}
+        onNavigate={onNavigate}
+        currentUser={currentUser}
+        snapshot={snapshot}
+        onLogout={logout}
+      />
+
+      <Sidebar
+        currentPage={currentPage}
+        onNavigate={onNavigate}
+        currentUser={currentUser}
+        onLogout={logout}
+        alertCounts={sidebarAlertCounts}
+        snapshot={snapshot}
+        mobileOpen={mobileOpen}
+        setMobileOpen={setMobileOpen}
+      />
+
+      <main className={`main-panel ${mobileOpen ? "sidebar-open" : ""}`} aria-busy={loading}>
+        {!snapshot || (!hasInitialLoaded.current && loading) ? (
+          <GlobalLoading loading={true} message={t("shell.loadingData")} />
+        ) : (
+          children
+        )}
+      </main>
+    </div>
+  );
+}

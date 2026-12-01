@@ -1,0 +1,115 @@
+// src/server/modules/attendance/utils/attendanceAction.ts
+// Automatic attendance action selection for the mobile check-in/check-out flow.
+//
+// The employee presses ONE button. The backend decides which of the four
+// attendance events to record based on the current Cambodia time and the
+// configured daily schedule:
+//
+//   morningCheckInTime  -> MORNING_IN      (08:00 - before lunch)
+//   lunchCheckOutTime   -> LUNCH_OUT       (12:00 - before afternoon)
+//   afternoonCheckInTime-> AFTERNOON_IN    (13:00 - before end of day)
+//   endOfDayCheckOutTime-> END_OF_DAY_OUT  (17:00 onwards)
+//
+// Before the morning start time no action is available (too early).
+
+import { AttendanceEventType, WorkSchedule } from "@prisma/client";
+import { getPhnomPenhMinutes, timeToMinutes } from "./phnomPenhTime";
+
+export type AttendanceAction = AttendanceEventType;
+
+export type AttendanceScheduleTimes = {
+  morningCheckInTime: string;
+  lunchCheckOutTime: string;
+  afternoonCheckInTime: string;
+  endOfDayCheckOutTime: string;
+};
+
+export const DEFAULT_ATTENDANCE_SCHEDULE: AttendanceScheduleTimes = {
+  morningCheckInTime: "08:00",
+  lunchCheckOutTime: "12:00",
+  afternoonCheckInTime: "13:00",
+  endOfDayCheckOutTime: "17:00",
+};
+
+/** Human-readable labels for each attendance action. */
+export const ATTENDANCE_ACTION_LABELS: Record<AttendanceEventType, string> = {
+  [AttendanceEventType.MORNING_IN]: "Morning Check-In",
+  [AttendanceEventType.LUNCH_OUT]: "Lunch Check-Out",
+  [AttendanceEventType.AFTERNOON_IN]: "Afternoon Check-In",
+  [AttendanceEventType.END_OF_DAY_OUT]: "End-of-Day Check-Out",
+};
+
+/**
+ * Determine which attendance action should be recorded at the given instant.
+ * Returns null when the current time is outside all attendance windows
+ * (i.e. before the morning check-in opens).
+ *
+ * When `workSchedule` is AFTERNOON_SHIFT the morning and lunch windows are
+ * skipped entirely: an afternoon-shift employee is never asked to record a
+ * morning check-in or lunch check-out.
+ */
+export function getAttendanceAction(
+  date: Date = new Date(),
+  schedule: AttendanceScheduleTimes = DEFAULT_ATTENDANCE_SCHEDULE,
+  workSchedule: WorkSchedule = WorkSchedule.NORMAL
+): AttendanceAction | null {
+  const minutes = getPhnomPenhMinutes(date);
+
+  const morningStart = timeToMinutes(schedule.morningCheckInTime);
+  const lunchStart = timeToMinutes(schedule.lunchCheckOutTime);
+  const afternoonStart = timeToMinutes(schedule.afternoonCheckInTime);
+  const endOfDayStart = timeToMinutes(schedule.endOfDayCheckOutTime);
+
+  // Afternoon shift: only afternoon check-in and end-of-day check-out apply.
+  if (workSchedule === WorkSchedule.AFTERNOON_SHIFT) {
+    if (minutes < afternoonStart) return null;
+    if (minutes < endOfDayStart) return AttendanceEventType.AFTERNOON_IN;
+    return AttendanceEventType.END_OF_DAY_OUT;
+  }
+
+  if (minutes < morningStart) return null;
+  if (minutes < lunchStart) return AttendanceEventType.MORNING_IN;
+  if (minutes < afternoonStart) return AttendanceEventType.LUNCH_OUT;
+  if (minutes < endOfDayStart) return AttendanceEventType.AFTERNOON_IN;
+  return AttendanceEventType.END_OF_DAY_OUT;
+}
+
+/**
+ * Given the events already recorded today and the current time, determine the
+ * next attendance action the employee should take.
+ *
+ * This mirrors the action that the next button press will record, or null when
+ * no action can be recorded right now (before the morning window opens, or the
+ * day is complete).
+ *
+ * Only the current window and later windows are considered: an earlier window
+ * that has already passed cannot be recorded (e.g. a 2 PM arrival cannot
+ * retroactively record MORNING_IN).
+ */
+export function getNextAttendanceAction(
+  recordedEventTypes: AttendanceEventType[],
+  date: Date = new Date(),
+  schedule: AttendanceScheduleTimes = DEFAULT_ATTENDANCE_SCHEDULE
+): AttendanceAction | null {
+  const recorded = new Set(recordedEventTypes);
+  const currentAction = getAttendanceAction(date, schedule);
+
+  // Before the morning check-in window opens no action can be recorded yet.
+  if (!currentAction) return null;
+
+  const sequence: AttendanceEventType[] = [
+    AttendanceEventType.MORNING_IN,
+    AttendanceEventType.LUNCH_OUT,
+    AttendanceEventType.AFTERNOON_IN,
+    AttendanceEventType.END_OF_DAY_OUT,
+  ];
+
+  // Consider the current window and all later windows in the day.
+  const startIndex = sequence.indexOf(currentAction);
+
+  for (let i = startIndex; i < sequence.length; i++) {
+    if (!recorded.has(sequence[i])) return sequence[i];
+  }
+
+  return null;
+}

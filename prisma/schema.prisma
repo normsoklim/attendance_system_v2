@@ -1,0 +1,628 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+model User {
+  id                   String                 @id @default(cuid())
+  name                 String
+  phone                String?                @unique
+  email                String?                @unique
+  // Telegram account id (numeric) linked via the Telegram Login Widget.
+  // Used to authenticate the user with "Login with Telegram" without a password.
+  telegramId           String?                @unique
+  // Private Telegram chat id used to deliver 1:1 attendance reminders. For a
+  // private chat this equals the numeric Telegram user id, but it is stored
+  // separately so the reminder flow never has to guess. Set when the employee
+  // connects their account via the /start deep link (Phase 1).
+  telegramChatId       String?
+  // Telegram username (@handle) captured at connection time, for display only.
+  telegramUsername     String?
+  // When the employee completed the Telegram connection.
+  telegramLinkedAt     DateTime?
+  // Set when a delivery failed in a way that needs an admin to review the
+  // connection (e.g. invalid chat id / bot blocked). Cleared on reconnect.
+  telegramReviewNeeded Boolean                @default(false)
+  // Master switch for Telegram reminders. Set to false when the employee
+  // disconnects; the reminder scheduler then skips them even if a telegramId
+  // remains from "Login with Telegram". Set back to true on (re)connect.
+  telegramRemindersEnabled Boolean            @default(true)
+  // Google account id (sub) linked via Google Sign-In.
+  // Used to authenticate the user with "Sign in with Google" without a password.
+  googleId             String?                @unique
+  password             String
+  // Whether the user has verified ownership of their email via OTP.
+  // Self-registered accounts start as false and must verify before they can log in.
+  emailVerified        Boolean                @default(false)
+  departmentId         String?
+  createdAt            DateTime               @default(now())
+  updatedAt            DateTime               @updatedAt
+  attendances          Attendance[]
+  leaveRequests        LeaveRequest[]
+  corrections          AttendanceCorrection[]
+  attendanceExceptions AttendanceException[]
+  workScheduleRequests WorkScheduleRequest[]
+  profile              Profile?
+  department           Department?            @relation(fields: [departmentId], references: [id])
+  userRoles            UserRole[]
+  passwordResetTokens  PasswordResetToken[]
+  emailVerificationTokens EmailVerificationToken[]
+  attendanceReminders AttendanceReminderLog[]
+  telegramLinkTokens   TelegramLinkToken[]
+
+  // Employment lifecycle tracking (see migration 20261127160000_add_user_employee_status).
+  // `status` is kept in sync with `statusUpdatedAt` by a database trigger.
+  status         EmployeeStatus @default(active)
+  statusUpdatedAt DateTime      @default(now()) @db.Timestamptz(6)
+  stoppedDate    DateTime?     @db.Date
+
+  // Face recognition
+  faceProfile          FaceProfile?
+  faceLivenessSessions FaceLivenessSession[]
+  faceVerifications    FaceVerificationLog[]
+}
+
+model Department {
+  id          String   @id @unique
+  name        String   @unique
+  description String?
+  sortOrder   Int      @default(0)
+  createdAt   DateTime @default(now())
+  users       User[]
+}
+
+model Role {
+  id          String     @id @unique
+  name        RoleName   @unique
+  description String?
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+  userRoles   UserRole[]
+}
+
+model UserRole {
+  id         String   @id @default(cuid())
+  userId     String
+  roleId     String
+  assignedAt DateTime @default(now())
+  assignedBy String?
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role       Role     @relation(fields: [roleId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, roleId])
+}
+
+model Attendance {
+  id                  String               @id @default(cuid())
+  userId              String
+  workDate            DateTime
+  morningIn           DateTime?
+  lunchOut            DateTime?
+  afternoonIn         DateTime?
+  endOut              DateTime?
+  status              AttendanceStatus     @default(PRESENT)
+  note                String?
+  totalWorkingMinutes Int                  @default(0)
+  // Which daily schedule the employee was assigned for this day.
+  // NORMAL expects morning + afternoon attendance; AFTERNOON_SHIFT only
+  // expects afternoon attendance (afternoon check-in + end-of-day check-out).
+  workSchedule        WorkSchedule         @default(NORMAL)
+  createdAt           DateTime             @default(now())
+  updatedAt           DateTime             @updatedAt
+  user                User                 @relation(fields: [userId], references: [id])
+  events              AttendanceEvent[]
+  auditLogs           AttendanceAuditLog[]
+
+  @@unique([userId, workDate])
+  @@index([createdAt])
+  @@index([userId, createdAt])
+  @@index([workDate])
+}
+
+model LeaveRequest {
+  id             String      @id @default(cuid())
+  userId         String
+  type           LeaveType
+  startDate      DateTime
+  endDate        DateTime
+  reason         String
+  status         LeaveStatus @default(PENDING)
+  createdAt      DateTime    @default(now())
+  updatedAt      DateTime    @updatedAt
+  days           Float       @default(1)
+  returnDate     DateTime?
+  requesterEmail String?
+  documentUrl    String?
+  managerComment String?
+  reviewedBy     String?
+  reviewedAt     DateTime?
+  readAt         DateTime?
+  user           User        @relation(fields: [userId], references: [id])
+
+  @@index([createdAt])
+  @@index([userId, createdAt])
+  @@index([status, createdAt])
+}
+
+model AttendanceCorrection {
+  id                   String           @id @default(cuid())
+  userId               String
+  date                 DateTime
+  requestedCheckIn     DateTime?
+  requestedLunchOut    DateTime?
+  requestedAfternoonIn DateTime?
+  requestedCheckOut    DateTime?
+  // For half-day event corrections: the time of day the employee returns to work, e.g. "13:30".
+  returnTime           String?
+  reason               String
+  status            CorrectionStatus @default(PENDING)
+  managerComment    String?
+  reviewedBy        String?
+  reviewedAt        DateTime?
+  createdAt         DateTime         @default(now())
+  updatedAt         DateTime         @updatedAt
+  user              User             @relation(fields: [userId], references: [id])
+
+  @@index([createdAt])
+  @@index([status, createdAt])
+}
+
+model Profile {
+  id           String   @id @default(cuid())
+  userId       String   @unique
+  name         String?
+  email        String?
+  phone        String?
+  gender       String?
+  dateOfBirth  String?
+  address      String?
+  position     String?
+  bio          String?
+  photoUrl     String?
+  createdAt    DateTime @default(now()) @db.Timestamp(6)
+  updatedAt    DateTime @default(now()) @updatedAt @db.Timestamp(6)
+  employeeType String?  @default("regular")
+  startDate    String?
+  endDate      String?
+  employmentStatus String? @default("active")
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+}
+
+model FaceProfile {
+  id     String @id @default(cuid())
+  userId String @unique
+
+  // Encrypted face recognition embedding
+  encryptedTemplate String?
+
+  // Encryption and recognition model versions
+  encryptionVersion String?
+  modelVersion      String?
+
+  // Enrollment information
+  status     FaceProfileStatus @default(PENDING)
+  consentAt  DateTime?
+  enrolledAt DateTime?
+  revokedAt  DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([status])
+}
+
+/// Phase 4 — server-side liveness session state.
+///
+/// The challenge sequence is generated and stored on the server. The client is
+/// never told which challenges it already "completed": it only receives the
+/// current challenge and may submit timestamped landmark evidence for it.
+model FaceLivenessSession {
+  id     String @id @default(cuid())
+  userId String
+
+  /// Opaque, single-use session identifier handed to the browser.
+  sessionId String @unique
+
+  /// JSON array of LivenessChallenge values, in the required order.
+  challenges String
+
+  /// Index of the challenge the employee must currently perform.
+  currentChallengeIndex Int @default(0)
+
+  /// JSON array of accepted challenge results (server-verified only).
+  results Json?
+
+  status FaceLivenessSessionStatus @default(PENDING)
+
+  /// Number of rejected evidence submissions (soft lockout).
+  failedAttempts Int @default(0)
+
+  /// Set when the session passed, so it can be consumed exactly once.
+  passedAt    DateTime?
+  consumedAt  DateTime?
+  expiresAt   DateTime
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, status])
+  @@index([expiresAt])
+}
+
+/// Audit trail of face verification attempts (Phase 4).
+///
+/// Only non-biometric metadata is stored: no descriptors, no images.
+model FaceVerificationLog {
+  id     String @id @default(cuid())
+  userId String
+
+  outcome  FaceVerificationOutcome
+  reason   String?
+  method   AttendanceMethod @default(FACE)
+
+  /// Session that produced this attempt, when one was used.
+  sessionId String?
+
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+  @@index([outcome, createdAt])
+}
+
+model CompanySchedule {
+  id                   String   @id @default(cuid())
+  isActive             Boolean  @default(false)
+  morningCheckInTime   String   @default("08:00")
+  lateAfter            String   @default("08:15")
+  lunchCheckOutTime    String   @default("12:00")
+  afternoonCheckInTime String   @default("13:00")
+  endOfDayCheckOutTime String   @default("17:00")
+  absentDetectionTime  String   @default("09:00")
+  workingDays          String   @default("1,2,3,4,5")
+  timezone             String   @default("Asia/Phnom_Penh")
+  createdAt            DateTime @default(now())
+  updatedAt            DateTime @updatedAt
+}
+
+model AttendanceToken {
+  id        String              @id @default(cuid())
+  tokenHash String              @unique
+  eventType AttendanceEventType
+  expiresAt DateTime
+  revokedAt DateTime?
+  createdAt DateTime            @default(now())
+
+  events AttendanceEvent[]
+
+  @@index([tokenHash])
+  @@index([expiresAt])
+  @@index([eventType])
+}
+
+model AttendanceEvent {
+  id           String              @id @default(cuid())
+  attendanceId String
+  eventType    AttendanceEventType
+  scannedAt    DateTime
+  qrTokenId    String?
+  qrToken      AttendanceToken?    @relation(fields: [qrTokenId], references: [id])
+  attendance   Attendance          @relation(fields: [attendanceId], references: [id])
+  // How the event was verified: GPS (mobile) or QR (office code).
+  method       AttendanceMethod    @default(QR)
+
+  // Mobile GPS attendance verification data (null for legacy QR scans).
+  latitude       Float?
+  longitude      Float?
+  accuracyMeters Float?
+  distanceMeters Float?
+  locationStatus LocationVerificationStatus?
+  // Idempotency key so retried mobile requests never create duplicate events.
+  idempotencyKey String?                     @unique
+
+  createdAt DateTime @default(now())
+
+  @@unique([attendanceId, eventType])
+  @@index([attendanceId])
+  @@index([eventType])
+  @@index([scannedAt])
+}
+
+model OfficeLocation {
+  id                  String   @id @default(cuid())
+  name                String
+  latitude            Float
+  longitude           Float
+  allowedRadiusMeters Int      @default(100)
+  maxAccuracyMeters   Int      @default(50)
+  isActive            Boolean  @default(true)
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+
+  @@index([isActive])
+}
+
+model AttendanceAuditLog {
+  id           String               @id @default(cuid())
+  attendanceId String
+  eventType    AttendanceEventType?
+  oldValue     String?
+  newValue     String?
+  reason       String
+  correctedBy  String
+  correctedAt  DateTime             @default(now())
+
+  attendance Attendance @relation(fields: [attendanceId], references: [id])
+
+  @@index([attendanceId])
+  @@index([correctedAt])
+}
+
+// Approved attendance exception for a specific employee and day.
+// Used to mark an absence, late arrival, or schedule adjustment as approved
+// so it is not incorrectly reported as absent/missed.
+model AttendanceException {
+  id          String                    @id @default(cuid())
+  userId      String
+  workDate    DateTime
+  type        AttendanceExceptionType
+  status      AttendanceExceptionStatus @default(PENDING)
+  reason      String
+  requestedBy String
+  reviewedBy  String?
+  reviewedAt  DateTime?
+  createdAt   DateTime                  @default(now())
+  updatedAt   DateTime                  @updatedAt
+  user        User                      @relation(fields: [userId], references: [id])
+
+  @@index([userId, workDate])
+  @@index([status, workDate])
+}
+
+// Employee request to work an afternoon-only shift for a specific day.
+// An administrator approves or rejects it; once approved the day's effective
+// work schedule becomes AFTERNOON_SHIFT (only afternoon attendance expected).
+model WorkScheduleRequest {
+  id         String           @id @default(cuid())
+  userId     String
+  workDate   DateTime
+  schedule   WorkSchedule     @default(AFTERNOON_SHIFT)
+  status     CorrectionStatus @default(PENDING)
+  reason     String?
+  reviewedBy String?
+  reviewedAt DateTime?
+  createdAt  DateTime         @default(now())
+  updatedAt  DateTime         @updatedAt
+  user       User             @relation(fields: [userId], references: [id])
+
+  @@unique([userId, workDate])
+  @@index([status, workDate])
+}
+
+enum RoleName {
+  ADMIN
+  BOSS
+  HR
+  INTERNSHIP
+  NOT_YET_ROLE
+  STAFF
+  SUPER_ADMIN
+}
+
+enum AttendanceStatus {
+  PRESENT
+  ABSENT
+  LATE
+  HALF_DAY
+  EARLY_LEAVE
+  JOINED_EVENT
+  INCOMPLETE
+  ON_LEAVE
+  HOLIDAY
+  DAY_OFF
+}
+
+enum AttendanceEventType {
+  MORNING_IN
+  LUNCH_OUT
+  AFTERNOON_IN
+  END_OF_DAY_OUT
+}
+
+enum LocationVerificationStatus {
+  VERIFIED
+  REJECTED
+}
+
+// How an attendance event was captured.
+//   GPS   - mobile check-in with a verified GPS fix.
+//   QR    - scanned an office QR code.
+//   FACE  - matched the employee's enrolled face template.
+//   QUICK - one-tap self-service button on the attendance dashboard (no QR
+//           token, no face scan, no GPS). Its own method so reports can tell a
+//           deliberate tap apart from an actual QR scan.
+enum AttendanceMethod {
+  GPS
+  QR
+  FACE
+  QUICK
+}
+
+// Which daily work schedule an employee is assigned to.
+//   NORMAL          - 08:00-17:00, morning + afternoon attendance expected.
+//   AFTERNOON_SHIFT - 13:00-17:00, only afternoon attendance expected.
+enum WorkSchedule {
+  NORMAL
+  AFTERNOON_SHIFT
+}
+
+// Type of approved attendance exception (approved absence, late arrival,
+// or a schedule adjustment) recorded by an administrator.
+enum AttendanceExceptionType {
+  ABSENCE
+  LATE_ARRIVAL
+  SCHEDULE_ADJUSTMENT
+}
+
+enum AttendanceExceptionStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum LeaveType {
+  SICK
+  ANNUAL
+  UNPAID
+  OTHER
+  MATERNITY
+  SPECIAL
+}
+
+enum LeaveStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum CorrectionStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum FaceProfileStatus {
+  PENDING
+  ACTIVE
+  REVOKED
+}
+
+/// Lifecycle of a Phase 4 liveness challenge session.
+enum FaceLivenessSessionStatus {
+  PENDING
+  IN_PROGRESS
+  PASSED
+  FAILED
+  EXPIRED
+}
+
+/// Result recorded for a face verification attempt.
+enum FaceVerificationOutcome {
+  VERIFIED
+  LIVENESS_FAILED
+  RECOGNITION_FAILED
+  NOT_ENROLLED
+  SESSION_INVALID
+  CAMERA_ERROR
+}
+
+/// Tracks which "forgot to check-in / check-out" reminders have already been
+/// sent for an employee on a given day, so the cron job never spams the same
+/// staff member twice for the same missed event.
+model AttendanceReminderLog {
+  id        String              @id @default(cuid())
+  userId    String
+  workDate  DateTime
+  eventType AttendanceEventType
+  channel   ReminderChannel
+  createdAt DateTime            @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, workDate, eventType, channel])
+  @@index([workDate])
+}
+
+enum ReminderChannel {
+  EMAIL
+  TELEGRAM
+}
+
+/// One-time, short-lived token used to link a FaceAttend user account to a
+/// Telegram account via a deep link (Phase 1 — account connection).
+///
+/// Flow:
+///   1. The employee clicks "Connect Telegram" in their profile.
+///   2. The backend creates a TelegramLinkToken and returns the deep link
+///      https://t.me/<bot>?start=<token>.
+///   3. The employee opens the bot and presses Start; Telegram sends
+///      "/start <token>" to the webhook.
+///   4. The webhook validates the token, stores the Telegram user id / chat id
+///      on the User, and marks the token used.
+///
+/// Tokens expire quickly and are single-use so a leaked link cannot be reused.
+model TelegramLinkToken {
+  id        String   @id @default(cuid())
+  userId    String
+  token     String   @unique
+  expiresAt DateTime
+  used      Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([token])
+  @@index([expiresAt])
+}
+
+/// Employment lifecycle status of a user.
+/// active     – currently working
+/// on_leave   – temporarily stopped (medical, maternity, unpaid leave)
+/// suspended  – temporarily stopped pending review
+/// resigned   – permanently stopped, employee left
+/// terminated – permanently stopped, employer ended the contract
+/// retired    – permanently stopped, retirement
+enum EmployeeStatus {
+  active
+  on_leave
+  suspended
+  resigned
+  terminated
+  retired
+
+  @@map("employee_status")
+}
+
+model PasswordResetToken {
+  id        String   @id @default(cuid())
+  userId    String
+  token     String   @unique
+  expiresAt DateTime
+  used      Boolean  @default(false)
+  attempts  Int      @default(0)
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([token])
+  @@index([expiresAt])
+}
+
+/// One-time email verification codes sent after self-registration.
+/// A user must verify a code before they are allowed to log in.
+model EmailVerificationToken {
+  id        String   @id @default(cuid())
+  userId    String
+  token     String   @unique
+  expiresAt DateTime
+  used      Boolean  @default(false)
+  attempts  Int      @default(0)
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([token])
+  @@index([expiresAt])
+}

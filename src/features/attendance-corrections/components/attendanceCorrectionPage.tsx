@@ -1,0 +1,613 @@
+// src/features/attendance-corrections/components/attendanceCorrectionPage.tsx
+
+"use client";
+
+import { Check, Eye, FilePenLine, Send, XCircle } from "lucide-react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import { dialog } from "@/components/common/dialog-manager";
+import type { AttendanceCorrectionRequest, AttendanceSnapshot, SessionUser } from "@/shared/types";
+import { useLanguage } from "@/app/lib/language-context";
+
+function todayIso() {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Phnom_Penh",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date());
+}
+
+function formatRecordedTime(value?: string) {
+  if (!value) return "-";
+  const parsed = new Date(value);
+  if (Number.isNaN(parsed.getTime())) return "-";
+  return new Intl.DateTimeFormat("en-US", {
+    timeZone: "Asia/Phnom_Penh",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  }).format(parsed);
+}
+
+const CORRECTION_DRAFT_KEY = "ann-attendance-correction-draft";
+
+export default function AttendanceCorrectionPage({
+  snapshot,
+  onRefresh,
+  currentUser,
+}: {
+  snapshot: AttendanceSnapshot;
+  onRefresh: () => Promise<void>;
+  currentUser: SessionUser | null;
+}) {
+  const isBoss = currentUser?.role === "boss";
+  const isHR = currentUser?.role === "hr";
+  const isSuperAdmin = currentUser?.role === "super_admin";
+  const canReview = isBoss || isHR || isSuperAdmin;
+  const userStaffId = currentUser?.staffId || "";
+  const { t } = useLanguage();
+  const statusLabel = (status: string) =>
+    status === "pending" ? t("corr.pending")
+      : status === "approved" ? t("corr.approved")
+        : status === "rejected" ? t("corr.rejected")
+          : status;
+
+  const [busy, setBusy] = useState(false);
+  // Synchronous lock so a rapid double-click / Enter cannot fire two POSTs
+  // (setBusy is async, so the disabled button alone is not enough).
+  const submittingRef = useRef(false);
+  const [correctionKind, setCorrectionKind] = useState<"time" | "event">("time");
+  const [eventHalfDay, setEventHalfDay] = useState(false);
+  const [correctionDate, setCorrectionDate] = useState(todayIso());
+  const [correctionMorningIn, setCorrectionMorningIn] = useState("");
+  const [correctionLunchOut, setCorrectionLunchOut] = useState("");
+  const [correctionAfternoonIn, setCorrectionAfternoonIn] = useState("");
+  const [correctionEndOut, setCorrectionEndOut] = useState("");
+  const [correctionReturnTime, setCorrectionReturnTime] = useState("");
+  const [correctionReason, setCorrectionReason] = useState("");
+  const [reviewNotes, setReviewNotes] = useState<Record<string, string>>({});
+  const [reviewHistoryPage, setReviewHistoryPage] = useState(1);
+
+  const corrections = snapshot.corrections || [];
+  const ownCorrections = corrections
+    .filter((request) => request.staffId === userStaffId)
+    .slice(0, 8);
+  const pendingCorrections = corrections.filter((request) => request.status === "pending");
+  const reviewedCorrections = corrections.filter((request) => request.status !== "pending");
+
+  // Pagination for the review history list (10 per page).
+  const REVIEW_HISTORY_PAGE_SIZE = 10;
+  const reviewHistoryTotalPages = Math.max(
+    1,
+    Math.ceil(reviewedCorrections.length / REVIEW_HISTORY_PAGE_SIZE)
+  );
+  const reviewHistoryPageClamped = Math.min(reviewHistoryPage, reviewHistoryTotalPages);
+  const paginatedReviewedCorrections = reviewedCorrections.slice(
+    (reviewHistoryPageClamped - 1) * REVIEW_HISTORY_PAGE_SIZE,
+    reviewHistoryPageClamped * REVIEW_HISTORY_PAGE_SIZE
+  );
+
+  useEffect(() => {
+    setReviewHistoryPage(1);
+  }, [reviewedCorrections.length]);
+
+  useEffect(() => {
+    try {
+      const rawDraft = window.sessionStorage.getItem(CORRECTION_DRAFT_KEY);
+      if (!rawDraft) return;
+      const draft = JSON.parse(rawDraft) as {
+        date?: string;
+        checkIn?: string;
+        checkOut?: string;
+        morningIn?: string;
+        lunchOut?: string;
+        afternoonIn?: string;
+        endOut?: string;
+        reason?: string;
+        kind?: "time" | "event";
+      };
+      if (draft.kind === "event" || draft.reason?.toLowerCase().includes("event")) setCorrectionKind("event");
+      if (draft.date) setCorrectionDate(draft.date);
+      if (draft.morningIn) setCorrectionMorningIn(draft.morningIn);
+      if (draft.lunchOut) setCorrectionLunchOut(draft.lunchOut);
+      if (draft.afternoonIn) setCorrectionAfternoonIn(draft.afternoonIn);
+      if (draft.endOut) setCorrectionEndOut(draft.endOut);
+      if (draft.reason) setCorrectionReason(draft.reason);
+      window.sessionStorage.removeItem(CORRECTION_DRAFT_KEY);
+    } catch {
+      window.sessionStorage.removeItem(CORRECTION_DRAFT_KEY);
+    }
+  }, []);
+
+  async function submitCorrectionRequest(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!userStaffId) return;
+    if (correctionKind === "time" && !correctionMorningIn && !correctionLunchOut && !correctionAfternoonIn && !correctionEndOut) {
+      await dialog.show({ icon: "warning", title: t("corr.timeRequired"), text: t("corr.timeRequiredText"), confirmButtonColor: "var(--company)" });
+      return;
+    }
+    if (!correctionReason.trim()) {
+      await dialog.show({ icon: "warning", title: t("corr.reasonRequired"), text: t("corr.reasonRequiredText"), confirmButtonColor: "var(--company)" });
+      return;
+    }
+
+    if (submittingRef.current) return;
+    submittingRef.current = true;
+    setBusy(true);
+    try {
+      const response = await fetch("/api/v1/attendance-corrections", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          staffId: userStaffId,
+          date: correctionDate,
+          requestedCheckIn: correctionMorningIn || undefined,
+          requestedLunchOut: correctionLunchOut || undefined,
+          requestedAfternoonIn: correctionAfternoonIn || undefined,
+          requestedCheckOut: correctionEndOut || undefined,
+          returnTime: correctionKind === "event" && eventHalfDay ? correctionReturnTime || undefined : undefined,
+          reason: correctionReason.trim(),
+          correctionKind,
+          halfDay: correctionKind === "event" ? eventHalfDay : undefined,
+        }),
+      });
+      const payload = await response.json();
+      if (!response.ok) {
+        await dialog.show({ icon: "error", title: t("corr.requestFailed"), text: payload.message || t("corr.couldNotSubmit"), confirmButtonColor: "var(--academy)" });
+        return;
+      }
+      setCorrectionMorningIn("");
+      setCorrectionLunchOut("");
+      setCorrectionAfternoonIn("");
+      setCorrectionEndOut("");
+      setCorrectionReturnTime("");
+      setCorrectionReason("");
+      setCorrectionKind("time");
+      setEventHalfDay(false);
+      await onRefresh();
+      await dialog.show({ icon: "success", title: t("corr.requestedTitle"), text: t("corr.requestedText"), confirmButtonColor: "var(--company)", timer: 2500, timerProgressBar: true });
+    } finally {
+      setBusy(false);
+      submittingRef.current = false;
+    }
+  }
+
+  async function reviewCorrection(id: string, status: "approved" | "rejected") {
+    setBusy(true);
+    try {
+      const response = await fetch("/api/v1/attendance-corrections", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          id,
+          status,
+          actorRole: currentUser?.role,
+          actorName: currentUser?.name,
+          managerComment: reviewNotes[id] || undefined,
+        }),
+      });
+      const payload = await response.json();
+      if (!response.ok) {
+        await dialog.show({ icon: "error", title: t("corr.reviewFailed"), text: payload.message || t("corr.couldNotUpdate"), confirmButtonColor: "var(--academy)" });
+        return;
+      }
+      setReviewNotes((prev) => ({ ...prev, [id]: "" }));
+      await onRefresh();
+      await dialog.show({
+        icon: "success",
+        title: status === "approved" ? t("corr.approvedTitle") : t("corr.rejectedTitle"),
+        text: status === "approved" ? t("corr.approvedText") : t("corr.rejectedText"),
+        confirmButtonColor: "var(--company)",
+        timer: 2400,
+        timerProgressBar: true,
+      });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function escapeHtml(value: string) {
+    return String(value).replace(/[&<>"]/g, (char) => {
+      switch (char) {
+        case "&": return String.fromCharCode(38) + "amp;";
+        case "<": return String.fromCharCode(38) + "lt;";
+        case ">": return String.fromCharCode(38) + "gt;";
+        case '"': return String.fromCharCode(38) + "quot;";
+        default: return char;
+      }
+    });
+  }
+
+  async function showCorrectionDetail(request: AttendanceCorrectionRequest) {
+    const staff = snapshot.staff.find((item) => item.id === request.staffId);
+    const timeRows = [
+      { icon: "🌅", label: t("corr.morningIn"), value: request.requestedCheckIn },
+      { icon: "🍽️", label: t("corr.lunchOut"), value: request.requestedLunchOut },
+      { icon: "☀️", label: t("corr.afternoonIn"), value: request.requestedAfternoonIn },
+      { icon: "🌙", label: t("corr.endOut"), value: request.requestedCheckOut },
+      { icon: "↩️", label: t("corr.returnTimeLabel"), value: request.returnTime },
+    ]
+      .map((row) => `<div style="display:flex;justify-content:space-between;gap:16px;padding:4px 0;"><span>${row.icon} ${escapeHtml(row.label)}</span><b>${escapeHtml(row.value || "-")}</b></div>`)
+      .join("");
+
+    const html = `
+      <div style="text-align:left;font-size:0.92rem;line-height:1.5;">
+        <div style="display:flex;justify-content:space-between;gap:16px;padding:4px 0;"><span>👤 ${escapeHtml(t("corr.staff"))}</span><b>${escapeHtml(staff?.name || t("corr.unknown"))}</b></div>
+        <div style="display:flex;justify-content:space-between;gap:16px;padding:4px 0;"><span>📅 ${escapeHtml(t("corr.date"))}</span><b>${escapeHtml(request.date)}</b></div>
+        <div style="display:flex;justify-content:space-between;gap:16px;padding:4px 0;"><span>🏷️ ${escapeHtml(t("corr.status"))}</span><b>${escapeHtml(statusLabel(request.status))}</b></div>
+        <hr style="border:none;border-top:1px solid rgba(128,128,128,0.25);margin:8px 0;" />
+        ${timeRows}
+        <hr style="border:none;border-top:1px solid rgba(128,128,128,0.25);margin:8px 0;" />
+        <div style="padding:4px 0;"><div style="opacity:0.7;">💬 ${escapeHtml(t("corr.reason"))}</div><div>${escapeHtml(request.reason)}</div></div>
+        ${request.reviewedBy ? `<div style="display:flex;justify-content:space-between;gap:16px;padding:4px 0;"><span>🧑‍💼 ${escapeHtml(t("corr.reviewer"))}</span><b>${escapeHtml(request.reviewedBy)}</b></div>` : ""}
+        ${request.reviewedAt ? `<div style="display:flex;justify-content:space-between;gap:16px;padding:4px 0;"><span>🕒 ${escapeHtml(t("corr.reviewedAt"))}</span><b>${escapeHtml(new Date(request.reviewedAt).toLocaleString("en-GB", { timeZone: "Asia/Phnom_Penh" }))}</b></div>` : ""}
+        ${request.managerComment ? `<div style="padding:4px 0;"><div style="opacity:0.7;">📝 ${escapeHtml(t("corr.commentLabel"))}</div><div>${escapeHtml(request.managerComment)}</div></div>` : ""}
+      </div>`;
+
+    await dialog.show({
+      icon: request.status === "approved" ? "success" : request.status === "rejected" ? "error" : "info",
+      title: t("corr.detailTitle"),
+      html,
+      confirmButtonColor: "var(--company)",
+      width: 460,
+    });
+  }
+
+  function renderRequestPanel() {
+    if (!userStaffId) return null;
+    const ownRecord = (snapshot.records || []).find(
+      (record) => record.staffId === userStaffId && record.date === correctionDate
+    );
+    const recordedTimes = [
+      { icon: "🌅", label: t("corr.morningIn"), value: ownRecord?.morningIn || ownRecord?.checkIn },
+      { icon: "🍽️", label: t("corr.lunchOut"), value: ownRecord?.lunchOut },
+      { icon: "☀️", label: t("corr.afternoonIn"), value: ownRecord?.afternoonIn },
+      { icon: "🌙", label: t("corr.endOut"), value: ownRecord?.endOut || ownRecord?.checkOut },
+    ];
+    return (
+      <div className="att-card">
+        <div className="att-card-header">
+          <h2 className="att-card-title">
+            <FilePenLine size={18} />
+            {t("corr.requestTitle")}
+          </h2>
+        </div>
+        <form className="correction-form" onSubmit={submitCorrectionRequest}>
+          <div className="field">
+            <label htmlFor="correction-kind">{t("corr.kind")}</label>
+            <select
+              id="correction-kind"
+              value={correctionKind}
+              onChange={(e) => {
+                const nextKind = e.target.value === "event" ? "event" : "time";
+                setCorrectionKind(nextKind);
+              }}
+            >
+              <option value="time">{t("corr.kindTime")}</option>
+              <option value="event">{t("corr.kindEvent")}</option>
+            </select>
+          </div>
+          <div className="field">
+            <label htmlFor="correction-date">{t("corr.date")}</label>
+            <input id="correction-date" type="date" value={correctionDate} onChange={(e) => setCorrectionDate(e.target.value)} />
+          </div>
+          <div className="correction-recorded-times" style={{ padding: "0.6rem 0.75rem", border: "1px solid var(--line)", borderRadius: 10, background: "var(--surface-2)" }}>
+            <div style={{ fontSize: "0.8rem", fontWeight: 600, marginBottom: "0.35rem", opacity: 0.8 }}>
+              {t("corr.originalTimes")}
+            </div>
+            {ownRecord ? (
+              recordedTimes.map((row) => (
+                <div key={row.label} style={{ display: "flex", justifyContent: "space-between", gap: 12, padding: "2px 0", fontSize: "0.85rem" }}>
+                  <span>{row.icon} {row.label}</span>
+                  <b>{formatRecordedTime(row.value)}</b>
+                </div>
+              ))
+            ) : (
+              <p className="muted" style={{ margin: 0, fontSize: "0.82rem" }}>{t("corr.noRecord")}</p>
+            )}
+          </div>
+          {correctionKind === "event" && (
+            <div className="field">
+              <label htmlFor="correction-event-duration">{t("corr.eventDuration")}</label>
+              <select
+                id="correction-event-duration"
+                value={eventHalfDay ? "half" : "full"}
+                onChange={(e) => setEventHalfDay(e.target.value === "half")}
+              >
+                <option value="full">{t("corr.eventFullDay")}</option>
+                <option value="half">{t("corr.eventHalfDay")}</option>
+              </select>
+            </div>
+          )}
+          {correctionKind === "event" && eventHalfDay && (
+            <div className="field">
+              <label htmlFor="correction-return-time">{t("corr.returnTimeField")}</label>
+              <input
+                id="correction-return-time"
+                type="time"
+                value={correctionReturnTime}
+                onChange={(e) => setCorrectionReturnTime(e.target.value)}
+              />
+              <p className="muted" style={{ margin: "0.25rem 0 0", fontSize: "0.82rem" }}>
+                {t("corr.returnTimeHint")}
+              </p>
+            </div>
+          )}
+          {correctionKind === "time" && (
+            <>
+              <div className="field">
+                <label htmlFor="correction-morning-in">{t("corr.morningIn")}</label>
+                <input
+                  id="correction-morning-in"
+                  type="time"
+                  value={correctionMorningIn}
+                  onChange={(e) => setCorrectionMorningIn(e.target.value)}
+                />
+              </div>
+              <div className="field">
+                <label htmlFor="correction-lunch-out">{t("corr.lunchOut")}</label>
+                <input
+                  id="correction-lunch-out"
+                  type="time"
+                  value={correctionLunchOut}
+                  onChange={(e) => setCorrectionLunchOut(e.target.value)}
+                />
+              </div>
+              <div className="field">
+                <label htmlFor="correction-afternoon-in">{t("corr.afternoonIn")}</label>
+                <input
+                  id="correction-afternoon-in"
+                  type="time"
+                  value={correctionAfternoonIn}
+                  onChange={(e) => setCorrectionAfternoonIn(e.target.value)}
+                />
+              </div>
+              <div className="field">
+                <label htmlFor="correction-end-out">{t("corr.endOut")}</label>
+                <input
+                  id="correction-end-out"
+                  type="time"
+                  value={correctionEndOut}
+                  onChange={(e) => setCorrectionEndOut(e.target.value)}
+                />
+              </div>
+            </>
+          )}
+          <div className="field correction-reason">
+            <label htmlFor="correction-reason">{t("corr.reason")}</label>
+            <textarea
+              id="correction-reason"
+              value={correctionReason}
+              onChange={(e) => setCorrectionReason(e.target.value)}
+              placeholder={correctionKind === "event" ? t("corr.phEvent") : t("corr.phTime")}
+              rows={3}
+            />
+          </div>
+          {correctionKind === "event" && (
+            <p className="muted" style={{ margin: 0, fontSize: "0.82rem" }}>
+              {t("corr.eventNote")}
+            </p>
+          )}
+          <button className="btn" type="submit" disabled={busy}>
+            <Send size={17} />
+            {t("corr.submit")}
+          </button>
+        </form>
+        {ownCorrections.length > 0 && (
+          <div className="correction-history">
+            {ownCorrections.map((request) => (
+              <button
+                type="button"
+                className="correction-history-item correction-history-item--clickable"
+                key={request.id}
+                onClick={() => showCorrectionDetail(request)}
+                aria-label={`${t("corr.viewDetail")} ${request.date}`}
+                title={t("corr.viewDetail")}
+              >
+                <span className={`pill ${request.status}`}>{statusLabel(request.status)}</span>
+                <span>{request.date}</span>
+                <span className="correction-history-item-times">
+                  {[request.requestedCheckIn, request.requestedLunchOut, request.requestedAfternoonIn, request.requestedCheckOut]
+                    .map((value) => value || "-")
+                    .join(" / ")}
+                </span>
+                <Eye size={16} className="correction-history-item-eye" />
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  function renderReviewPanel() {
+    if (!canReview) return null;
+    return (
+      <>
+        <div className="att-card correction-review-card">
+          <div className="att-card-header">
+            <h2 className="att-card-title">
+              <FilePenLine size={18} />
+              {t("corr.reviewTitle")}
+            </h2>
+            <span className="att-card-count">{pendingCorrections.length}</span>
+          </div>
+          {pendingCorrections.length === 0 ? (
+            <p className="muted" style={{ margin: 0 }}>{t("corr.noPending")}</p>
+          ) : (
+            <div className="correction-review-list">
+              <div className="correction-review-head" aria-hidden="true">
+                <span>{t("corr.staff")}</span>
+                <span>{t("corr.date")}</span>
+                <span>{t("corr.morningInShort")}</span>
+                <span>{t("corr.lunchOut")}</span>
+                <span>{t("corr.afternoonIn")}</span>
+                <span>{t("corr.endOutShort")}</span>
+                <span>{t("corr.reason")}</span>
+                <span>{t("corr.review")}</span>
+              </div>
+              {pendingCorrections.map((request) => {
+                const staff = snapshot.staff.find((item) => item.id === request.staffId);
+                return (
+                  <article className="correction-review-row" key={request.id}>
+                    <div className="correction-review-field">
+                      <span className="correction-review-label">{t("corr.staff")}</span>
+                      <span>{staff?.name || t("corr.unknown")}</span>
+                    </div>
+                    <div className="correction-review-field">
+                      <span className="correction-review-label">{t("corr.date")}</span>
+                      <span>{request.date}</span>
+                    </div>
+                    <div className="correction-review-field">
+                      <span className="correction-review-label">{t("corr.morningInShort")}</span>
+                      <span>{request.requestedCheckIn || "-"}</span>
+                    </div>
+                    <div className="correction-review-field">
+                      <span className="correction-review-label">{t("corr.lunchOut")}</span>
+                      <span>{request.requestedLunchOut || "-"}</span>
+                    </div>
+                    <div className="correction-review-field">
+                      <span className="correction-review-label">{t("corr.afternoonIn")}</span>
+                      <span>{request.requestedAfternoonIn || "-"}</span>
+                    </div>
+                    <div className="correction-review-field">
+                      <span className="correction-review-label">{t("corr.endOutShort")}</span>
+                      <span>{request.requestedCheckOut || "-"}</span>
+                    </div>
+                    <div className="correction-review-field correction-review-reason">
+                      <span className="correction-review-label">{t("corr.reason")}</span>
+                      <span>{request.reason}</span>
+                    </div>
+                    <div className="correction-review-actions">
+                      <input
+                        value={reviewNotes[request.id] || ""}
+                        onChange={(e) => setReviewNotes((prev) => ({ ...prev, [request.id]: e.target.value }))}
+                        placeholder={t("corr.comment")}
+                      />
+                      <button
+                        className="btn correction-icon-btn"
+                        type="button"
+                        disabled={busy}
+                        onClick={() => reviewCorrection(request.id, "approved")}
+                        aria-label={`${t("corr.approve")} ${staff?.name || t("corr.staff")}`}
+                        title={t("corr.approve")}
+                      >
+                        <Check size={18} />
+                      </button>
+                      <button
+                        className="btn danger correction-icon-btn"
+                        type="button"
+                        disabled={busy}
+                        onClick={() => reviewCorrection(request.id, "rejected")}
+                        aria-label={`${t("corr.reject")} ${staff?.name || t("corr.staff")}`}
+                        title={t("corr.reject")}
+                      >
+                        <XCircle size={18} />
+                      </button>
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+          )}
+        </div>
+
+        <div className="att-card correction-review-card">
+          <div className="att-card-header">
+            <h2 className="att-card-title">
+              <FilePenLine size={18} />
+              {t("corr.reviewHistory")}
+            </h2>
+            <span className="att-card-count">{reviewedCorrections.length}</span>
+          </div>
+          {reviewedCorrections.length === 0 ? (
+            <p className="muted" style={{ margin: 0 }}>{t("corr.noReviewed")}</p>
+          ) : (
+            <div className="correction-history-list">
+              {paginatedReviewedCorrections.map((request) => {
+              const staff = snapshot.staff.find((item) => item.id === request.staffId);
+              return (
+                <article className="correction-history-card" key={request.id}>
+                  <div>
+                    <p className="item-title">{staff?.name || t("corr.unknown")} - {request.date}</p>
+                    <p className="muted">{request.reason}</p>
+                  </div>
+                  <div className="correction-history-meta">
+                    <span className={`pill ${request.status}`}>{statusLabel(request.status)}</span>
+                    <span>
+                      {[request.requestedCheckIn, request.requestedLunchOut, request.requestedAfternoonIn, request.requestedCheckOut]
+                        .map((value) => value || "-")
+                        .join(" / ")}
+                    </span>
+                    <span>{request.reviewedBy || t("corr.reviewer")}</span>
+                    <button
+                      type="button"
+                      className="btn correction-icon-btn"
+                      onClick={() => showCorrectionDetail(request)}
+                      aria-label={`${t("corr.viewDetail")} ${staff?.name || t("corr.staff")}`}
+                      title={t("corr.viewDetail")}
+                    >
+                      <Eye size={18} />
+                    </button>
+                  </div>
+                  {request.managerComment && <p className="muted">{t("corr.commentLabel")} {request.managerComment}</p>}
+                </article>
+              );
+            })}
+          </div>
+        )}
+
+        {reviewHistoryTotalPages > 1 && (
+          <div className="corr-history-pagination">
+            <button
+              type="button"
+              className="corr-history-page-btn"
+              onClick={() => setReviewHistoryPage((page) => Math.max(1, page - 1))}
+              disabled={reviewHistoryPageClamped === 1}
+              aria-label={t("hist.previousPage")}
+              title={t("hist.previousPage")}
+            >
+              ←
+            </button>
+            <span className="corr-history-page-status">
+              {t("dash.page")} <strong>{reviewHistoryPageClamped}</strong> {t("dash.of")} {reviewHistoryTotalPages}
+            </span>
+            <button
+              type="button"
+              className="corr-history-page-btn"
+              onClick={() => setReviewHistoryPage((page) => Math.min(reviewHistoryTotalPages, page + 1))}
+              disabled={reviewHistoryPageClamped === reviewHistoryTotalPages}
+              aria-label={t("hist.nextPage")}
+              title={t("hist.nextPage")}
+            >
+              →
+            </button>
+          </div>
+        )}
+      </div>
+    </>
+  );
+}
+
+  return (
+    <section className="attendance-page corr-page">
+      <header className="att-header">
+        <div className="att-header-content">
+          <div className="att-header-badge">
+            <FilePenLine size={16} />
+            <span>{t("corr.badge")}</span>
+          </div>
+          <h1 className="att-header-title">{t("corr.title")}</h1>
+          <p className="att-header-sub">
+            {canReview ? t("corr.subReview") : t("corr.subRequest")}
+          </p>
+        </div>
+      </header>
+
+      <div className="att-main">
+        {renderRequestPanel()}
+        {renderReviewPanel()}
+      </div>
+    </section>
+  );
+}

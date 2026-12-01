@@ -1,0 +1,236 @@
+// src/server/integrations/telegram/telegram.client.ts
+import "server-only";
+
+const TELEGRAM_API = "https://api.telegram.org";
+
+export type TelegramInlineButton = {
+  text: string;
+  callback_data: string;
+};
+
+export type TelegramInlineKeyboard = TelegramInlineButton[][];
+
+/**
+ * The three notification bots. Each alert type is delivered by its own bot so
+ * attendance / correction / permission traffic lands in a separate chat with a
+ * separate token (no shared topic routing, no single point of failure).
+ *
+ *   attendance -> TELEGRAM_ATTENDANCE_BOT_TOKEN / TELEGRAM_ATTENDANCE_CHAT_ID
+ *   correction -> TELEGRAM_CORRECTION_BOT_TOKEN / TELEGRAM_CORRECTION_CHAT_ID
+ *   permission -> TELEGRAM_PERMISSION_BOT_TOKEN / TELEGRAM_PERMISSION_CHAT_ID
+ */
+export type TelegramBot = "attendance" | "correction" | "permission";
+
+const BOT_ENV: Record<TelegramBot, { token: string; chatId: string }> = {
+  attendance: {
+    token: "TELEGRAM_ATTENDANCE_BOT_TOKEN",
+    chatId: "TELEGRAM_ATTENDANCE_CHAT_ID",
+  },
+  correction: {
+    token: "TELEGRAM_CORRECTION_BOT_TOKEN",
+    chatId: "TELEGRAM_CORRECTION_CHAT_ID",
+  },
+  permission: {
+    token: "TELEGRAM_PERMISSION_BOT_TOKEN",
+    chatId: "TELEGRAM_PERMISSION_CHAT_ID",
+  },
+};
+
+/**
+ * Resolve the token + chat id for a bot from the environment. Returns `null`
+ * when either value is missing so callers can decide whether to throw (outbound
+ * alerts) or skip (best-effort direct messages).
+ */
+export function resolveTelegramBot(
+  bot: TelegramBot,
+): { token: string; chatId: string } | null {
+  const env = BOT_ENV[bot];
+  const token = process.env[env.token];
+  const chatId = process.env[env.chatId];
+  if (!token || !chatId) return null;
+  return { token, chatId };
+}
+
+/** True when the given bot has both a token and a chat id configured. */
+export function isTelegramBotConfigured(bot: TelegramBot): boolean {
+  return resolveTelegramBot(bot) !== null;
+}
+
+/**
+ * Send an HTML message to a bot's configured chat.
+ *
+ * Link previews are disabled so location links never add a big map card under
+ * the notification, and the message is sent silently (no notification sound
+ * spam for high-volume attendance traffic) unless `silent` is set to false.
+ *
+ * Pass `inlineKeyboard` to attach Approve / Reject style buttons whose taps are
+ * delivered to the webhook as callback queries.
+ */
+export async function sendTelegramMessage(
+  bot: TelegramBot,
+  message: string,
+  options?: {
+    silent?: boolean;
+    inlineKeyboard?: TelegramInlineKeyboard;
+    /**
+     * Topic (forum) id inside the chat. When set, Telegram delivers the message
+     * to that topic's thread instead of the chat's main thread.
+     */
+    messageThreadId?: number;
+  },
+) {
+  const resolved = resolveTelegramBot(bot);
+  if (!resolved) {
+    throw new Error(`Telegram configuration missing for ${bot} bot`);
+  }
+  const { token, chatId } = resolved;
+
+  const response = await fetch(`${TELEGRAM_API}/bot${token}/sendMessage`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      chat_id: chatId,
+      text: message,
+      parse_mode: "HTML",
+      disable_web_page_preview: true,
+      disable_notification: options?.silent ?? false,
+      ...(options?.messageThreadId !== undefined
+        ? { message_thread_id: options.messageThreadId }
+        : {}),
+      ...(options?.inlineKeyboard
+        ? { reply_markup: { inline_keyboard: options.inlineKeyboard } }
+        : {}),
+    }),
+    cache: "no-store",
+    signal: AbortSignal.timeout(10000),
+  });
+
+  if (!response.ok) {
+    let detail = "";
+    try {
+      const body = (await response.json()) as { description?: string; error_code?: number };
+      detail = body.description ? ` (${body.error_code ?? response.status}: ${body.description})` : "";
+    } catch {
+      // ignore non-JSON error body
+    }
+    throw new Error(`Telegram notification failed: ${response.status}${detail}`);
+  }
+
+  return response.json();
+}
+
+/**
+ * Send an HTML message directly to a specific Telegram chat (a staff member's
+ * own chat id, i.e. their numeric Telegram user id). Unlike
+ * `sendTelegramMessage`, which always posts to the bot's shared office chat,
+ * this targets one recipient and is used for personal "you forgot to check in /
+ * check out" reminders.
+ *
+ * The message is sent with the given bot's token (attendance reminders use the
+ * attendance bot), so the recipient must have started a conversation with THAT
+ * bot for Telegram to deliver it.
+ *
+ * Returns `true` when Telegram accepted the message, `false` when it failed
+ * (e.g. the user never started a conversation with the bot). Never throws, so a
+ * single bad recipient cannot abort a whole reminder run.
+ */
+export async function sendTelegramDirectMessage(
+  bot: TelegramBot,
+  chatId: string,
+  message: string,
+): Promise<boolean> {
+  const resolved = resolveTelegramBot(bot);
+  if (!resolved || !chatId) return false;
+  const { token } = resolved;
+
+  try {
+    const response = await fetch(`${TELEGRAM_API}/bot${token}/sendMessage`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        chat_id: chatId,
+        text: message,
+        parse_mode: "HTML",
+        disable_web_page_preview: true,
+      }),
+      cache: "no-store",
+      signal: AbortSignal.timeout(10000),
+    });
+
+    if (!response.ok) {
+      let detail = "";
+      try {
+        const body = (await response.json()) as { description?: string };
+        detail = body.description ? ` (${body.description})` : "";
+      } catch {
+        // ignore non-JSON error body
+      }
+      console.warn(
+        `[telegram.client] Direct message to ${chatId} via ${bot} bot failed: ${response.status}${detail}`,
+      );
+      return false;
+    }
+
+    return true;
+  } catch (error) {
+    console.warn(`[telegram.client] Direct message to ${chatId} via ${bot} bot threw:`, error);
+    return false;
+  }
+}
+
+/**
+ * Answer a callback query (button tap) so the client stops showing a spinner.
+ * Must use the same bot that received the tap.
+ */
+export async function answerTelegramCallback(
+  bot: TelegramBot,
+  callbackQueryId: string,
+  text?: string,
+) {
+  const resolved = resolveTelegramBot(bot);
+  if (!resolved) throw new Error(`Telegram configuration missing for ${bot} bot`);
+  const { token } = resolved;
+
+  await fetch(`${TELEGRAM_API}/bot${token}/answerCallbackQuery`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ callback_query_id: callbackQueryId, text }),
+    cache: "no-store",
+    signal: AbortSignal.timeout(10000),
+  });
+}
+
+/**
+ * Edit a previously sent message (used to swap the buttons for a decision line).
+ * Must use the same bot that originally sent the message.
+ */
+export async function editTelegramMessage(
+  bot: TelegramBot,
+  chatId: string,
+  messageId: number,
+  text: string,
+  options?: { inlineKeyboard?: TelegramInlineKeyboard },
+) {
+  const resolved = resolveTelegramBot(bot);
+  if (!resolved) throw new Error(`Telegram configuration missing for ${bot} bot`);
+  const { token } = resolved;
+
+  await fetch(`${TELEGRAM_API}/bot${token}/editMessageText`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      chat_id: chatId,
+      message_id: messageId,
+      text,
+      parse_mode: "HTML",
+      disable_web_page_preview: true,
+      ...(options?.inlineKeyboard
+        ? { reply_markup: { inline_keyboard: options.inlineKeyboard } }
+        : { reply_markup: { inline_keyboard: [] } }),
+    }),
+    cache: "no-store",
+    signal: AbortSignal.timeout(10000),
+  });
+}

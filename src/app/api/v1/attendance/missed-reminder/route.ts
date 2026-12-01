@@ -1,0 +1,300 @@
+// src/app/api/v1/attendance/missed-reminder/route.ts
+// Automatic "you forgot to check in / check out" reminders.
+// This endpoint is meant to be called by a cron scheduler (Vercel Cron, an
+// external cron service, a systemd timer, ...). It looks at every active staff
+// member's attendance for the current Phnom Penh work date, finds the required
+// events whose deadline has already passed without a record, and pushes a
+// reminder to that staff member's email (Gmail) and Telegram (direct message).
+//
+// Each (user, day, event, channel) reminder is logged in AttendanceReminderLog
+// so the same person is never reminded twice for the same missed event, no
+// matter how often the cron fires.
+//
+// Phase 2 detection uses the employee's effective work schedule (including any
+// approved WorkScheduleRequest for the day), employment status, approved leave,
+// holidays and the configured grace periods.
+//
+// Phase 4 reliability:
+//   - Employees without Telegram are reported to Admin/HR (attendance bot chat).
+//   - A failed Telegram delivery marks the connection for review.
+//
+// Auth: send header  Authorization: Bearer <CRON_SECRET>.  When CRON_SECRET is
+// unset the endpoint is open (dev mode), matching the absent-detection route.
+
+import { NextResponse } from "next/server";
+import { AttendanceEventType, RoleName, WorkSchedule } from "@prisma/client";
+import { prisma } from "@/server/database/prisma";
+import { sendAttendanceReminderEmail } from "@/server/modules/auth/emailService";
+import { sendAttendanceReminderTelegram, sendTelegramMessage } from "@/server/integrations/telegram";
+import { isKhmerNonWorkingHoliday } from "@/server/modules/attendance/utils/attendanceData";
+import {
+  computeEventStatuses,
+  EVENT_LABELS,
+  type AttendanceEventStatusEntry,
+} from "@/server/modules/attendance/utils/attendanceSchedule";
+import {
+  formatPhnomPenhDate,
+  getPhnomPenhDateString,
+} from "@/server/modules/attendance/utils/phnomPenhTime";
+import type { AttendanceScheduleTimes } from "@/server/modules/attendance/utils/attendanceAction";
+
+export const dynamic = "force-dynamic";
+
+/** Verify the cron request is authorized (same scheme as absent-detection). */
+function verifyCronAuth(request: Request): boolean {
+  const cronSecret = process.env.CRON_SECRET;
+  if (!cronSecret) return true; // Dev mode: no secret configured.
+  const authHeader = request.headers.get("authorization");
+  return authHeader === `Bearer ${cronSecret}`;
+}
+
+function getPhnomPenhWeekday(): string {
+  return new Intl.DateTimeFormat("en-US", {
+    timeZone: "Asia/Phnom_Penh",
+    weekday: "long",
+  }).format(new Date());
+}
+
+function isWorkingDay(weekday: string, workingDays: string): boolean {
+  const dayMap: Record<string, number> = {
+    Monday: 1, Tuesday: 2, Wednesday: 3, Thursday: 4, Friday: 5, Saturday: 6, Sunday: 0,
+  };
+  const dayNumber = dayMap[weekday] ?? 0;
+  const days = workingDays.split(",").map(Number);
+  return days.includes(dayNumber);
+}
+
+/** Only these employment statuses should ever be reminded. */
+const REMINDABLE_STATUSES = new Set(["active"]);
+
+async function runReminders() {
+  const currentDate = getPhnomPenhDateString();
+  const workDate = new Date(`${currentDate}T00:00:00+07:00`);
+  const weekday = getPhnomPenhWeekday();
+  const prettyDate = formatPhnomPenhDate(new Date());
+  const appUrl = process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000";
+
+  const schedule = await prisma.companySchedule.findFirst({
+    where: { isActive: true },
+  });
+
+  if (!schedule) {
+    return { message: "No active company schedule configured.", reminded: 0 };
+  }
+
+  if (!isWorkingDay(weekday, schedule.workingDays)) {
+    return { message: `${weekday} is not a working day. Skipping.`, reminded: 0 };
+  }
+
+  const holiday = isKhmerNonWorkingHoliday(currentDate);
+  if (holiday) {
+    return {
+      message: `${holiday.nameEn || holiday.nameKm} is a holiday. Skipping.`,
+      reminded: 0,
+    };
+  }
+
+  const scheduleTimes: AttendanceScheduleTimes = {
+    morningCheckInTime: schedule.morningCheckInTime,
+    lunchCheckOutTime: schedule.lunchCheckOutTime,
+    afternoonCheckInTime: schedule.afternoonCheckInTime,
+    endOfDayCheckOutTime: schedule.endOfDayCheckOutTime,
+  };
+
+  // Active employees who should be reminded (mirrors absent-detection roles).
+  const staffRoleNames = [RoleName.STAFF, RoleName.HR, RoleName.NOT_YET_ROLE];
+
+  const users = await prisma.user.findMany({
+    where: {
+      userRoles: { some: { role: { name: { in: staffRoleNames } } } },
+    },
+    include: {
+      attendances: {
+        where: { workDate },
+        include: { events: true },
+      },
+      leaveRequests: {
+        where: {
+          status: "APPROVED",
+          startDate: { lte: new Date(`${currentDate}T23:59:59+07:00`) },
+          endDate: { gte: workDate },
+        },
+      },
+      workScheduleRequests: {
+        where: { workDate, status: "APPROVED" },
+      },
+      attendanceReminders: {
+        where: { workDate },
+      },
+    },
+  });
+
+  let reminded = 0;
+  const details: Array<{
+    userId: string;
+    name: string;
+    event: AttendanceEventType;
+    channels: string[];
+  }> = [];
+
+  // Employees who missed an event but have no Telegram connection — reported to
+  // Admin/HR in a single summary message at the end of the run.
+  const unlinked: string[] = [];
+
+  for (const user of users) {
+    // Skip anyone who is not an active employee (resigned, terminated, ...).
+    if (!REMINDABLE_STATUSES.has(user.status)) continue;
+
+    // Skip staff on approved leave for the day.
+    if (user.leaveRequests.length > 0) continue;
+
+    const attendance = user.attendances[0];
+    // Effective work schedule: an approved WorkScheduleRequest for today wins,
+    // otherwise fall back to the schedule stored on the attendance record.
+    const effectiveSchedule: WorkSchedule =
+      user.workScheduleRequests[0]?.schedule ??
+      attendance?.workSchedule ??
+      WorkSchedule.NORMAL;
+    const recordedEventTypes = (attendance?.events ?? []).map((e) => e.eventType);
+
+    // Which required events are already MISSED (deadline passed, no record).
+    const statuses: AttendanceEventStatusEntry[] = computeEventStatuses({
+      workSchedule: effectiveSchedule,
+      recordedEventTypes,
+      schedule: scheduleTimes,
+    });
+    const missed = statuses.filter((s) => s.status === "MISSED");
+    if (missed.length === 0) continue;
+
+    // Reminders already sent for this user today, keyed by event+channel.
+    const alreadySent = new Set(
+      user.attendanceReminders.map((r) => `${r.eventType}:${r.channel}`),
+    );
+
+    // Resolve the private Telegram chat id (chat id set at connection time,
+    // falling back to the linked numeric Telegram id for older accounts).
+    // Reminders are skipped entirely when the employee has disconnected.
+    const telegramChatId = user.telegramChatId || user.telegramId;
+    const hasTelegram = user.telegramRemindersEnabled && Boolean(telegramChatId);
+
+    if (!hasTelegram) {
+      unlinked.push(user.name);
+    }
+
+    for (const entry of missed) {
+      const channels: string[] = [];
+      const label = EVENT_LABELS[entry.eventType];
+
+      // --- Email (Gmail) reminder ---
+      if (user.email && !alreadySent.has(`${entry.eventType}:EMAIL`)) {
+        const result = await sendAttendanceReminderEmail({
+          to: user.email,
+          staffName: user.name,
+          eventTypeLabel: label,
+          date: prettyDate,
+          appUrl,
+        });
+        if (result.success) {
+          channels.push("email");
+          await prisma.attendanceReminderLog
+            .create({
+              data: {
+                userId: user.id,
+                workDate,
+                eventType: entry.eventType,
+                channel: "EMAIL",
+              },
+            })
+            .catch(() => {}); // unique race: ignore
+        }
+      }
+
+      // --- Telegram direct message reminder ---
+      if (hasTelegram && !alreadySent.has(`${entry.eventType}:TELEGRAM`)) {
+        const ok = await sendAttendanceReminderTelegram({
+          chatId: telegramChatId as string,
+          staffName: user.name,
+          eventTypeLabel: label,
+          date: prettyDate,
+          appUrl,
+        });
+        if (ok) {
+          channels.push("telegram");
+          await prisma.attendanceReminderLog
+            .create({
+              data: {
+                userId: user.id,
+                workDate,
+                eventType: entry.eventType,
+                channel: "TELEGRAM",
+              },
+            })
+            .catch(() => {}); // unique race: ignore
+        } else {
+          // Delivery failed (blocked bot / invalid chat id). Flag the
+          // connection for admin review so it is not silently ignored.
+          await prisma.user
+            .update({
+              where: { id: user.id },
+              data: { telegramReviewNeeded: true },
+            })
+            .catch(() => {});
+        }
+      }
+
+      if (channels.length > 0) {
+        reminded++;
+        details.push({ userId: user.id, name: user.name, event: entry.eventType, channels });
+      }
+    }
+  }
+
+  // Phase 4 — report unlinked employees to Admin/HR via the attendance bot's
+  // office chat (best-effort; never fails the run).
+  if (unlinked.length > 0) {
+    const uniqueNames = Array.from(new Set(unlinked));
+    const lines = [
+      `⚠️ <b>Attendance reminders not delivered</b>`,
+      `<blockquote>${uniqueNames
+        .map((n) => `👤 ${n} — Telegram: not connected`)
+        .join("\n")}</blockquote>`,
+      `These employees missed an attendance event but have not connected Telegram.`,
+    ];
+    try {
+      await sendTelegramMessage("attendance", lines.join("\n"), { silent: true });
+    } catch {
+      // ignore — admin reporting is best-effort
+    }
+  }
+
+  return {
+    message: "Missed check-in / check-out reminders processed.",
+    date: currentDate,
+    weekday,
+    reminded,
+    unlinked: unlinked.length,
+    details,
+  };
+}
+
+export async function GET(request: Request) {
+  if (!verifyCronAuth(request)) {
+    return NextResponse.json({ error: "Unauthorized." }, { status: 401 });
+  }
+
+  try {
+    const result = await runReminders();
+    return NextResponse.json(result);
+  } catch (error) {
+    console.error("[missed-reminder] GET failed:", error);
+    return NextResponse.json(
+      { error: "Missed check-in / check-out reminder run failed." },
+      { status: 500 },
+    );
+  }
+}
+
+export async function POST(request: Request) {
+  // Allow POST as well for cron services that use POST.
+  return GET(request);
+}

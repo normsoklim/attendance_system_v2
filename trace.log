@@ -1,0 +1,27 @@
+▲ Next.js 16.2.2 (Turbopack)
+- Local:         http://127.0.0.1:3999
+- Network:       http://127.0.0.1:3999
+- Environments: .env
+✓ Ready in 230ms
+⚠ Turbopack's filesystem cache has been deleted because we previously detected an internal error in Turbopack. Builds or page loads may be slower as a result.
+- Experiments (use with caution):
+  · serverActions
+
+
+thread 'tokio-runtime-worker' (39820) panicked at turbopack\crates\turbo-tasks\src\manager.rs:1851:17:
+cannot access a task-local storage value without setting it first
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+(node:32608) [DEP0205] DeprecationWarning: `module.register()` is deprecated. Use `module.registerHooks()` instead.
+    [2m[at node:internal/util:128:11][0m
+    [2m[at Function.register (node:internal/modules/esm/loader:1014:3)][0m
+    [2m[at Object.<anonymous> (d:\project-intern\New folder\qr-scan-attendance-v2\node_modules\@tailwindcss\node\dist\index.js:18:170)][0m
+    [2m[at Module._compile (node:internal/modules/cjs/loader:1968:14)][0m
+    [2m[at Object..js (node:internal/modules/cjs/loader:2108:10)][0m
+    [2m[at Module.load (node:internal/modules/cjs/loader:1690:32)][0m
+    [2m[at Module._load (node:internal/modules/cjs/loader:1480:12)][0m
+    [2m[at wrapModuleLoad (node:internal/modules/cjs/loader:261:19)][0m
+    [2m[at Module.require (node:internal/modules/cjs/loader:1713:12)][0m
+    [2m[at require (node:internal/modules/helpers:318:16)][0m
+ GET /login 200 in 1876ms (next.js: 1738ms, proxy.ts: 61ms, application-code: 77ms)
+ GET /manifest.webmanifest 200 in 126ms (next.js: 119ms, application-code: 7ms)
+[?25h

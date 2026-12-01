@@ -1,0 +1,111 @@
+// src/server/integrations/telegram/telegram.service.ts
+import {
+  sendTelegramMessage,
+  sendTelegramDirectMessage,
+  type TelegramInlineKeyboard,
+} from "./telegram.client";
+import {
+  buildAttendanceMessage,
+  buildCorrectionMessage,
+  buildPermissionMessage,
+} from "./telegram.message";
+import type {
+  AttendanceTelegramMessage,
+  CorrectionTelegramMessage,
+  PermissionTelegramMessage,
+} from "./telegram.types";
+
+// Each alert type is delivered by its own dedicated bot + chat:
+//   attendance -> attendance bot
+//   correction -> correction bot
+//   permission -> permission bot
+// This replaces the old single-bot + topic-routing + leave-bot delegation model.
+
+export async function sendAttendanceTelegramAlert(message: AttendanceTelegramMessage) {
+  await sendTelegramMessage("attendance", buildAttendanceMessage(message));
+}
+
+export async function sendCorrectionTelegramAlert(message: CorrectionTelegramMessage) {
+  // Attach Approve / Reject buttons only for a pending request (no decision yet).
+  const inlineKeyboard: TelegramInlineKeyboard | undefined =
+    message.id && !message.status
+      ? [
+          [
+            { text: "✅ Approve", callback_data: `corr:approve:${message.id}` },
+            { text: "⛔️ Reject", callback_data: `corr:reject:${message.id}` },
+          ],
+        ]
+      : undefined;
+
+  await sendTelegramMessage("correction", buildCorrectionMessage(message), {
+    inlineKeyboard,
+  });
+}
+
+export async function sendCorrectionReviewTelegramAlert(message: CorrectionTelegramMessage) {
+  await sendTelegramMessage("correction", buildCorrectionMessage(message));
+}
+
+/**
+ * New leave request. When the request id is known, Approve / Reject inline
+ * buttons are attached so the boss / HR can act straight from the chat.
+ */
+export async function sendPermissionTelegramAlert(message: PermissionTelegramMessage) {
+  const inlineKeyboard: TelegramInlineKeyboard | undefined = message.id
+    ? [
+        [
+          { text: "✅ Approve", callback_data: `perm:approve:${message.id}` },
+          { text: "⛔️ Reject", callback_data: `perm:reject:${message.id}` },
+        ],
+      ]
+    : undefined;
+
+  await sendTelegramMessage("permission", buildPermissionMessage(message), {
+    inlineKeyboard,
+  });
+}
+
+/** Review outcome (approved / rejected) — no buttons, just the decision card. */
+export async function sendPermissionReviewTelegramAlert(message: PermissionTelegramMessage) {
+  await sendTelegramMessage("permission", buildPermissionMessage(message));
+}
+
+/**
+ * Send a personal "you forgot to check in / check out" reminder straight to a
+ * staff member's own Telegram chat.
+ *
+ * Unlike the office-wide alerts above, this is a 1:1 direct message sent with
+ * the attendance bot. It returns `true` when Telegram delivered it and `false`
+ * otherwise (e.g. the staff member has never opened a conversation with the
+ * attendance bot, so Telegram refuses the message). It never throws.
+ */
+export async function sendAttendanceReminderTelegram(params: {
+  chatId: string;
+  staffName: string;
+  eventTypeLabel: string;
+  date: string;
+  appUrl?: string;
+}): Promise<boolean> {
+  const appUrl = params.appUrl || process.env.NEXT_PUBLIC_APP_URL || "";
+  const lines = [
+    `⏰ <b>Attendance Reminder</b>`,
+    ``,
+    `Hi ${escapeHtml(params.staffName)},`,
+    `You have not recorded your <b>${escapeHtml(params.eventTypeLabel)}</b> for ${escapeHtml(params.date)}.`,
+    ``,
+    `Please check in / out as soon as possible to keep your attendance accurate.`,
+  ];
+  if (appUrl) {
+    lines.push(``, `👉 <a href="${escapeHtml(appUrl)}">Open Attendance App</a>`);
+  }
+
+  return sendTelegramDirectMessage("attendance", params.chatId, lines.join("\n"));
+}
+
+/** Minimal HTML escaping for values interpolated into Telegram HTML messages. */
+function escapeHtml(value: string): string {
+  return value
+    .replace(/&/g, "&")
+    .replace(/</g, "<")
+    .replace(/>/g, ">");
+}

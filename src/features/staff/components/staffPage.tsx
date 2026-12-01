@@ -1,0 +1,1415 @@
+// src/features/staff/components/staffPage.tsx
+
+"use client";
+
+import { useEffect, useMemo, useState, useRef } from "react";
+import Image from "next/image";
+import { useSearchParams } from "next/navigation";
+import { useQueryClient } from "@tanstack/react-query";
+import { getStaffInitials, getAbsenceCountingStartDate, computeAbsentDates, computeLateEarlyDays, minutesFromTime, WORK_RULES } from "@/server/modules/attendance/utils/attendanceData";
+import { useSession } from "@/app/lib/session-context";
+import { useLanguage } from "@/app/lib/language-context";
+import type { TranslationKey } from "@/app/lib/i18n/translations";
+import type { AttendanceSnapshot, EmployeeType, EmploymentStatus, SessionUser, StaffMember } from "@/shared/types";
+import { staffKeys } from "../staff.keys";
+import { useStaff } from "../hooks/use-staff";
+import { dialog } from "@/components/common/dialog-manager";
+import { Trash2, Edit2, X, LayoutGrid, List, Eye, Search } from "lucide-react";
+
+type Translate = (key: TranslationKey) => string;
+
+function isInternStaff(staff: { employeeType?: EmployeeType | null; appRole?: string | null; role?: string | null }): boolean {
+  return staff.employeeType === "intern" || staff.appRole === "intern" || staff.role === "Internship";
+}
+
+function staffRoleText(staff: StaffMember, t: Translate): string {
+  if (isInternStaff(staff)) return t("staff.internship");
+  return staff.role || t("staff.staffRole");
+}
+
+/** Plain-text summary of how the used permission total is composed. */
+function permissionBreakdownText(staff: StaffMember, t: Translate): string {
+  if (staff.permissionExempt) return t("staff.notCounted");
+  const b = staff.permissionBreakdown;
+  if (!b) return "";
+  return `${t("staff.breakdownApproved")} ${b.approved} · ${t("staff.breakdownRejected")} ${b.rejected} · ${t("staff.absent")} ${b.absent}`;
+}
+
+/** Small muted line showing the approved / rejected / absent breakdown. */
+function PermissionBreakdown({ staff, t }: { staff: StaffMember; t: Translate }) {
+  const text = permissionBreakdownText(staff, t);
+  if (!text) return null;
+  return <span className="muted" style={{ fontSize: "0.72rem" }}>{text}</span>;
+}
+
+const EMPLOYMENT_STATUSES: { value: EmploymentStatus; labelKey: TranslationKey; color: string }[] = [
+  { value: "active", labelKey: "staff.statusActive", color: "#228822" },
+  { value: "on_leave", labelKey: "staff.statusOnLeave", color: "#d97706" },
+  { value: "suspended", labelKey: "staff.statusSuspended", color: "#ca8a04" },
+  { value: "resigned", labelKey: "staff.statusResigned", color: "#dc2626" },
+  { value: "terminated", labelKey: "staff.statusTerminated", color: "#991b1b" },
+  { value: "retired", labelKey: "staff.statusRetired", color: "#475569" },
+];
+
+const EMPLOYMENT_STATUS_VALUES = EMPLOYMENT_STATUSES.map((s) => s.value);
+
+function normalizeEmploymentStatus(value?: string | null): EmploymentStatus {
+  return EMPLOYMENT_STATUS_VALUES.includes(value as EmploymentStatus)
+    ? (value as EmploymentStatus)
+    : "active";
+}
+
+function statusColor(status?: string | null): string {
+  return EMPLOYMENT_STATUSES.find((s) => s.value === normalizeEmploymentStatus(status))?.color ?? "#228822";
+}
+
+function statusPillClass(status?: string | null): string {
+  return `status-${normalizeEmploymentStatus(status).replace(/_/g, "-")}`;
+}
+
+function currentMonth() {
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
+}
+
+function todayIso() {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Phnom_Penh",
+    year: "numeric", month: "2-digit", day: "2-digit",
+  }).format(new Date());
+}
+
+function phnomPenhTime24() {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Phnom_Penh",
+    hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+  }).formatToParts(new Date()).reduce((acc, p) => ({ ...acc, [p.type]: p.value }), {} as Record<string, string>);
+}
+
+function getMonthOptions() {
+  const monthSet = new Set<string>();
+  const now = new Date();
+  const currentYear = now.getFullYear();
+  for (let m = 1; m <= 12; m++) {
+    monthSet.add(`${currentYear}-${String(m).padStart(2, "0")}`);
+  }
+  const prevYear = currentYear - 1;
+  for (let m = 1; m <= 12; m++) {
+    monthSet.add(`${prevYear}-${String(m).padStart(2, "0")}`);
+  }
+  return Array.from(monthSet)
+    .sort((a, b) => b.localeCompare(a))
+    .map((value) => {
+      const [year, month] = value.split("-").map(Number);
+      const d = new Date(year, month - 1, 1);
+      const label = d.toLocaleString("en-US", { month: "long", year: "numeric" });
+      return { value, label };
+    });
+}
+
+/** Every employee gets the same fixed annual permission allowance. */
+const ANNUAL_PERMISSION_DAYS = 18;
+
+function calcPermissionAllowance(t: Translate) {
+  return {
+    total: ANNUAL_PERMISSION_DAYS,
+    period: "year" as const,
+    label: `${ANNUAL_PERMISSION_DAYS} ${t("staff.daysPerYear")}`,
+    manual: 0,
+  };
+}
+
+function isEarlyCheckout(record: AttendanceSnapshot["records"][number]) {
+  if (!record.checkOut) return false;
+  if (record.note === "Early check out" || record.note?.includes("out-Early")) return true;
+  return minutesFromTime(record.checkOut) < minutesFromTime(WORK_RULES.end);
+}
+
+/** Formats an ISO timestamp as a short 24h HH:MM string. */
+function formatTime(iso?: string | null): string {
+  if (!iso) return "-";
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "-";
+  return new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Asia/Phnom_Penh",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  }).format(date);
+}
+
+/* ── Profile Edit Modal ────────────────────────────────────── */
+function ProfileEditModal({
+  staff,
+  actorUserId,
+  canChangeStatus,
+  onClose,
+  onSaved,
+}: {
+  staff: StaffMember;
+  actorUserId?: string;
+  canChangeStatus?: boolean;
+  onClose: () => void;
+  onSaved: (updated: StaffMember) => void;
+}) {
+  const { t } = useLanguage();
+  const fileRef = useRef<HTMLInputElement>(null);
+  const [photoPreview, setPhotoPreview] = useState(staff.photoUrl || "");
+  const [photoFile, setPhotoFile] = useState<File | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [departments, setDepartments] = useState<{ id: string; name: string }[]>([]);
+  const [form, setForm] = useState({
+    email: staff.email || "",
+    phone: staff.phone || "",
+    gender: staff.gender || "",
+    dateOfBirth: staff.dateOfBirth || "",
+    address: staff.address || "",
+    employeeType: (staff.employeeType || "regular") as EmployeeType,
+    employmentStatus: normalizeEmploymentStatus(staff.employmentStatus),
+    role: isInternStaff(staff) ? "Internship" : (staff.role || "Staff"),
+    startDate: staff.startDate || "",
+    endDate: staff.endDate || "",
+    departmentId: staff.departmentId || "",
+  });
+
+  useEffect(() => {
+    let active = true;
+    fetch("/api/v1/departments", { credentials: "include", cache: "no-store" })
+      .then((res) => (res.ok ? res.json() : { departments: [] }))
+      .then((data) => {
+        if (active && Array.isArray(data.departments)) setDepartments(data.departments);
+      })
+      .catch(() => {
+        if (active) setDepartments([]);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  function handlePhotoChange(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setPhotoFile(file);
+    const reader = new FileReader();
+    reader.onload = () => setPhotoPreview(reader.result as string);
+    reader.readAsDataURL(file);
+  }
+
+  async function handleSave() {
+    if (form.startDate && form.endDate && form.endDate < form.startDate) {
+      void dialog.show({
+        icon: "error",
+        title: t("staff.invalidValue"),
+        text: t("staff.invalidDateRange"),
+        confirmButtonColor: "#086444",
+      });
+      return;
+    }
+    setSaving(true);
+    try {
+      const fd = new FormData();
+      fd.append("staffId", staff.id);
+      fd.append("actorUserId", actorUserId || "");
+      if (photoFile) fd.append("photo", photoFile);
+      fd.append("email", form.email);
+      fd.append("phone", form.phone);
+      fd.append("gender", form.gender);
+      fd.append("dateOfBirth", form.dateOfBirth);
+      fd.append("address", form.address);
+      fd.append("role", form.role);
+      fd.append("employeeType", form.employeeType);
+      fd.append("employmentStatus", form.employmentStatus);
+      fd.append("startDate", form.startDate);
+      fd.append("endDate", form.endDate);
+      fd.append("departmentId", form.departmentId);
+      const res = await fetch("/api/v1/staff-profile", { method: "PATCH", body: fd });
+      const data = await res.json().catch(() => ({}) as { staff?: StaffMember; error?: string });
+      if (!res.ok) throw new Error(data.error || "Failed to save");
+      onSaved(data.staff as StaffMember);
+      onClose();
+    } catch (err) {
+      console.error(err);
+      void dialog.show({
+        icon: "error",
+        title: t("staff.saveFailed"),
+        text: err instanceof Error && err.message ? err.message : t("staff.saveFailedText"),
+        confirmButtonColor: "#086444",
+      });
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <div style={{
+      position: "fixed", inset: 0, zIndex: 200,
+      display: "flex", alignItems: "center", justifyContent: "center",
+      background: "rgba(0,0,0,0.4)", backdropFilter: "blur(4px)",
+    }} onClick={onClose}>
+      <div
+        style={{
+          background: "var(--surface)", borderRadius: 20, padding: "1.5rem",
+          width: "min(95vw, 480px)", maxHeight: "90vh", overflowY: "auto",
+          boxShadow: "0 25px 50px -12px rgba(0,0,0,0.25)",
+        }}
+        onClick={(e) => e.stopPropagation()}
+      >
+        <h2 style={{ margin: "0 0 1rem", fontSize: "1.2rem", fontWeight: 700 }}>{t("staff.editProfile")}</h2>
+
+        {/* Photo Upload */}
+        <div style={{ display: "flex", alignItems: "center", gap: "1rem", marginBottom: "1.25rem" }}>
+          <div
+            onClick={() => fileRef.current?.click()}
+            style={{
+              width: 80, height: 80, borderRadius: 16, cursor: "pointer",
+              background: photoPreview ? "none" : "var(--soft)",
+              display: "flex", alignItems: "center", justifyContent: "center",
+              overflow: "hidden", border: "2px dashed var(--line)", position: "relative",
+              flexShrink: 0,
+            }}
+          >
+            {photoPreview ? (
+              <img src={photoPreview} alt="Profile" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+            ) : (
+               <span style={{ fontSize: "1.5rem", color: "var(--muted)" }}></span>
+            )}
+          </div>
+          <div>
+            <button
+              type="button"
+              className="btn secondary"
+              style={{ fontSize: "0.8rem", padding: "0.35rem 0.75rem" }}
+              onClick={() => fileRef.current?.click()}
+            >
+              {photoPreview ? t("staff.changePhoto") : t("staff.uploadPhoto")}
+            </button>
+            {photoPreview && (
+              <button
+                type="button"
+                style={{
+                  marginLeft: "0.5rem", fontSize: "0.75rem", color: "var(--danger)",
+                  background: "none", border: "none", cursor: "pointer", fontWeight: 600,
+                }}
+                onClick={() => { setPhotoPreview(""); setPhotoFile(null); }}
+              >
+                {t("staff.remove")}
+              </button>
+            )}
+            <p style={{ margin: "0.25rem 0 0", fontSize: "0.7rem", color: "var(--muted)" }}>
+              {t("staff.photoHint")}
+            </p>
+          </div>
+          <input
+            ref={fileRef}
+            type="file"
+            accept="image/*"
+            style={{ display: "none" }}
+            onChange={handlePhotoChange}
+          />
+        </div>
+
+        {/* Detail Fields */}
+        <div style={{ display: "grid", gap: "0.75rem" }}>
+          <div className="field">
+            <label>{t("staff.email")}</label>
+            <input
+              type="email"
+              value={form.email}
+              onChange={(e) => setForm({ ...form, email: e.target.value })}
+              placeholder="staff@company.com"
+            />
+          </div>
+          <div className="field">
+            <label>{t("staff.phone")}</label>
+            <input
+              type="tel"
+              value={form.phone}
+              onChange={(e) => setForm({ ...form, phone: e.target.value })}
+              placeholder="012 345 678"
+            />
+          </div>
+          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "0.75rem" }}>
+            <div className="field">
+              <label>{t("staff.gender")}</label>
+              <select
+                value={form.gender}
+                onChange={(e) => setForm({ ...form, gender: e.target.value })}
+              >
+                <option value="">{t("staff.select")}</option>
+                <option value="male">{t("staff.male")}</option>
+                <option value="female">{t("staff.female")}</option>
+                <option value="other">{t("staff.other")}</option>
+              </select>
+            </div>
+            <div className="field">
+              <label>{t("staff.dateOfBirth")}</label>
+              <input
+                type="date"
+                value={form.dateOfBirth}
+                onChange={(e) => setForm({ ...form, dateOfBirth: e.target.value })}
+              />
+            </div>
+          </div>
+          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "0.75rem" }}>
+            <div className="field">
+              <label>{t("staff.workRole")}</label>
+              <input value={form.role} disabled readOnly />
+            </div>
+          </div>
+          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "0.75rem" }}>
+            <div className="field">
+              <label>{t("staff.startDate")}</label>
+              <input
+                type="date"
+                value={form.startDate}
+                onChange={(e) => setForm({ ...form, startDate: e.target.value })}
+              />
+            </div>
+            <div className="field">
+              <label>{t("staff.endDate")}</label>
+              <input
+                type="date"
+                value={form.endDate}
+                min={form.startDate || undefined}
+                onChange={(e) => setForm({ ...form, endDate: e.target.value })}
+              />
+            </div>
+          </div>
+          <div className="field">
+            <label>{t("staff.employmentStatusLabel")}</label>
+            <select
+              value={form.employmentStatus}
+              onChange={(e) => setForm({ ...form, employmentStatus: e.target.value as EmploymentStatus })}
+              disabled={!canChangeStatus}
+              style={{ color: statusColor(form.employmentStatus), fontWeight: 700 }}
+            >
+              {EMPLOYMENT_STATUSES.map((option) => (
+                <option key={option.value} value={option.value}>{t(option.labelKey)}</option>
+              ))}
+            </select>
+          </div>
+          <div className="field">
+            <label>{t("staff.department")}</label>
+            <select
+              value={form.departmentId}
+              onChange={(e) => setForm({ ...form, departmentId: e.target.value })}
+            >
+              <option value="">{t("staff.noDepartment")}</option>
+              {departments.map((dept) => (
+                <option key={dept.id} value={dept.id}>{dept.name}</option>
+              ))}
+            </select>
+          </div>
+          <div className="field">
+            <label>{t("staff.address")}</label>
+            <textarea
+              value={form.address}
+              onChange={(e) => setForm({ ...form, address: e.target.value })}
+              placeholder={t("staff.homeAddress")}
+              rows={2}
+              style={{ resize: "vertical" }}
+            />
+          </div>
+        </div>
+
+        {/* Actions */}
+        <div style={{ display: "flex", gap: "0.5rem", marginTop: "1.25rem", justifyContent: "flex-end" }}>
+          <button className="btn secondary" onClick={onClose} disabled={saving}>
+            {t("staff.cancel")}
+          </button>
+          <button className="btn" onClick={handleSave} disabled={saving}>
+            {saving ? t("staff.saving") : t("staff.saveProfile")}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* ── Compute attendance stats for a staff member in a given month ── */
+
+/**
+ * Pre-indexed lookup tables so the staff list never re-scans every record for
+ * every row on every render. Built once per snapshot change and shared by both
+ * the grid and the list views.
+ */
+type StaffStatsContext = {
+  recordsByStaff: Map<string, AttendanceSnapshot["records"]>;
+  absenceStartByStaff: Map<string, string>;
+};
+
+function buildStaffStatsContext(snapshot: AttendanceSnapshot): StaffStatsContext {
+  const recordsByStaff = new Map<string, AttendanceSnapshot["records"]>();
+  for (const record of snapshot.records) {
+    const bucket = recordsByStaff.get(record.staffId);
+    if (bucket) bucket.push(record);
+    else recordsByStaff.set(record.staffId, [record]);
+  }
+
+  // Earliest recorded date per staff (absence counting starts here). Computed
+  // once from the grouped records instead of re-filtering all records per day.
+  const absenceStartByStaff = new Map<string, string>();
+  for (const [staffId, records] of recordsByStaff) {
+    let earliest: string | undefined;
+    for (const record of records) {
+      if (record.date && (!earliest || record.date < earliest)) earliest = record.date;
+    }
+    if (earliest) absenceStartByStaff.set(staffId, earliest);
+  }
+
+  return { recordsByStaff, absenceStartByStaff };
+}
+
+/** Distinct dates that appear anywhere in the system for a given month/year. */
+function systemDaysForPeriod(records: AttendanceSnapshot["records"], period: string): Set<string> {
+  const days = new Set<string>();
+  for (const record of records) {
+    if (record.date?.startsWith(period)) days.add(record.date);
+  }
+  return days;
+}
+
+function computeStaffMonthStats(
+  staff: StaffMember,
+  snapshot: AttendanceSnapshot,
+  selectedMonth: string,
+  todayStr: string,
+  isPastCutoffToday: boolean,
+  t: Translate,
+  ctx?: StaffStatsContext,
+  systemDays?: Set<string>,
+) {
+  const employeeType = staff.employeeType || "regular";
+  const joinDate = staff.joinDate || new Date().toISOString().slice(0, 10);
+  const scopedRecords = ctx?.recordsByStaff.get(staff.id) ?? snapshot.records.filter((r) => r.staffId === staff.id);
+  const allRecords = scopedRecords.filter((r) => r.date?.startsWith(selectedMonth));
+
+  const presentRecords = allRecords.filter((r) => !!r.checkIn);
+  const lateRecords = allRecords.filter((r) =>
+    r.status === "late" || r.note?.startsWith("Late") || r.note?.startsWith("in-Late")
+  );
+  const earlyRecords = allRecords.filter(isEarlyCheckout);
+  const joinEventRecords = allRecords.filter((r) => r.status === "joined_event");
+
+  const totalSystemDaysInMonth = systemDays
+    ?? new Set(snapshot.records.filter((r) => r.date?.startsWith(selectedMonth)).map((r) => r.date));
+
+  // Absence counting start: use the pre-indexed value, falling back to a fresh
+  // computation for staff without a context entry.
+  const absenceStart = ctx?.absenceStartByStaff.get(staff.id)
+    || getAbsenceCountingStartDate(staff, snapshot.records);
+
+  // Shared with the server's permission balance so the "Absent" column and the
+  // permission deduction always show the same number.
+  const absentDates = computeAbsentDates({
+    staffId: staff.id,
+    joinDate,
+    records: snapshot.records,
+    permissions: snapshot.permissions ?? [],
+    period: selectedMonth,
+    todayStr,
+    isPastCutoffToday,
+    scopedRecords,
+    systemDays: totalSystemDaysInMonth,
+    absenceStart,
+  });
+
+  const present = presentRecords.length;
+  const late = lateRecords.length;
+  const early = earlyRecords.length;
+  const joinEvent = joinEventRecords.length;
+  const totalAbsentDays = absentDates.length;
+  // Weighted late/early (0.5 per flagged session, 1 if both) — display only.
+  const lateEarly = computeLateEarlyDays(allRecords);
+  const isIntern = isInternStaff(staff);
+  const allowance = calcPermissionAllowance(t);
+  const used = staff.permissionUsedDays ?? 0;
+  const remaining = Math.max(0, allowance.total - used);
+  const usedPercent = allowance.total > 0 ? Math.min(100, Math.round((used / allowance.total) * 100)) : 0;
+
+  // Per-status record lists used to populate the list-view dropdowns.
+  const presentOptions = presentRecords.map((r) => ({
+    date: r.date,
+    label: `${r.date} · ${t("att.checkIn")} ${formatTime(r.checkIn)}`,
+  }));
+  const lateOptions = lateRecords.map((r) => ({
+    date: r.date,
+    label: `${r.date} · ${r.note || formatTime(r.checkIn)}`,
+  }));
+  const absentOptions = absentDates.map((date) => ({ date, label: date }));
+  const earlyOptions = earlyRecords.map((r) => ({
+    date: r.date,
+    label: `${r.date} · ${t("att.checkOut")} ${formatTime(r.checkOut)}`,
+  }));
+  const joinEventOptions = joinEventRecords.map((r) => ({
+    date: r.date,
+    label: r.note || r.date,
+  }));
+
+  return {
+    present, late, early, joinEvent, totalAbsentDays, lateEarly,
+    presentOptions, lateOptions, absentOptions, earlyOptions, joinEventOptions,
+    allowance, used, remaining, usedPercent, employeeType, isIntern, joinDate,
+  };
+}
+
+function StaffDetailModal({
+  staff,
+  stats,
+  onClose,
+}: {
+  staff: StaffMember;
+  stats: ReturnType<typeof computeStaffMonthStats>;
+  onClose: () => void;
+}) {
+  const { t } = useLanguage();
+  const details = [
+    [t("staff.name"), staff.name],
+    [t("staff.department"), staff.department],
+    [t("staff.role"), staffRoleText(staff, t)],
+    [t("staff.employmentStatusLabel"), t(EMPLOYMENT_STATUSES.find((s) => s.value === normalizeEmploymentStatus(staff.employmentStatus))?.labelKey ?? "staff.statusActive")],
+    [t("staff.joinedSince"), stats.joinDate],
+    [t("staff.startDate"), staff.startDate || "-"],
+    [t("staff.endDate"), staff.endDate || "-"],
+    [t("staff.email"), staff.email || "-"],
+    [t("staff.phone"), staff.phone || "-"],
+    [t("staff.gender"), staff.gender || "-"],
+    [t("staff.dateOfBirth"), staff.dateOfBirth || "-"],
+    [t("staff.address"), staff.address || "-"],
+  ];
+
+  return (
+    <div style={{ position: "fixed", inset: 0, zIndex: 200, display: "flex", alignItems: "center", justifyContent: "center", background: "rgba(0,0,0,0.4)", backdropFilter: "blur(4px)" }} onClick={onClose}>
+      <div
+        style={{ background: "var(--surface)", borderRadius: 20, padding: "1.25rem", width: "min(95vw, 560px)", maxHeight: "90vh", overflowY: "auto", boxShadow: "0 25px 50px -12px rgba(0,0,0,0.25)" }}
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "1rem", marginBottom: "1rem" }}>
+          <div style={{ display: "flex", alignItems: "center", gap: "0.75rem", minWidth: 0 }}>
+            {staff.photoUrl ? (
+              <Image src={staff.photoUrl} alt={staff.name} width={64} height={64} style={{ width: 64, height: 64, borderRadius: 14, objectFit: "cover" }} />
+            ) : (
+              <span className="avatar" style={{ width: 64, height: 64, borderRadius: 14, fontSize: "1.2rem" }}>{getStaffInitials(staff.name)}</span>
+            )}
+            <div style={{ minWidth: 0 }}>
+              <h2 style={{ margin: 0, fontSize: "1.15rem", fontWeight: 700, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{staff.name}</h2>
+              <p className="muted" style={{ margin: "0.15rem 0 0" }}>{staff.department}</p>
+            </div>
+          </div>
+          <button className="btn secondary" type="button" onClick={onClose} aria-label={t("staff.closeDetails")} title={t("staff.close")} style={{ flex: "0 0 auto", width: 38, padding: 0 }}>
+            <X size={18} />
+          </button>
+        </div>
+
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(6, minmax(0, 1fr))", gap: "0.5rem", textAlign: "center", marginBottom: "1rem" }}>
+          {[
+            { label: t("staff.present"), value: stats.present, color: "var(--law)" },
+            { label: t("staff.late"), value: stats.late, color: "var(--warning)" },
+            { label: t("staff.absent"), value: stats.totalAbsentDays, color: "var(--danger, #c81e1e)" },
+            { label: t("staff.early"), value: stats.early, color: "var(--company)" },
+            { label: t("staff.joinEvent"), value: stats.joinEvent, color: "#0891b2" },
+            { label: t("staff.lateEarly"), value: stats.lateEarly, color: "#d97706" },
+          ].map(({ label, value, color }) => (
+            <div key={label} style={{ padding: "0.55rem 0.35rem", background: "var(--surface-2)", borderRadius: 8 }}>
+              <p style={{ margin: 0, fontWeight: 800, color }}>{value}</p>
+              <p className="muted" style={{ margin: "0.15rem 0 0", fontSize: "0.68rem" }}>{label}</p>
+            </div>
+          ))}
+        </div>
+
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: "0.55rem" }}>
+          {details.map(([label, value]) => (
+            <div key={label} style={{ padding: "0.65rem 0.75rem", background: "var(--surface-2)", borderRadius: 8, minWidth: 0 }}>
+              <p className="muted" style={{ margin: 0, fontSize: "0.68rem", fontWeight: 700, textTransform: "uppercase" }}>{label}</p>
+              <p style={{ margin: "0.2rem 0 0", fontWeight: 600, overflowWrap: "anywhere" }}>{value}</p>
+            </div>
+          ))}
+          <div style={{ padding: "0.65rem 0.75rem", background: "var(--surface-2)", borderRadius: 8, gridColumn: "1 / -1" }}>
+            <p className="muted" style={{ margin: 0, fontSize: "0.68rem", fontWeight: 700, textTransform: "uppercase" }}>{t("staff.permissionDaysLabel")}</p>
+            <p style={{ margin: "0.2rem 0 0", fontWeight: 700, color: stats.remaining === 0 ? "var(--academy)" : "var(--law)" }}>
+              {stats.remaining} {t("staff.left")} / {stats.allowance.total}
+            </p>
+            <p className="muted" style={{ margin: "0.15rem 0 0", fontSize: "0.75rem" }}>{stats.used} {t("staff.used")} · {stats.allowance.label}</p>
+            <PermissionBreakdown staff={staff} t={t} />
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* ── Main Staff Page ──────────────────────────────────────── */
+type StaffTab = "all" | "staff" | "internship";
+type StaffViewMode = "grid" | "list";
+type AttendanceStatusKey = "present" | "late" | "absent" | "early" | "join_event";
+
+type StaffStats = ReturnType<typeof computeStaffMonthStats>;
+
+function attendanceCount(stats: StaffStats, status: AttendanceStatusKey) {
+  if (status === "present") return stats.present;
+  if (status === "late") return stats.late;
+  if (status === "absent") return stats.totalAbsentDays;
+  if (status === "join_event") return stats.joinEvent;
+  return stats.early;
+}
+
+const ATTENDANCE_STATUS_OPTIONS: { value: AttendanceStatusKey; labelKey: TranslationKey; pill: string }[] = [
+  { value: "present", labelKey: "staff.thPresent", pill: "present" },
+  { value: "late", labelKey: "staff.thLate", pill: "late" },
+  { value: "absent", labelKey: "staff.thAbsent", pill: "absent" },
+  { value: "early", labelKey: "staff.thEarly", pill: "early" },
+  { value: "join_event", labelKey: "staff.thJoinEvent", pill: "joined-event" },
+];
+
+export default function StaffPage() {
+  const { t } = useLanguage();
+  const { currentUser, snapshot } = useSession();
+  const searchParams = useSearchParams();
+  const searchParam = searchParams.get("search") || "";
+  const [selectedMonth, setSelectedMonth] = useState(currentMonth());
+  const currentYear = String(new Date().getFullYear());
+  const [editingStaff, setEditingStaff] = useState<StaffMember | null>(null);
+  const [detailStaff, setDetailStaff] = useState<StaffMember | null>(null);
+  const [activeTab, setActiveTab] = useState<StaffTab>("all");
+  const [viewMode, setViewMode] = useState<StaffViewMode>("list");
+  const [staffSearch, setStaffSearch] = useState(searchParam);
+  const [savingStatusId, setSavingStatusId] = useState<string | null>(null);
+  const [staffPage, setStaffPage] = useState(1);
+
+  const queryClient = useQueryClient();
+  const { data: staffData, isLoading: staffIsLoading } = useStaff();
+
+  // Track initial load via sessionStorage so the loader only shows on the
+  // very first visit, matching the profile page behaviour. Subsequent
+  // navigations away and back render immediately from React Query cache.
+  const hasInitialLoaded = useRef(
+    typeof window !== "undefined" &&
+      sessionStorage.getItem("staff-loaded") === "true"
+  );
+  const canSeeStaffLoader = ["super_admin", "admin", "boss", "hr"].includes(currentUser?.role ?? "");
+  const [showLoader, setShowLoader] = useState(!hasInitialLoaded.current && canSeeStaffLoader);
+
+  useEffect(() => {
+    if (!canSeeStaffLoader) return;
+    if (!staffIsLoading && !hasInitialLoaded.current) {
+      hasInitialLoaded.current = true;
+      if (typeof window !== "undefined") {
+        sessionStorage.setItem("staff-loaded", "true");
+      }
+      setShowLoader(false);
+    }
+  }, [staffIsLoading, canSeeStaffLoader]);
+
+  // Keep the page search in sync when a staff member is opened from the topbar search.
+  useEffect(() => {
+    if (searchParam) setStaffSearch(searchParam);
+  }, [searchParam]);
+
+  // Derive the staff list from React Query cache, falling back to snapshot.
+  // Memoised so the stats index below is not rebuilt on every render.
+  const staffList: StaffMember[] = useMemo(
+    () => staffData ?? snapshot?.staff ?? [],
+    [staffData, snapshot],
+  );
+
+  // Separate the current user's card from the rest
+  const myStaffCard = staffList.find((s) => s.id === currentUser?.staffId) || null;
+  const canViewAllStaff = currentUser?.role === "boss" || currentUser?.role === "hr" || currentUser?.role === "super_admin" || currentUser?.role === "admin";
+  // HR, boss, admin and super_admin may change employment status.
+  const canChangeStatus = currentUser?.role === "boss" || currentUser?.role === "admin" || currentUser?.role === "hr" || currentUser?.role === "super_admin";
+  const allOtherStaff = canViewAllStaff
+    ? staffList.filter((s) => s.id !== currentUser?.staffId)
+    : [];
+
+  // Filter by tab
+  const tabbedOtherStaff = activeTab === "all"
+    ? allOtherStaff
+    : activeTab === "staff"
+      ? allOtherStaff.filter((s) => !isInternStaff(s))
+      : allOtherStaff.filter((s) => isInternStaff(s));
+  const staffSearchTerm = staffSearch.trim().toLowerCase();
+  const otherStaff = staffSearchTerm
+    ? tabbedOtherStaff.filter((staff) => [
+        staff.name,
+        staff.role,
+        staff.department,
+        staff.phone,
+        staff.email,
+        staff.cardId,
+      ].filter(Boolean).some((value) => String(value).toLowerCase().includes(staffSearchTerm)))
+    : tabbedOtherStaff;
+
+  const monthOptions = getMonthOptions();
+  const todayStr = todayIso();
+  const parts = phnomPenhTime24();
+  const currentHour = parseInt(parts.hour, 10);
+  const isPastCutoffToday = currentHour >= 13;
+
+  // Single-pass stats index. Built once per data change and shared by the grid
+  // and the list so neither view re-scans every attendance record per row.
+  const statsContext = useMemo(() => buildStaffStatsContext(snapshot), [snapshot]);
+  const monthSystemDays = useMemo(
+    () => systemDaysForPeriod(snapshot.records, selectedMonth),
+    [snapshot, selectedMonth],
+  );
+  const yearSystemDays = useMemo(
+    () => systemDaysForPeriod(snapshot.records, currentYear),
+    [snapshot, currentYear],
+  );
+  const monthStatsById = useMemo(() => {
+    const map = new Map<string, StaffStats>();
+    for (const staff of staffList) {
+      map.set(staff.id, computeStaffMonthStats(staff, snapshot, selectedMonth, todayStr, isPastCutoffToday, t, statsContext, monthSystemDays));
+    }
+    return map;
+  }, [staffList, snapshot, selectedMonth, todayStr, isPastCutoffToday, t, statsContext, monthSystemDays]);
+  const yearStatsById = useMemo(() => {
+    const map = new Map<string, StaffStats>();
+    for (const staff of staffList) {
+      map.set(staff.id, computeStaffMonthStats(staff, snapshot, currentYear, todayStr, isPastCutoffToday, t, statsContext, yearSystemDays));
+    }
+    return map;
+  }, [staffList, snapshot, currentYear, todayStr, isPastCutoffToday, t, statsContext, yearSystemDays]);
+
+  const otherStaffRows = otherStaff.map((staff) => ({
+    staff,
+    stats: monthStatsById.get(staff.id) ?? computeStaffMonthStats(staff, snapshot, selectedMonth, todayStr, isPastCutoffToday, t, statsContext, monthSystemDays),
+  }));
+
+  // Pagination for the staff list (10 per page), shared by grid and list views.
+  const STAFF_PAGE_SIZE = 10;
+  const staffTotalPages = Math.max(1, Math.ceil(otherStaffRows.length / STAFF_PAGE_SIZE));
+  const staffPageClamped = Math.min(staffPage, staffTotalPages);
+  const paginatedStaffRows = otherStaffRows.slice(
+    (staffPageClamped - 1) * STAFF_PAGE_SIZE,
+    staffPageClamped * STAFF_PAGE_SIZE
+  );
+
+  useEffect(() => {
+    setStaffPage(1);
+  }, [activeTab, staffSearch]);
+
+  function handleProfileSaved(updated: StaffMember) {
+    queryClient.setQueryData(staffKeys.list(), (prev: StaffMember[] | undefined) =>
+      prev ? prev.map((s) => (s.id === updated.id ? { ...s, ...updated } : s)) : prev
+    );
+  }
+
+  async function changeEmploymentStatus(staff: StaffMember, nextStatus: EmploymentStatus) {
+    if (!canChangeStatus) return;
+    const current = normalizeEmploymentStatus(staff.employmentStatus);
+    if (current === nextStatus) return;
+    setSavingStatusId(staff.id);
+    try {
+      const res = await fetch("/api/v1/staff-profile", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          staffId: staff.id,
+          actorUserId: currentUser?.id,
+          employmentStatus: nextStatus,
+        }),
+      });
+      const data = await res.json().catch(() => ({}) as { staff?: StaffMember; error?: string });
+      if (!res.ok) throw new Error(data.error || "Failed to save");
+      queryClient.setQueryData(staffKeys.list(), (prev: StaffMember[] | undefined) =>
+        prev
+          ? prev.map((s) =>
+              s.id === staff.id
+                ? { ...s, employmentStatus: nextStatus, ...(data.staff ?? {}) }
+                : s
+            )
+          : prev
+      );
+      void dialog.show({ icon: "success", title: t("staff.updated"), text: t("staff.statusUpdated"), confirmButtonColor: "#086444", timer: 1500, timerProgressBar: true });
+    } catch (err) {
+      console.error(err);
+      void dialog.show({ icon: "error", title: t("staff.savePermFailed"), text: err instanceof Error ? err.message : t("staff.statusSaveFailed"), confirmButtonColor: "#086444" });
+    } finally {
+      setSavingStatusId(null);
+    }
+  }
+
+  async function handleDeleteStaff(staff: StaffMember) {
+    const result = await dialog.show({
+      title: t("staff.removeTitle"),
+      html: `${t("staff.removeQuestion")} <strong>${staff.name}</strong>?<br/><span style="color:#6b7280;font-size:0.85rem">${t("staff.removeHint")}</span>`,
+      icon: "warning",
+      showCancelButton: true,
+      confirmButtonColor: "#dc2626",
+      cancelButtonColor: "#6b7280",
+      confirmButtonText: t("staff.yesRemove"),
+      cancelButtonText: t("staff.cancel"),
+    });
+
+    if (!result.isConfirmed) return;
+
+    try {
+      const res = await fetch(`/api/v1/staff-profile?staffId=${staff.id}`, { method: "DELETE" });
+      if (!res.ok) throw new Error("Failed to remove");
+      queryClient.setQueryData(staffKeys.list(), (prev: StaffMember[] | undefined) =>
+        prev ? prev.filter((s) => s.id !== staff.id) : prev
+      );
+      void dialog.show({
+        icon: "success",
+        title: t("staff.removed"),
+        text: `${staff.name} ${t("staff.removedText")}`,
+        confirmButtonColor: "#086444",
+      });
+    } catch (err) {
+      console.error(err);
+      void dialog.show({
+        icon: "error",
+        title: t("staff.removeFailed"),
+        text: t("staff.removeFailedText"),
+        confirmButtonColor: "#086444",
+      });
+    }
+  }
+
+  return (
+    <section>
+      <header className="page-header">
+        <div>
+          <p className="eyebrow">{t("staff.eyebrow")}</p>
+          <h1 className="page-title">{currentUser?.role === "staff" || currentUser?.role === "intern" ? t("staff.myProfile") : t("staff.title")}</h1>
+          <p className="page-subtitle">{t("staff.subtitle")}</p>
+        </div>
+        {canViewAllStaff && (
+          <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", flexWrap: "wrap" }}>
+            <label htmlFor="month-filter" style={{ fontWeight: 600, fontSize: "0.9rem" }}>{t("staff.month")}</label>
+            <select
+              id="month-filter"
+              value={selectedMonth}
+              onChange={(e) => setSelectedMonth(e.target.value)}
+              style={{ padding: "0.35rem 0.6rem", borderRadius: "6px", border: "1px solid var(--border)", fontSize: "0.9rem" }}
+            >
+              {monthOptions.map((m) => <option key={m.value} value={m.value}>{m.label}</option>)}
+            </select>
+          </div>
+        )}
+      </header>
+
+      {/* ── Current user's own card (HR / Staff) – always at the top ── */}
+      {myStaffCard && (() => {
+        const staff = myStaffCard;
+        const stats = monthStatsById.get(staff.id) ?? computeStaffMonthStats(staff, snapshot, selectedMonth, todayStr, isPastCutoffToday, t, statsContext, monthSystemDays);
+
+        return (
+          <article className="card" key={staff.id} style={{ display: "flex", flexDirection: "column", gap: "1rem", padding: "1.25rem", marginBottom: "1.25rem", border: "2px solid var(--company)", background: "var(--company-subtle)" }}>
+            {/* Profile Block */}
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "0.75rem" }}>
+              <div style={{ display: "flex", alignItems: "center", gap: "0.75rem", flex: 1, minWidth: 0 }}>
+                {staff.photoUrl ? (
+                  <img src={staff.photoUrl} alt={staff.name} style={{ width: 96, height: 96, borderRadius: 20, objectFit: "cover", flexShrink: 0, border: "2px solid var(--line-light)" }} />
+                ) : (
+                  <span className="avatar" style={{ width: "96px", height: "96px", fontSize: "1.6rem", flexShrink: 0, borderRadius: 20 }}>{getStaffInitials(staff.name)}</span>
+                )}
+                <div style={{ flex: 1, minWidth: 0 }}>
+                   <p style={{ margin: 0, fontSize: "0.7rem", fontWeight: 700, color: "var(--company)", textTransform: "uppercase", letterSpacing: "0.05em" }}>{t("staff.yourProfile")}</p>
+                  <p className="item-title" style={{ fontSize: "1rem", margin: "2px 0 0" }}>{staff.name}</p>
+                  <p className="muted" style={{ fontSize: "0.78rem", margin: "2px 0 0" }}>{staff.department || "-"}</p>
+                </div>
+              </div>
+              <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: "0.35rem", flexShrink: 0 }}>
+                <div style={{ display: "flex", alignItems: "center", gap: "0.35rem", flexWrap: "wrap", justifyContent: "flex-end" }}>
+                  <span className={`pill ${statusPillClass(staff.employmentStatus)}`} style={{ fontSize: "0.75rem", display: "inline-flex", alignItems: "center", gap: "0.3rem" }}>
+                    <span style={{ width: 7, height: 7, borderRadius: "50%", background: statusColor(staff.employmentStatus), display: "inline-block" }} />
+                    {t(EMPLOYMENT_STATUSES.find((s) => s.value === normalizeEmploymentStatus(staff.employmentStatus))?.labelKey ?? "staff.statusActive")}
+                  </span>
+                </div>
+                <button
+                  onClick={() => setEditingStaff(staff)}
+                  style={{
+                    fontSize: "0.75rem", fontWeight: 600, color: "#fff",
+                    background: "var(--company)", border: "none", borderRadius: 8,
+                    padding: "0.35rem 0.75rem", cursor: "pointer",
+                  }}
+                >
+                   {t("staff.editProfile")}
+                </button>
+              </div>
+            </div>
+
+            {/* Position / Role / Joined Info */}
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: "0.5rem" }}>
+              <div style={{ padding: "0.5rem 0.65rem", background: "var(--surface)", borderRadius: "10px", border: "1px solid var(--border)" }}>
+                <p style={{ margin: 0, fontSize: "0.65rem", fontWeight: 700, color: "var(--muted)", textTransform: "uppercase", letterSpacing: "0.05em" }}>{t("staff.role")}</p>
+                <p style={{ margin: "2px 0 0", fontSize: "0.85rem", fontWeight: 600, color: "var(--ink)" }}>{staffRoleText(staff, t)}</p>
+              </div>
+              <div style={{ padding: "0.5rem 0.65rem", background: "var(--surface)", borderRadius: "10px", border: "1px solid var(--border)" }}>
+                <p style={{ margin: 0, fontSize: "0.65rem", fontWeight: 700, color: "var(--muted)", textTransform: "uppercase", letterSpacing: "0.05em" }}>{t("staff.joinedSince")}</p>
+                <p style={{ margin: "2px 0 0", fontSize: "0.85rem", fontWeight: 600, color: "var(--ink)" }}>{stats.joinDate}</p>
+              </div>
+              <div style={{ padding: "0.5rem 0.65rem", background: "var(--surface)", borderRadius: "10px", border: "1px solid var(--border)" }}>
+                <p style={{ margin: 0, fontSize: "0.65rem", fontWeight: 700, color: "var(--muted)", textTransform: "uppercase", letterSpacing: "0.05em" }}>{t("staff.startDate")}</p>
+                <p style={{ margin: "2px 0 0", fontSize: "0.85rem", fontWeight: 600, color: "var(--ink)" }}>{staff.startDate || "-"}</p>
+              </div>
+              <div style={{ padding: "0.5rem 0.65rem", background: "var(--surface)", borderRadius: "10px", border: "1px solid var(--border)" }}>
+                <p style={{ margin: 0, fontSize: "0.65rem", fontWeight: 700, color: "var(--muted)", textTransform: "uppercase", letterSpacing: "0.05em" }}>{t("staff.endDate")}</p>
+                <p style={{ margin: "2px 0 0", fontSize: "0.85rem", fontWeight: 600, color: "var(--ink)" }}>{staff.endDate || "-"}</p>
+              </div>
+            </div>
+
+            {(staff.email || staff.phone || staff.gender || staff.address) && (
+              <div style={{ display: "grid", gap: "0.3rem", padding: "0.65rem 0.75rem", borderRadius: 10, background: "var(--surface-2)", fontSize: "0.78rem" }}>
+                {staff.email && <p style={{ margin: 0 }}><strong>{t("staff.email")}:</strong> {staff.email}</p>}
+                {staff.phone && <p style={{ margin: 0 }}><strong>{t("staff.phone")}:</strong> {staff.phone}</p>}
+                {staff.gender && <p style={{ margin: 0 }}><strong>{t("staff.gender")}:</strong> {staff.gender}</p>}
+                {staff.dateOfBirth && <p style={{ margin: 0 }}><strong>{t("staff.dob")}:</strong> {staff.dateOfBirth}</p>}
+                {staff.address && <p style={{ margin: 0 }}><strong>{t("staff.address")}:</strong> {staff.address}</p>}
+              </div>
+            )}
+
+            {/* Attendance Stats Grid */}
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(6, 1fr)", gap: "0.4rem", textAlign: "center" }}>
+              {[
+                 { label: t("staff.present"), value: stats.present, color: "var(--law)" },
+                 { label: t("staff.late"), value: stats.late, color: "var(--warning)" },
+                 { label: t("staff.absent"), value: stats.totalAbsentDays, color: "var(--danger, #c81e1e)" },
+                 { label: t("staff.earlyOut"), value: stats.early, color: "var(--company)" },
+                 { label: t("staff.joinEvent"), value: stats.joinEvent, color: "#0891b2" },
+                 { label: t("staff.lateEarly"), value: stats.lateEarly, color: "#d97706" },
+              ].map(({ label, value, color }) => (
+                <div key={label} style={{ padding: "0.5rem 0.25rem", background: "var(--surface)", borderRadius: "8px", border: "1px solid var(--border)" }}>
+                  <p style={{ fontSize: "1.25rem", fontWeight: 700, color, margin: "2px 0" }}>{value}</p>
+                  <p className="muted" style={{ fontSize: "0.7rem", margin: 0, lineHeight: 1.2 }}>{label}</p>
+                </div>
+              ))}
+            </div>
+
+            {/* Permission Allowance Bar */}
+            <div style={{ padding: "0.75rem", background: "var(--surface)", borderRadius: "8px", border: "1px solid var(--border)" }}>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "0.4rem", gap: "0.5rem" }}>
+                <p style={{ fontWeight: 600, fontSize: "0.85rem", margin: 0 }}>{t("staff.permissionDays")}</p>
+                <span style={{ fontSize: "0.85rem", color: stats.remaining === 0 ? "var(--academy)" : "var(--law)", fontWeight: 700, whiteSpace: "nowrap" }}>
+                  {stats.remaining} {t("staff.left")} / {stats.allowance.total}
+                </span>
+              </div>
+              <div style={{ height: "7px", background: "var(--border)", borderRadius: "4px" }}>
+                <div style={{ width: `${stats.usedPercent}%`, height: "100%", borderRadius: "4px", background: stats.usedPercent >= 100 ? "var(--academy)" : stats.usedPercent >= 70 ? "var(--warning)" : "var(--law)", transition: "width 0.3s ease" }} />
+              </div>
+              <p className="muted" style={{ fontSize: "0.75rem", marginTop: "0.3rem" }}>
+                {stats.used} {t("staff.used")} · {stats.allowance.label}
+              </p>
+              <PermissionBreakdown staff={staff} t={t} />
+            </div>
+          </article>
+        );
+      })()}
+
+      {/* ── Other staff: Tabs + Grid ── */}
+      {canViewAllStaff && allOtherStaff.length > 0 && (
+        <>
+          {/* Tab bar */}
+          <div className="tab-bar" style={{ marginBottom: "0.8rem" }}>
+            <button
+              className={`btn ${activeTab === "all" ? "" : "secondary"}`}
+              onClick={() => setActiveTab("all")}
+              style={{ flex: 1, justifyContent: "center" }}
+            >
+              {t("staff.all")} ({allOtherStaff.length})
+            </button>
+            <button
+              className={`btn ${activeTab === "staff" ? "" : "secondary"}`}
+              onClick={() => setActiveTab("staff")}
+              style={{ flex: 1, justifyContent: "center" }}
+            >
+              {t("staff.staffTab")} ({allOtherStaff.filter((s) => !isInternStaff(s)).length})
+            </button>
+            <button
+              className={`btn ${activeTab === "internship" ? "" : "secondary"}`}
+              onClick={() => setActiveTab("internship")}
+              style={{ flex: 1, justifyContent: "center" }}
+            >
+              {t("staff.interns")} ({allOtherStaff.filter((s) => isInternStaff(s)).length})
+            </button>
+          </div>
+
+          <div style={{ display: "flex", justifyContent: "space-between", gap: "0.75rem", flexWrap: "wrap", marginBottom: "0.8rem" }}>
+            <div className="staff-search-field">
+              <Search size={16} />
+              <input
+                id="staff-search"
+                type="search"
+                value={staffSearch}
+                onChange={(event) => setStaffSearch(event.target.value)}
+                placeholder={t("staff.search")}
+                aria-label={t("staff.search")}
+              />
+            </div>
+            <div className="tab-bar" style={{ width: "min(100%, 18rem)", marginBottom: 0 }}>
+              <button
+                className={`btn ${viewMode === "grid" ? "" : "secondary"}`}
+                type="button"
+                onClick={() => setViewMode("grid")}
+                aria-label={t("staff.gridView")}
+                title={t("staff.gridView")}
+                style={{ flex: "0 0 auto", width: 42, padding: 0 }}
+              >
+                <LayoutGrid size={16} />
+              </button>
+              <button
+                className={`btn ${viewMode === "list" ? "" : "secondary"}`}
+                type="button"
+                onClick={() => setViewMode("list")}
+                aria-label={t("staff.listView")}
+                title={t("staff.listView")}
+                style={{ flex: "0 0 auto", width: 42, padding: 0 }}
+              >
+                <List size={16} />
+              </button>
+            </div>
+          </div>
+
+          {otherStaffRows.length === 0 ? (
+            <div className="card">
+              {showLoader ? (
+                <div className="system-loader-inline" aria-busy="true">
+                  <Image className="system-loader-mark compact" src="/loading-logo.png" alt="" width={68} height={68} />
+                  <p className="system-loader-sub">{t("staff.loading")}</p>
+                </div>
+              ) : (
+                <p className="muted" style={{ margin: 0 }}>{t("staff.noMatch")}</p>
+              )}
+            </div>
+          ) : viewMode === "grid" ? (
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 340px), 1fr))", gap: "1rem" }}>
+          {paginatedStaffRows.map(({ staff, stats }) => {
+            return (
+              <article className="card" key={staff.id} style={{ display: "flex", flexDirection: "column", gap: "1rem", padding: "1.25rem" }}>
+
+                {/* Profile Block */}
+                <div style={{ display: "flex", alignItems: "flex-start", gap: "0.75rem" }}>
+                  {/* Photo or Initials */}
+                  {staff.photoUrl ? (
+                    <img
+                      src={staff.photoUrl}
+                      alt={staff.name}
+                      style={{
+                        width: 96, height: 96, borderRadius: 20, objectFit: "cover",
+                        flexShrink: 0, border: "2px solid var(--line-light)",
+                      }}
+                    />
+                  ) : (
+                    <span className="avatar" style={{ width: "96px", height: "96px", fontSize: "1.6rem", flexShrink: 0, borderRadius: 20 }}>
+                      {getStaffInitials(staff.name)}
+                    </span>
+                  )}
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <p className="item-title" style={{ fontSize: "1rem", margin: 0 }}>{staff.name}</p>
+                    <p className="muted" style={{ fontSize: "0.78rem", margin: "2px 0 0" }}>{staff.department || "-"}</p>
+                  </div>
+                  <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: "0.35rem" }}>
+                    <div style={{ display: "flex", alignItems: "center", gap: "0.35rem", flexWrap: "wrap", justifyContent: "flex-end" }}>
+                      <span className={`pill ${statusPillClass(staff.employmentStatus)}`} style={{ flexShrink: 0, fontSize: "0.75rem", display: "inline-flex", alignItems: "center", gap: "0.3rem" }}>
+                        <span style={{ width: 7, height: 7, borderRadius: "50%", background: statusColor(staff.employmentStatus), display: "inline-block" }} />
+                        {t(EMPLOYMENT_STATUSES.find((s) => s.value === normalizeEmploymentStatus(staff.employmentStatus))?.labelKey ?? "staff.statusActive")}
+                      </span>
+                    </div>
+                    <div style={{ display: "flex", alignItems: "center", gap: "0.35rem" }}>
+                      <button
+                        onClick={() => setDetailStaff(staff)}
+                        title={t("staff.viewDetails")}
+                        aria-label={`${t("staff.viewDetails")} ${staff.name}`}
+                        style={{ display: "flex", alignItems: "center", justifyContent: "center", width: 30, height: 30, color: "#fff", background: "var(--company)", border: "none", borderRadius: 8, cursor: "pointer", padding: 0 }}
+                      >
+                        <Eye size={15} />
+                      </button>
+                      <button
+                        onClick={() => setEditingStaff(staff)}
+                        title={t("staff.editRoleStatus")}
+                        aria-label={`${t("staff.editRoleStatus")} ${staff.name}`}
+                        style={{ display: "flex", alignItems: "center", justifyContent: "center", width: 30, height: 30, color: "#fff", background: "var(--warning)", border: "none", borderRadius: 8, cursor: "pointer", padding: 0 }}
+                      >
+                        <Edit2 size={15} />
+                      </button>
+                      <button
+                        onClick={() => handleDeleteStaff(staff)}
+                        title={t("staff.removeStaff")}
+                        aria-label={`${t("staff.removeStaff")} ${staff.name}`}
+                        style={{ display: "flex", alignItems: "center", justifyContent: "center", width: 30, height: 30, color: "#fff", background: "#dc2626", border: "none", borderRadius: 8, cursor: "pointer", padding: 0 }}
+                      >
+                        <Trash2 size={15} />
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Role / Position / Joined Info */}
+            <div className="staff-my-info-grid" style={{ display: "grid", gap: "0.5rem" }}>
+                  <div style={{ padding: "0.5rem 0.65rem", background: "var(--surface)", borderRadius: "10px", border: "1px solid var(--border)" }}>
+                    <p style={{ margin: 0, fontSize: "0.65rem", fontWeight: 700, color: "var(--muted)", textTransform: "uppercase", letterSpacing: "0.05em" }}>{t("staff.role")}</p>
+                    <p style={{ margin: "2px 0 0", fontSize: "0.85rem", fontWeight: 600, color: "var(--ink)" }}>{staffRoleText(staff, t)}</p>
+                  </div>
+                  <div style={{ padding: "0.5rem 0.65rem", background: "var(--surface)", borderRadius: "10px", border: "1px solid var(--border)" }}>
+                    <p style={{ margin: 0, fontSize: "0.65rem", fontWeight: 700, color: "var(--muted)", textTransform: "uppercase", letterSpacing: "0.05em" }}>{t("staff.joinedSince")}</p>
+                    <p style={{ margin: "2px 0 0", fontSize: "0.85rem", fontWeight: 600, color: "var(--ink)" }}>{stats.joinDate}</p>
+                  </div>
+                  <div style={{ padding: "0.5rem 0.65rem", background: "var(--surface)", borderRadius: "10px", border: "1px solid var(--border)" }}>
+                    <p style={{ margin: 0, fontSize: "0.65rem", fontWeight: 700, color: "var(--muted)", textTransform: "uppercase", letterSpacing: "0.05em" }}>{t("staff.startDate")}</p>
+                    <p style={{ margin: "2px 0 0", fontSize: "0.85rem", fontWeight: 600, color: "var(--ink)" }}>{staff.startDate || "-"}</p>
+                  </div>
+                  <div style={{ padding: "0.5rem 0.65rem", background: "var(--surface)", borderRadius: "10px", border: "1px solid var(--border)" }}>
+                    <p style={{ margin: 0, fontSize: "0.65rem", fontWeight: 700, color: "var(--muted)", textTransform: "uppercase", letterSpacing: "0.05em" }}>{t("staff.endDate")}</p>
+                    <p style={{ margin: "2px 0 0", fontSize: "0.85rem", fontWeight: 600, color: "var(--ink)" }}>{staff.endDate || "-"}</p>
+                  </div>
+                  <div style={{ padding: "0.5rem 0.65rem", background: "var(--surface)", borderRadius: "10px", border: "1px solid var(--border)" }}>
+                    <p style={{ margin: 0, fontSize: "0.65rem", fontWeight: 700, color: "var(--muted)", textTransform: "uppercase", letterSpacing: "0.05em" }}>{t("staff.employmentStatusLabel")}</p>
+                    <div style={{ display: "flex", alignItems: "center", gap: "0.35rem", marginTop: 2 }}>
+                      <span style={{ width: 8, height: 8, borderRadius: "50%", background: statusColor(staff.employmentStatus), flexShrink: 0 }} />
+                      <select
+                        value={normalizeEmploymentStatus(staff.employmentStatus)}
+                        onChange={(e) => void changeEmploymentStatus(staff, e.target.value as EmploymentStatus)}
+                        disabled={savingStatusId === staff.id || !canChangeStatus}
+                        title={t("staff.employmentStatusLabel")}
+                        style={{
+                          border: "none", background: "transparent", padding: 0, margin: 0,
+                          fontSize: "0.85rem", fontWeight: 700, cursor: canChangeStatus ? "pointer" : "default",
+                          color: statusColor(staff.employmentStatus), outline: "none",
+                        }}
+                      >
+                        {EMPLOYMENT_STATUSES.map((option) => (
+                          <option key={option.value} value={option.value}>{t(option.labelKey)}</option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Profile Details (if any extra info exists) */}
+                {(staff.email || staff.phone || staff.gender || staff.address) && (
+                  <div style={{
+                    display: "grid", gap: "0.3rem",
+                    padding: "0.65rem 0.75rem", borderRadius: 10,
+                    background: "var(--surface-2)", fontSize: "0.78rem",
+                  }}>
+                    {staff.email && <p style={{ margin: 0 }}><strong>{t("staff.email")}:</strong> {staff.email}</p>}
+                    {staff.phone && <p style={{ margin: 0 }}><strong>{t("staff.phone")}:</strong> {staff.phone}</p>}
+                    {staff.gender && <p style={{ margin: 0 }}><strong>{t("staff.gender")}:</strong> {staff.gender}</p>}
+                    {staff.dateOfBirth && <p style={{ margin: 0 }}><strong>{t("staff.dob")}:</strong> {staff.dateOfBirth}</p>}
+                    {staff.address && <p style={{ margin: 0 }}><strong>{t("staff.address")}:</strong> {staff.address}</p>}
+                  </div>
+                )}
+
+                {/* Attendance Stats Grid */}
+            <div className="staff-my-stats-grid" style={{ display: "grid", gap: "0.4rem", textAlign: "center" }}>
+                  {[
+                    { label: t("staff.present"), value: stats.present, color: "var(--law)" },
+                    { label: t("staff.late"), value: stats.late, color: "var(--warning)" },
+                    { label: t("staff.absent"), value: stats.totalAbsentDays, color: "var(--danger, #c81e1e)" },
+                    { label: t("staff.early"), value: stats.early, color: "var(--company)" },
+                    { label: t("staff.joinEvent"), value: stats.joinEvent, color: "#0891b2" },
+                    { label: t("staff.lateEarly"), value: stats.lateEarly, color: "#d97706" },
+                  ].map(({ label, value, color }) => (
+                    <div key={label} style={{ padding: "0.5rem 0.25rem", background: "var(--surface)", borderRadius: "8px", border: "1px solid var(--border)" }}>
+                      <p style={{ fontSize: "1.25rem", fontWeight: 700, color, margin: 0 }}>{value}</p>
+                      <p className="muted" style={{ fontSize: "0.7rem", margin: "2px 0 0", lineHeight: 1.2 }}>{label}</p>
+                    </div>
+                  ))}
+                </div>
+
+                {/* Permission Allowance Bar */}
+                <div style={{ padding: "0.75rem", background: "var(--surface)", borderRadius: "8px", border: "1px solid var(--border)" }}>
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "0.4rem", gap: "0.5rem" }}>
+                    <p style={{ fontWeight: 600, fontSize: "0.85rem", margin: 0 }}>{t("staff.permissionDays")}</p>
+                    <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
+                      <span style={{ fontSize: "0.85rem", color: stats.remaining === 0 ? "var(--academy)" : "var(--law)", fontWeight: 700, whiteSpace: "nowrap" }}>
+                        {stats.remaining} {t("staff.left")} / {stats.allowance.total}
+                      </span>
+                    </div>
+                  </div>
+                  <div style={{ height: "7px", background: "var(--border)", borderRadius: "4px" }}>
+                    <div style={{
+                      width: `${stats.usedPercent}%`, height: "100%", borderRadius: "4px",
+                      background: stats.usedPercent >= 100 ? "var(--academy)" : stats.usedPercent >= 70 ? "var(--warning)" : "var(--law)",
+                      transition: "width 0.3s ease",
+                    }} />
+                  </div>
+                  <p className="muted" style={{ fontSize: "0.75rem", marginTop: "0.3rem" }}>
+                    {stats.used} {t("staff.used")} · {stats.allowance.label}
+                  </p>
+                  <PermissionBreakdown staff={staff} t={t} />
+                </div>
+
+              </article>
+            );
+          })}
+        </div>
+          ) : (
+            <div className="card" style={{ padding: 0, overflow: "hidden" }}>
+              <div className="table-wrap">
+                <table className="data-table" style={{ minWidth: "1200px" }}>
+                  <thead>
+                    <tr>
+                      <th>{t("staff.thStaff")}</th>
+                      <th>{t("staff.thRole")}</th>
+                      <th>{t("staff.department")}</th>
+                      <th>{t("staff.employmentStatusLabel")}</th>
+                      <th>{t("staff.thJoined")}</th>
+                      <th>{t("staff.startDate")}</th>
+                      <th>{t("staff.endDate")}</th>
+                      {ATTENDANCE_STATUS_OPTIONS.map((o) => (
+                        <th key={o.value}>{t(o.labelKey)}</th>
+                      ))}
+                      <th>{t("staff.thPermission")}</th>
+                      <th>{t("staff.thEdit")}</th>
+                      <th>{t("staff.thDetails")}</th>
+                      <th>{t("staff.thRemove")}</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {paginatedStaffRows.map(({ staff, stats }) => {
+                      const yearStats = computeStaffMonthStats(staff, snapshot, currentYear, todayStr, isPastCutoffToday, t);
+                      return (
+                        <tr key={staff.id}>
+                          <td>
+                            <div className="staff-line">
+                              {staff.photoUrl ? (
+                                <Image
+                                  src={staff.photoUrl}
+                                  alt={staff.name}
+                                  width={44}
+                                  height={44}
+                                  style={{ width: 44, height: 44, borderRadius: 10, objectFit: "cover", flexShrink: 0 }}
+                                />
+                              ) : (
+                                <span className="avatar">{getStaffInitials(staff.name)}</span>
+                              )}
+                              <div style={{ minWidth: 0 }}>
+                                <p className="item-title" style={{ margin: 0, maxWidth: "13rem", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{staff.name}</p>
+                              </div>
+                            </div>
+                          </td>
+                          <td>{staffRoleText(staff, t)}</td>
+                          <td>{staff.department || "-"}</td>
+                          <td>
+                            <div style={{ display: "flex", alignItems: "center", gap: "0.35rem", whiteSpace: "nowrap" }}>
+                              <span style={{ width: 8, height: 8, borderRadius: "50%", background: statusColor(staff.employmentStatus), flexShrink: 0 }} />
+                              <select
+                                value={normalizeEmploymentStatus(staff.employmentStatus)}
+                                onChange={(e) => void changeEmploymentStatus(staff, e.target.value as EmploymentStatus)}
+                                disabled={savingStatusId === staff.id || !canChangeStatus}
+                                title={t("staff.employmentStatusLabel")}
+                                style={{
+                                  border: "none", background: "transparent", padding: 0, margin: 0,
+                                  fontSize: "0.85rem", fontWeight: 700, cursor: canChangeStatus ? "pointer" : "default",
+                                  color: statusColor(staff.employmentStatus), outline: "none",
+                                }}
+                              >
+                                {EMPLOYMENT_STATUSES.map((option) => (
+                                  <option key={option.value} value={option.value}>{t(option.labelKey)}</option>
+                                ))}
+                              </select>
+                            </div>
+                          </td>
+                          <td>{stats.joinDate}</td>
+                          <td>{staff.startDate || "-"}</td>
+                          <td>{staff.endDate || "-"}</td>
+                          {ATTENDANCE_STATUS_OPTIONS.map((o) => (
+                            <td key={o.value}>
+                              <span
+                                className={`pill ${o.pill}`}
+                                title={`${attendanceCount(yearStats, o.value)} ${t(o.labelKey)}`}
+                              >
+                                {attendanceCount(yearStats, o.value)}
+                              </span>
+                            </td>
+                          ))}
+                          <td>
+                            <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", whiteSpace: "nowrap" }}>
+                              <span style={{ color: stats.remaining === 0 ? "var(--academy)" : "var(--law)", fontWeight: 700 }} title={permissionBreakdownText(staff, t)}>
+                                {stats.remaining} {t("staff.left")} / {stats.allowance.total}
+                              </span>
+                            </div>
+                          </td>
+                          <td>
+                            <button
+                              onClick={() => setEditingStaff(staff)}
+                              style={{ display: "flex", alignItems: "center", justifyContent: "center", width: 30, height: 30, color: "#fff", background: "var(--warning)", border: "none", borderRadius: 8, cursor: "pointer", padding: 0 }}
+                              title={t("staff.editRoleStatus")}
+                              aria-label={`${t("staff.editRoleStatus")} ${staff.name}`}
+                            >
+                              <Edit2 size={15} />
+                            </button>
+                          </td>
+                          <td>
+                            <button
+                              onClick={() => setDetailStaff(staff)}
+                              style={{ display: "flex", alignItems: "center", justifyContent: "center", width: 30, height: 30, color: "#fff", background: "var(--company)", border: "none", borderRadius: 8, cursor: "pointer", padding: 0 }}
+                              title={t("staff.viewDetails")}
+                              aria-label={`${t("staff.viewDetails")} ${staff.name}`}
+                            >
+                              <Eye size={15} />
+                            </button>
+                          </td>
+                          <td>
+                            <button
+                              onClick={() => handleDeleteStaff(staff)}
+                              style={{ display: "flex", alignItems: "center", justifyContent: "center", width: 30, height: 30, color: "#fff", background: "#dc2626", border: "none", borderRadius: 8, cursor: "pointer", padding: 0 }}
+                              title={t("staff.removeStaff")}
+                              aria-label={`${t("staff.removeStaff")} ${staff.name}`}
+                            >
+                              <Trash2 size={15} />
+                            </button>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+
+          {staffTotalPages > 1 && (
+            <div className="perm-pagination">
+              <button
+                type="button"
+                className="perm-page-btn"
+                onClick={() => setStaffPage((page) => Math.max(1, page - 1))}
+                disabled={staffPageClamped === 1}
+                aria-label={t("hist.previousPage")}
+                title={t("hist.previousPage")}
+              >
+                ←
+              </button>
+              <span className="perm-page-status">
+                {t("dash.page")} <strong>{staffPageClamped}</strong> {t("dash.of")} {staffTotalPages}
+              </span>
+              <button
+                type="button"
+                className="perm-page-btn"
+                onClick={() => setStaffPage((page) => Math.min(staffTotalPages, page + 1))}
+                disabled={staffPageClamped === staffTotalPages}
+                aria-label={t("hist.nextPage")}
+                title={t("hist.nextPage")}
+              >
+                →
+              </button>
+            </div>
+          )}
+        </>
+      )}
+
+      {/* Profile Edit Modal */}
+      {editingStaff && (
+        <ProfileEditModal
+          staff={editingStaff}
+          actorUserId={currentUser?.id}
+          canChangeStatus={canChangeStatus}
+          onClose={() => setEditingStaff(null)}
+          onSaved={handleProfileSaved}
+        />
+      )}
+      {detailStaff && (
+        <StaffDetailModal
+          staff={detailStaff}
+          stats={monthStatsById.get(detailStaff.id) ?? computeStaffMonthStats(detailStaff, snapshot, selectedMonth, todayStr, isPastCutoffToday, t, statsContext, monthSystemDays)}
+          onClose={() => setDetailStaff(null)}
+        />
+      )}
+    </section>
+  );
+}
