@@ -17,6 +17,13 @@ function todayIso() {
   }).format(new Date());
 }
 
+/** Add `days` to a `YYYY-MM-DD` date (timezone-independent, date-only math). */
+function addDaysIso(dateIso: string, days: number) {
+  const [y, m, d] = dateIso.split("-").map(Number);
+  if (!y || !m || !d) return dateIso;
+  return new Date(Date.UTC(y, m - 1, d + days)).toISOString().slice(0, 10);
+}
+
 function formatRecordedTime(value?: string) {
   if (!value) return "-";
   const parsed = new Date(value);
@@ -30,6 +37,18 @@ function formatRecordedTime(value?: string) {
 }
 
 const CORRECTION_DRAFT_KEY = "ann-attendance-correction-draft";
+
+// Standard daily schedule (see DEFAULT_ATTENDANCE_SCHEDULE / Attendance Rules).
+// The "fix attendance time" fields are pre-filled with these so the employee
+// corrects from the scheduled times: morning & lunch in the AM, afternoon &
+// end out in the PM.
+const SCHEDULE_DEFAULTS = {
+  morningIn: "08:00",
+  lunchOut: "12:00",
+  // Afternoon check-in standard is 1:00 PM; 12:30 is only the early band.
+  afternoonIn: "13:00",
+  endOut: "17:00",
+} as const;
 
 export default function AttendanceCorrectionPage({
   snapshot,
@@ -62,11 +81,13 @@ export default function AttendanceCorrectionPage({
   const [correctionKind, setCorrectionKind] = useState<"time" | "event">("time");
   const [eventHalfDay, setEventHalfDay] = useState(false);
   const [correctionDate, setCorrectionDate] = useState(todayIso());
-  const [correctionMorningIn, setCorrectionMorningIn] = useState("");
-  const [correctionLunchOut, setCorrectionLunchOut] = useState("");
-  const [correctionAfternoonIn, setCorrectionAfternoonIn] = useState("");
-  const [correctionEndOut, setCorrectionEndOut] = useState("");
-  const [correctionReturnTime, setCorrectionReturnTime] = useState("");
+  const [correctionMorningIn, setCorrectionMorningIn] = useState<string>(SCHEDULE_DEFAULTS.morningIn);
+  const [correctionLunchOut, setCorrectionLunchOut] = useState<string>(SCHEDULE_DEFAULTS.lunchOut);
+  const [correctionAfternoonIn, setCorrectionAfternoonIn] = useState<string>(SCHEDULE_DEFAULTS.afternoonIn);
+  const [correctionEndOut, setCorrectionEndOut] = useState<string>(SCHEDULE_DEFAULTS.endOut);
+  // For a half-day join-event request the employee picks which half they attend
+  // (mirrors the permission flow's morning/afternoon session).
+  const [correctionHalfDaySession, setCorrectionHalfDaySession] = useState<"" | "morning" | "afternoon">("");
   const [correctionReason, setCorrectionReason] = useState("");
   const [reviewNotes, setReviewNotes] = useState<Record<string, string>>({});
   const [reviewHistoryPage, setReviewHistoryPage] = useState(1);
@@ -129,6 +150,27 @@ export default function AttendanceCorrectionPage({
       await dialog.show({ icon: "warning", title: t("corr.timeRequired"), text: t("corr.timeRequiredText"), confirmButtonColor: "var(--company)" });
       return;
     }
+    // Morning & lunch must be AM; afternoon & end out must be PM.
+    if (correctionKind === "time") {
+      const isAm = (value: string) => {
+        const [h, m] = value.split(":").map(Number);
+        return h * 60 + m <= 12 * 60;
+      };
+      const periodError =
+        correctionMorningIn && !isAm(correctionMorningIn) ? t("corr.errMorningAm")
+          : correctionLunchOut && !isAm(correctionLunchOut) ? t("corr.errLunchAm")
+            : correctionAfternoonIn && isAm(correctionAfternoonIn) ? t("corr.errAfternoonPm")
+              : correctionEndOut && isAm(correctionEndOut) ? t("corr.errEndPm")
+                : null;
+      if (periodError) {
+        await dialog.show({ icon: "warning", title: t("corr.timeRequired"), text: periodError, confirmButtonColor: "var(--company)" });
+        return;
+      }
+    }
+    if (correctionKind === "event" && eventHalfDay && !correctionHalfDaySession) {
+      await dialog.show({ icon: "warning", title: t("corr.sessionRequired"), text: t("perm.errHalfDaySession"), confirmButtonColor: "var(--company)" });
+      return;
+    }
     if (!correctionReason.trim()) {
       await dialog.show({ icon: "warning", title: t("corr.reasonRequired"), text: t("corr.reasonRequiredText"), confirmButtonColor: "var(--company)" });
       return;
@@ -148,8 +190,15 @@ export default function AttendanceCorrectionPage({
           requestedLunchOut: correctionLunchOut || undefined,
           requestedAfternoonIn: correctionAfternoonIn || undefined,
           requestedCheckOut: correctionEndOut || undefined,
-          returnTime: correctionKind === "event" && eventHalfDay ? correctionReturnTime || undefined : undefined,
-          reason: correctionReason.trim(),
+          returnTime: correctionKind === "event" && eventHalfDay ? correctionHalfDaySession || undefined : undefined,
+          reason: (() => {
+            const base = correctionReason.trim();
+            if (correctionKind === "event" && eventHalfDay) {
+              const returnDay = correctionHalfDaySession === "afternoon" ? addDaysIso(correctionDate, 1) : correctionDate;
+              return `${base} (Return: ${returnDay})`;
+            }
+            return base;
+          })(),
           correctionKind,
           halfDay: correctionKind === "event" ? eventHalfDay : undefined,
         }),
@@ -159,11 +208,11 @@ export default function AttendanceCorrectionPage({
         await dialog.show({ icon: "error", title: t("corr.requestFailed"), text: payload.message || t("corr.couldNotSubmit"), confirmButtonColor: "var(--academy)" });
         return;
       }
-      setCorrectionMorningIn("");
-      setCorrectionLunchOut("");
-      setCorrectionAfternoonIn("");
-      setCorrectionEndOut("");
-      setCorrectionReturnTime("");
+      setCorrectionMorningIn(SCHEDULE_DEFAULTS.morningIn);
+      setCorrectionLunchOut(SCHEDULE_DEFAULTS.lunchOut);
+      setCorrectionAfternoonIn(SCHEDULE_DEFAULTS.afternoonIn);
+      setCorrectionEndOut(SCHEDULE_DEFAULTS.endOut);
+      setCorrectionHalfDaySession("");
       setCorrectionReason("");
       setCorrectionKind("time");
       setEventHalfDay(false);
@@ -228,7 +277,7 @@ export default function AttendanceCorrectionPage({
       { icon: "🍽️", label: t("corr.lunchOut"), value: request.requestedLunchOut },
       { icon: "☀️", label: t("corr.afternoonIn"), value: request.requestedAfternoonIn },
       { icon: "🌙", label: t("corr.endOut"), value: request.requestedCheckOut },
-      { icon: "↩️", label: t("corr.returnTimeLabel"), value: request.returnTime },
+      { icon: "↩️", label: t("corr.returnTimeLabel"), value: request.returnTime === "morning" ? t("perm.morning") : request.returnTime === "afternoon" ? t("perm.afternoon") : request.returnTime },
     ]
       .map((row) => `<div style="display:flex;justify-content:space-between;gap:16px;padding:4px 0;"><span>${row.icon} ${escapeHtml(row.label)}</span><b>${escapeHtml(row.value || "-")}</b></div>`)
       .join("");
@@ -324,15 +373,32 @@ export default function AttendanceCorrectionPage({
           )}
           {correctionKind === "event" && eventHalfDay && (
             <div className="field">
-              <label htmlFor="correction-return-time">{t("corr.returnTimeField")}</label>
-              <input
-                id="correction-return-time"
-                type="time"
-                value={correctionReturnTime}
-                onChange={(e) => setCorrectionReturnTime(e.target.value)}
-              />
+              <label htmlFor="correction-half-day-session">{t("perm.halfDaySession")}</label>
+              <select
+                id="correction-half-day-session"
+                value={correctionHalfDaySession}
+                onChange={(e) => setCorrectionHalfDaySession(e.target.value as "morning" | "afternoon")}
+              >
+                <option value="">{t("perm.selectSession")}</option>
+                <option value="morning">{t("perm.morning")}</option>
+                <option value="afternoon">{t("perm.afternoon")}</option>
+              </select>
               <p className="muted" style={{ margin: "0.25rem 0 0", fontSize: "0.82rem" }}>
                 {t("corr.returnTimeHint")}
+              </p>
+            </div>
+          )}
+          {correctionKind === "event" && eventHalfDay && (
+            <div className="field">
+              <label htmlFor="correction-return-day">{t("perm.returnDateField")}</label>
+              <input
+                id="correction-return-day"
+                type="date"
+                value={correctionHalfDaySession === "afternoon" ? addDaysIso(correctionDate, 1) : correctionDate}
+                readOnly
+              />
+              <p className="muted" style={{ margin: "0.25rem 0 0", fontSize: "0.82rem" }}>
+                {t("perm.autoCalculated")}
               </p>
             </div>
           )}

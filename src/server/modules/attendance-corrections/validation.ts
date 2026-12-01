@@ -69,6 +69,37 @@ function buildReason(kind: CorrectionKind, reason?: string, halfDay?: boolean): 
 }
 
 /**
+ * For a "fix attendance time" correction the morning and lunch events must be
+ * in the AM (before 12:00) and the afternoon and end-of-day events must be in
+ * the PM (12:00 or later). Only the provided values are checked, so a
+ * single-field correction is still validated. Event corrections are exempt
+ * because they do not carry attendance times.
+ */
+function findTimePeriodError(value: NormalizedCorrection): string | null {
+  if (value.correctionKind === "event") return null;
+  const noonMinutes = 12 * 60;
+  const checks: Array<[string, string | undefined, "am" | "pm"]> = [
+    ["Check-in time", value.requestedCheckIn, "am"],
+    ["Lunch check-out time", value.requestedLunchOut, "am"],
+    ["Afternoon check-in time", value.requestedAfternoonIn, "pm"],
+    ["Check-out time", value.requestedCheckOut, "pm"],
+  ];
+
+  for (const [label, time, period] of checks) {
+    if (!time) continue;
+    // "AM side" is at or before noon (12:00); "PM side" is strictly after noon.
+    const isAm = minutesFromTime(time) <= noonMinutes;
+    if (period === "am" && !isAm) {
+      return `${label} must be in the morning (AM, 12:00 or earlier).`;
+    }
+    if (period === "pm" && isAm) {
+      return `${label} must be in the afternoon (PM, after 12:00).`;
+    }
+  }
+  return null;
+}
+
+/**
  * Ensures the corrected times that were supplied are in chronological order
  * (morningIn → lunchOut → afternoonIn → endOut). Only the provided values are
  * compared, so a single-field correction is still valid.
@@ -107,7 +138,8 @@ export function validateCorrectionInput(body: CorrectionInput): ValidationResult
   const requestedLunchOut = body.requestedLunchOut?.trim() || undefined;
   const requestedAfternoonIn = body.requestedAfternoonIn?.trim() || undefined;
   const requestedCheckOut = body.requestedCheckOut?.trim() || undefined;
-  // Only meaningful for half-day event corrections.
+  // Only meaningful for half-day event corrections. Mirrors the permission
+  // flow: the employee picks the "morning" or "afternoon" session they attend.
   const returnTime = correctionKind === "event" && body.halfDay
     ? body.returnTime?.trim() || undefined
     : undefined;
@@ -139,8 +171,11 @@ export function validateCorrectionInput(body: CorrectionInput): ValidationResult
   if (requestedCheckOut && !isTime(requestedCheckOut)) {
     return { ok: false, error: "Check-out time must be HH:mm." };
   }
-  if (returnTime && !isTime(returnTime)) {
-    return { ok: false, error: "Return time must be HH:mm." };
+  if (correctionKind === "event" && body.halfDay && !returnTime) {
+    return { ok: false, error: "Select the morning or afternoon session." };
+  }
+  if (returnTime && returnTime !== "morning" && returnTime !== "afternoon") {
+    return { ok: false, error: "Return session must be morning or afternoon." };
   }
   if (!reason || reason.length < MIN_REASON_LENGTH) {
     return {
@@ -160,6 +195,11 @@ export function validateCorrectionInput(body: CorrectionInput): ValidationResult
     reason,
     correctionKind,
   };
+
+  const periodError = findTimePeriodError(value);
+  if (periodError) {
+    return { ok: false, error: periodError };
+  }
 
   const orderError = findTimeOrderError(value);
   if (orderError) {
