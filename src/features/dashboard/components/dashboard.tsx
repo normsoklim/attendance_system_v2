@@ -259,6 +259,7 @@ export default function Dashboard({ snapshot }: { snapshot: AttendanceSnapshot }
   const [selectedDate, setSelectedDate] = useState(todayIso());
   const [filterStatus, setFilterStatus] = useState<string | null>(null);
   const [departmentFilter, setDepartmentFilter] = useState<string | null>(null);
+  const [departments, setDepartments] = useState<string[]>([]);
   const [searchQuery, setSearchQuery] = useState("");
   const [currentPage, setCurrentPage] = useState(1);
   const [expandedStaffId, setExpandedStaffId] = useState<string | null>(null);
@@ -380,9 +381,30 @@ export default function Dashboard({ snapshot }: { snapshot: AttendanceSnapshot }
   //  Derived data
   /*──────────────────────────────────────────*/
 
-  const departments = useMemo(() => {
-    const deptSet = new Set(snapshot.staff.map((s) => s.department).filter(Boolean));
-    return Array.from(deptSet).sort();
+  // Load departments live from the Department table so the filter always
+  // reflects the current set of departments, even ones without any staff
+  // (or attendance records) in the cached snapshot.
+  useEffect(() => {
+    let active = true;
+    fetch("/api/v1/departments", { credentials: "include", cache: "no-store" })
+      .then((res) => (res.ok ? res.json() : { departments: [] }))
+      .then((data) => {
+        if (!active || !Array.isArray(data.departments)) return;
+        const names = data.departments
+          .map((dept: { name?: string }) => dept?.name)
+          .filter((name: string | undefined): name is string => Boolean(name))
+          .sort((a: string, b: string) => a.localeCompare(b));
+        setDepartments(names);
+      })
+      .catch(() => {
+        // Fall back to departments present in the snapshot on network errors.
+        if (!active) return;
+        const deptSet = new Set(snapshot.staff.map((s) => s.department).filter(Boolean));
+        setDepartments(Array.from(deptSet).sort());
+      });
+    return () => {
+      active = false;
+    };
   }, [snapshot.staff]);
 
   // All unique dates from records, plus today so the date filter always
@@ -422,7 +444,11 @@ export default function Dashboard({ snapshot }: { snapshot: AttendanceSnapshot }
         }
       }
 
-      if (!record?.checkIn) {
+      // Only treat the day as absent when there is no check-in AND the record is
+      // not an in-progress "incomplete" day. An incomplete record means the
+      // employee has already started their day (e.g. morning check-in done), so
+      // it must never be overridden to "absent".
+      if (!record?.checkIn && record?.status !== "incomplete") {
         if (hasPermission) {
           finalStatus = "permission";
           noteText = "Approved Leave";
@@ -449,7 +475,9 @@ export default function Dashboard({ snapshot }: { snapshot: AttendanceSnapshot }
   /*──────────────────────────────────────────*/
 
   const counts = {
-    present: staffCalculatedRows.filter((row) => row.finalStatus === "present" || row.finalStatus === "joined event").length,
+    // "incomplete" (checked in, day still in progress) counts as present so a
+    // staff member who checked in is not left out of the present/attended total.
+    present: staffCalculatedRows.filter((row) => row.finalStatus === "present" || row.finalStatus === "joined event" || row.finalStatus === "incomplete").length,
     late: staffCalculatedRows.filter((row) => row.finalStatus === "late").length,
     early: staffCalculatedRows.filter((row) => row.finalStatus === "early").length,
     absent: staffCalculatedRows.filter((row) => row.finalStatus === "absent").length,
@@ -522,7 +550,7 @@ export default function Dashboard({ snapshot }: { snapshot: AttendanceSnapshot }
   const visibleStaffRows = useMemo(() => {
     return staffCalculatedRows.filter(({ finalStatus, record }) => {
       if (filterStatus === "present") {
-        return ["present", "joined event"].includes(finalStatus);
+        return ["present", "joined event", "incomplete"].includes(finalStatus);
       }
       if (filterStatus === "late") {
         return finalStatus === "late";

@@ -5,7 +5,10 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/server/database/prisma";
 import { AttendanceEventType } from "@prisma/client";
-import { getActiveTokenForEvent } from "@/server/modules/attendance/attendance-token.service";
+import {
+  getOrCreatePermanentCheckInCheckOutTokens,
+  getTokenCategory,
+} from "@/server/modules/attendance/attendance-token.service";
 
 function getPhnomPenhMinutes(date: Date = new Date()): number {
   const formatter = new Intl.DateTimeFormat("en-CA", {
@@ -113,19 +116,13 @@ export async function GET() {
       });
     }
 
-    // Get the active QR token for this event
-    const activeToken = await getActiveTokenForEvent(currentEvent);
+    // Pick the permanent QR token that matches the current event's category.
+    // The two permanent tokens never change and never expire.
+    const { checkIn, checkOut } =
+      await getOrCreatePermanentCheckInCheckOutTokens();
+    const activeToken =
+      getTokenCategory(currentEvent) === "check-in" ? checkIn : checkOut;
 
-    if (!activeToken) {
-      return NextResponse.json(
-        { error: "No active QR token available for this event." },
-        { status: 503 }
-      );
-    }
-
-    // Note: We don't return the raw token here - only the frontend QR display
-    // page (server-side rendered) can request the raw token separately.
-    // This endpoint returns metadata about the active token.
     const expiresInSeconds = Math.max(
       0,
       Math.ceil((activeToken.expiresAt.getTime() - Date.now()) / 1000)
@@ -133,7 +130,7 @@ export async function GET() {
 
     return NextResponse.json({
       eventType: currentEvent,
-      tokenId: activeToken.id,
+      tokenId: activeToken.category,
       expiresAt: activeToken.expiresAt,
       expiresInSeconds,
       message: `Active QR for ${currentEvent}`,

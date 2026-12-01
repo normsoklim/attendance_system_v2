@@ -9,6 +9,7 @@ import { prisma } from "@/server/database/prisma";
 import {
   countAbsentDays,
   getPublicHolidayKeys,
+  type AbsenceCorrectionLike,
   type AbsencePermissionLike,
   type AbsenceRecordLike,
 } from "@/server/modules/attendance/utils/attendanceData";
@@ -67,15 +68,22 @@ export async function loadPermissionUsageByYear(
   const period = String(year);
   const holidays = getPublicHolidayKeys(year);
 
-  const [leaves, attendances, users] = await Promise.all([
+  const [leaves, attendances, corrections, users] = await Promise.all([
     prisma.leaveRequest.findMany({
       // Overlap test: a request counts if its range intersects the year.
       where: { startDate: { lte: bufferEnd }, endDate: { gte: bufferStart } },
       select: { userId: true, status: true, startDate: true, endDate: true, reviewedAt: true },
     }),
     prisma.attendance.findMany({
-      where: { createdAt: { gte: bufferStart, lt: bufferEnd } },
-      select: { userId: true, status: true, createdAt: true },
+      // Key the absence window off the attendance work date (the day the record
+      // belongs to), not the row insertion time — otherwise a check-in recorded
+      // around midnight could be attributed to the wrong day and counted absent.
+      where: { workDate: { gte: bufferStart, lt: bufferEnd } },
+      select: { userId: true, status: true, workDate: true },
+    }),
+    prisma.attendanceCorrection.findMany({
+      where: { date: { gte: bufferStart, lt: bufferEnd } },
+      select: { userId: true, date: true, status: true, reason: true },
     }),
     prisma.user.findMany({
       select: { id: true, createdAt: true, userRoles: { select: { role: { select: { name: true } } } } },
@@ -109,8 +117,16 @@ export async function loadPermissionUsageByYear(
 
   const records: AbsenceRecordLike[] = attendances.map((record) => ({
     staffId: record.userId,
-    date: formatCambodiaDate(record.createdAt),
+    date: formatCambodiaDate(record.workDate),
     status: record.status.toLowerCase(),
+  }));
+
+  // Rejected join-event / official-work corrections must count as absences.
+  const absenceCorrections: AbsenceCorrectionLike[] = corrections.map((correction) => ({
+    staffId: correction.userId,
+    date: formatCambodiaDate(correction.date),
+    status: correction.status.toLowerCase(),
+    reason: correction.reason,
   }));
 
   const usage: PermissionUsageMap = new Map();
@@ -123,6 +139,7 @@ export async function loadPermissionUsageByYear(
       joinDate: user.createdAt.toISOString().slice(0, 10),
       records,
       permissions,
+      corrections: absenceCorrections,
       period,
       todayStr,
       isPastCutoffToday,

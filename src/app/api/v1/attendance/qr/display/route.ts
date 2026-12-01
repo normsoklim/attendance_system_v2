@@ -9,7 +9,7 @@ import { cookies } from "next/headers";
 import { prisma } from "@/server/database/prisma";
 import { SESSION_COOKIE_KEY } from "@/app/lib/session";
 import {
-  generateCheckInCheckOutTokens,
+  getOrCreatePermanentCheckInCheckOutTokens,
 } from "@/server/modules/attendance/attendance-token.service";
 
 export const dynamic = "force-dynamic";
@@ -52,11 +52,13 @@ export async function GET() {
       );
     }
 
-    // Generate fresh short-lived tokens for check-in and check-out.
-    // Each token can be used by multiple employees. The backend determines
-    // the actual attendance event at scan time based on the current time
-    // and the employee's existing records.
-    const { checkIn, checkOut } = await generateCheckInCheckOutTokens();
+    // Return the two permanent QR tokens (check-in and check-out). These never
+    // change and never expire, so the displayed QR codes stay the same forever.
+    // Each token can be used by multiple employees. The backend determines the
+    // actual attendance event at scan time based on the current time and the
+    // employee's existing records.
+    const { checkIn, checkOut } =
+      await getOrCreatePermanentCheckInCheckOutTokens();
 
     const checkInExpiresInSeconds = Math.max(
       0,

@@ -14,12 +14,7 @@ import {
   getEventLabel,
   ScanErrorCode,
 } from "@/server/modules/attendance/attendance-validation";
-import {
-  validateAttendanceToken,
-  generateAttendanceToken,
-  revokeTokensForEventType,
-  getActiveTokenForEvent,
-} from "@/server/modules/attendance/attendance-token.service";
+import { validateAttendanceToken } from "@/server/modules/attendance/attendance-token.service";
 import { calculateAttendanceStatus } from "@/server/modules/attendance/attendance-status";
 import { sendAttendanceTelegramAlert } from "@/server/integrations/telegram";
 import { validateOfficeLocation } from "@/server/modules/attendance/utils/office-location";
@@ -420,7 +415,6 @@ export async function scanAttendance(
     };
   }
 
-  const { id: tokenId } = tokenValidation;
 
   // 2. Check the employee is active
   const user = await prisma.user.findUnique({
@@ -564,15 +558,7 @@ export async function scanAttendance(
           attendanceId: currentAttendance.id,
           eventType: currentEvent,
           scannedAt,
-          qrTokenId: tokenId,
         },
-      });
-
-      // Keep the token's eventType in sync with the actual event recorded
-      // so that attendanceEvent.eventType and attendanceToken.eventType match
-      await tx.attendanceToken.update({
-        where: { id: tokenId },
-        data: { eventType: currentEvent },
       });
 
       // Update the corresponding field on the Attendance record
@@ -755,23 +741,3 @@ export async function getAttendanceHistory(
   });
 }
 
-/**
- * Generate a new QR token for the given event type.
- * Revokes any existing active tokens for that event type first.
- */
-export async function generateQRTokenForEvent(
-  eventType: AttendanceEventType
-) {
-  // Revoke existing active tokens for this event type
-  await revokeTokensForEventType(eventType);
-
-  // Generate a new token
-  return generateAttendanceToken(eventType);
-}
-
-/**
- * Get the currently active QR token for an event type (for display).
- */
-export async function getActiveQRToken(eventType: AttendanceEventType) {
-  return getActiveTokenForEvent(eventType);
-}

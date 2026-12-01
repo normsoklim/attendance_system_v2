@@ -96,6 +96,9 @@ export type StaffMember = {
   gender?: string;
   dateOfBirth?: string;
   address?: string;
+  /** True when the staff member has an active Telegram bot connection and
+   *  reminders are enabled — drives the "Send QR to Telegram" action. */
+  telegramConnected?: boolean;
 };
 
 export type AppUser = {

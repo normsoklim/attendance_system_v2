@@ -70,6 +70,9 @@ export async function GET(request: NextRequest) {
       createdAt: true,
       departmentId: true,
       status: true,
+      telegramId: true,
+      telegramChatId: true,
+      telegramRemindersEnabled: true,
       department: { select: { name: true } },
       profile: {
         select: {
@@ -101,6 +104,11 @@ export async function GET(request: NextRequest) {
 
       if (role && appRole !== role) return null;
 
+      // Telegram is "connected" when reminders are enabled and a private chat id
+      // (or legacy numeric id) is present — the same rule the reminder flow uses.
+      const telegramConnected =
+        user.telegramRemindersEnabled && Boolean(user.telegramChatId || user.telegramId);
+
       return {
         id: user.id,
         name: savedProfile?.name || user.name,
@@ -123,6 +131,7 @@ export async function GET(request: NextRequest) {
         gender: savedProfile?.gender || undefined,
         dateOfBirth: savedProfile?.dateOfBirth || undefined,
         address: savedProfile?.address || undefined,
+        telegramConnected,
       };
     })
     .filter(Boolean) as StaffMember[];

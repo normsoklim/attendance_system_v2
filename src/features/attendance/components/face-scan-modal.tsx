@@ -82,6 +82,12 @@ export type FaceScanModalProps = {
    * Resolves to { ok } so the modal can show a success or inline error state.
    */
   onSubmitEarlyCheckout?: (reason: string) => Promise<{ ok: boolean; message?: string }>;
+  /**
+   * Called when the face matched but the employee is checking out before the
+   * scheduled time. The parent decides which early check-out dialog to show
+   * (lunch vs end-of-day) and closes this modal.
+   */
+  onRequestEarlyCheckout?: () => void;
 };
 
 const EVENT_LABEL_KEYS: Record<string, TranslationKey> = {
@@ -128,6 +134,7 @@ export default function FaceScanModal({
   onClose,
   onSuccess,
   onSubmitEarlyCheckout,
+  onRequestEarlyCheckout,
 }: FaceScanModalProps) {
   const { t } = useLanguage();
   const [phase, setPhase] = useState<ScanPhase>("loading-models");
@@ -150,6 +157,8 @@ export default function FaceScanModal({
   onSuccessRef.current = onSuccess;
   const onSubmitEarlyCheckoutRef = useRef(onSubmitEarlyCheckout);
   onSubmitEarlyCheckoutRef.current = onSubmitEarlyCheckout;
+  const onRequestEarlyCheckoutRef = useRef(onRequestEarlyCheckout);
+  onRequestEarlyCheckoutRef.current = onRequestEarlyCheckout;
 
   // Reset state whenever the modal is (re)opened.
   useEffect(() => {
@@ -248,8 +257,14 @@ export default function FaceScanModal({
       }
 
       // The face matched but the server offers an early check-out (scan before
-      // the scheduled end-of-day time). Ask the employee to confirm.
+      // the scheduled time). Let the parent show the matching early check-out
+      // dialog (early lunch vs end-of-day) and close this modal.
       if (payload.outcome === "early_checkout_prompt") {
+        if (onRequestEarlyCheckoutRef.current) {
+          onRequestEarlyCheckoutRef.current();
+          onClose();
+          return;
+        }
         setEarlyCheckoutPrompt({
           scheduledEndOfDay: payload.data.scheduledEndOfDay ?? "",
           localTime: payload.data.localTime ?? "",

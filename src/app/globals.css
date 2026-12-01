@@ -6472,6 +6472,51 @@ button.stat-card {
   font-weight: 600;
 }
 
+/* Per-event Early / Normal / Late timing badge (follows the schedule
+   Attendance Rules). Shown next to a recorded event time. */
+.timeline-timing {
+  align-self: flex-start;
+  margin-top: 0.15rem;
+  padding: 0.05rem 0.4rem;
+  border-radius: 999px;
+  font-size: 0.56rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+
+.timeline-timing--early {
+  background: var(--success-bg);
+  color: var(--success);
+}
+
+.timeline-timing--normal {
+  background: var(--warning-bg);
+  color: var(--warning);
+}
+
+.timeline-timing--late {
+  background: var(--danger-bg);
+  color: var(--danger);
+}
+
+:root[data-theme="dark"] .timeline-timing--early {
+  background: rgba(5, 150, 105, 0.22) !important;
+  color: #6ee7b7 !important;
+}
+
+:root[data-theme="dark"] .timeline-timing--normal {
+  background: rgba(217, 119, 6, 0.22) !important;
+  color: #fcd28a !important;
+}
+
+:root[data-theme="dark"] .timeline-timing--late {
+  background: rgba(220, 38, 38, 0.22) !important;
+  color: #fca5a5 !important;
+}
+
 .status-pill {
   display: inline-flex;
   align-items: center;

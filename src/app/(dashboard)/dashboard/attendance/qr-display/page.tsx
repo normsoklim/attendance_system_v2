@@ -7,7 +7,7 @@ import { cookies } from "next/headers";
 import { AlertCircle } from "lucide-react";
 import { prisma } from "@/server/database/prisma";
 import { SESSION_COOKIE_KEY } from "@/app/lib/session";
-import { generateCheckInCheckOutTokens } from "@/server/modules/attendance/attendance-token.service";
+import { getOrCreatePermanentCheckInCheckOutTokens } from "@/server/modules/attendance/attendance-token.service";
 import { QrCodeDisplay } from "@/features/attendance/components/qr-code-display";
 
 export const dynamic = "force-dynamic";
@@ -64,8 +64,10 @@ export default async function QrDisplayPage() {
     );
   }
 
-  // Generate fresh short-lived tokens for check-in and check-out
-  const { checkIn, checkOut } = await generateCheckInCheckOutTokens();
+  // Return the two permanent QR tokens (check-in and check-out). These never
+  // change and never expire, so the displayed QR codes stay the same forever.
+  const { checkIn, checkOut } =
+    await getOrCreatePermanentCheckInCheckOutTokens();
 
   const initialData = {
     checkIn: {

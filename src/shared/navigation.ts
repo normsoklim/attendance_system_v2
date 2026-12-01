@@ -1,7 +1,7 @@
 import type { PageType } from "@/shared/types";
 
 export function isPrivilegedRole(role: string | undefined | null) {
-  return role === "boss" || role === "hr" || role === "super_admin";
+  return role === "boss" || role === "hr" || role === "admin" || role === "super_admin";
 }
 
 export function canAccessPage(page: PageType, role: string | undefined | null) {

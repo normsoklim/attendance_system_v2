@@ -5,8 +5,13 @@ export {
   sendPermissionTelegramAlert,
   sendPermissionReviewTelegramAlert,
   sendAttendanceReminderTelegram,
+  sendAttendanceQrTelegram,
 } from "./telegram.service";
-export { sendTelegramMessage, sendTelegramDirectMessage } from "./telegram.client";
+export {
+  sendTelegramMessage,
+  sendTelegramDirectMessage,
+  sendTelegramDirectPhoto,
+} from "./telegram.client";
 export type {
   AttendanceSource,
   AttendanceTelegramMessage,

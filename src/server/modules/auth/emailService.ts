@@ -179,17 +179,32 @@ export interface SendAttendanceReminderEmailParams {
   /** The work date the reminder is about, e.g. "27 November 2026". */
   date: string;
   appUrl?: string;
+  /**
+   * Optional attendance QR code (PNG). When provided it is embedded inline in
+   * the email so the employee can scan it straight from their inbox.
+   */
+  qrPng?: Buffer;
 }
 
 /**
  * Send a "you forgot to check in / check out" reminder to a staff member's
- * email. Mirrors the other transactional emails but with reminder copy.
+ * email. Mirrors the other transactional emails but with reminder copy. When a
+ * `qrPng` is supplied it is attached and shown inline above the call to action.
  */
 export async function sendAttendanceReminderEmail(
   params: SendAttendanceReminderEmailParams
 ): Promise<SendOtpEmailResult> {
   const transport = getTransporter();
   const appUrl = params.appUrl || process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000";
+
+  // Inline QR block (only when an image was generated for the missed event).
+  const qrBlock = params.qrPng
+    ? `
+          <div style="text-align: center; margin: 24px 0;">
+            <img src="cid:attendance-qr" alt="Attendance QR Code" width="240" style="width: 240px; height: 240px; border: 1px solid #e9ecef; border-radius: 8px; background: #fff;" />
+            <p style="color: #6c757d; font-size: 13px; margin: 8px 0 0;">Scan this QR code to record your ${params.eventTypeLabel}.</p>
+          </div>`
+    : "";
 
   const mailOptions: SendMailOptions = {
     from: `"Attendance System" <${SMTP_FROM || "noreply@example.com"}>`,
@@ -211,7 +226,7 @@ export async function sendAttendanceReminderEmail(
         <div style="background: #f8f9fa; padding: 30px; border-radius: 0 0 8px 8px; border: 1px solid #e9ecef;">
           <h2 style="color: #495057; margin-top: 0; font-size: 20px;">Hi ${params.staffName},</h2>
           <p style="color: #6c757d; font-size: 16px;">Our records show you have not recorded your <strong>${params.eventTypeLabel}</strong> for <strong>${params.date}</strong>.</p>
-          <p style="color: #6c757d; font-size: 16px;">Please check in / out as soon as possible to keep your attendance accurate.</p>
+          <p style="color: #6c757d; font-size: 16px;">Please check in / out as soon as possible to keep your attendance accurate.</p>${qrBlock}
           <div style="text-align: center; margin: 24px 0;">
             <a href="${appUrl}" style="background: #d97706; color: #fff; text-decoration: none; padding: 12px 28px; border-radius: 6px; font-size: 16px; display: inline-block;">Open Attendance App</a>
           </div>
@@ -222,6 +237,17 @@ export async function sendAttendanceReminderEmail(
       </body>
       </html>
     `,
+    // Attach the QR as an inline image referenced by the cid above.
+    attachments: params.qrPng
+      ? [
+          {
+            filename: "attendance-qr.png",
+            content: params.qrPng,
+            cid: "attendance-qr",
+            contentType: "image/png",
+          },
+        ]
+      : undefined,
   };
 
   try {

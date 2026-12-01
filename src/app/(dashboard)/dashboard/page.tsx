@@ -16,6 +16,7 @@ function DashboardPageContent() {
   const isPrivileged =
     currentUser?.role === "boss" ||
     currentUser?.role === "hr" ||
+    currentUser?.role === "admin" ||
     currentUser?.role === "super_admin";
 
   if (!snapshot) return null;

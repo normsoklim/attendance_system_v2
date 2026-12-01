@@ -2,14 +2,14 @@
 
 "use client";
 
-import { Volume2, Clock, QrCode, CheckCircle2, Camera, ImageUp, X, Monitor, CalendarDays, Users, ScanFace, LogOut, RefreshCw } from "lucide-react";
+import { Volume2, Clock, QrCode, CheckCircle2, Camera, ImageUp, X, Monitor, CalendarDays, Users, ScanFace, LogOut } from "lucide-react";
 import Image from "next/image";
 import jsQR from "jsqr";
 import QRCode from "qrcode";
 import { createElement, useEffect, useMemo, useRef, useState, useCallback } from "react";
 import type { ChangeEvent } from "react";
 import { useRouter } from "next/navigation";
-import { getLateMinutes, getStaffInitials, getStatusForCheckIn, isDayOff as isDayOffDate, WORK_RULES } from "@/server/modules/attendance/utils/attendanceData";
+import { getEventTimingStatus, getLateMinutes, getStaffInitials, getStatusForCheckIn, isDayOff as isDayOffDate, WORK_RULES } from "@/server/modules/attendance/utils/attendanceData";
 import { ATTENDANCE_LOCATIONS, getNearestAttendanceLocation } from "@/server/modules/attendance/utils/attendanceLocations";
 import type { AttendanceAction, AttendanceLocation, AttendanceSnapshot, SessionUser } from "@/shared/types";
 import { dialog } from "@/components/common/dialog-manager";
@@ -210,7 +210,10 @@ export default function AttendancePage({
   const isHR   = currentUser?.role === "hr";
   const isAdmin = currentUser?.role === "admin";
   const isSuperAdmin = currentUser?.role === "super_admin";
-  const canViewAllStaff = isBoss || isHR || isSuperAdmin;
+  // Privileged attendance view (all-staff list + QR display station) — admin
+  // sees the attendance screen like super_admin.
+  const isPrivilegedView = isBoss || isHR || isSuperAdmin || isAdmin;
+  const canViewAllStaff = isPrivilegedView;
 
   const router = useRouter();
   const { t } = useLanguage();
@@ -230,7 +233,6 @@ export default function AttendancePage({
   const [activeTime, setActiveTime]     = useState(phnomPenhNow());
   const [qrImageUrls, setQrImageUrls]   = useState<{ checkIn: string | null; checkOut: string | null }>({ checkIn: null, checkOut: null });
   const [qrError, setQrError]           = useState("");
-  const [qrRefreshing, setQrRefreshing] = useState(false);
   const [scannerOpen, setScannerOpen]   = useState(false);
   const [faceScanOpen, setFaceScanOpen] = useState(false);
   const [earlyCheckoutOpen, setEarlyCheckoutOpen] = useState(false);
@@ -249,8 +251,9 @@ export default function AttendancePage({
   const scannerLastFrameRef = useRef(0);
   const scannerStatusRef = useRef(scannerStatus);
   const qrImageInputRef = useRef<HTMLInputElement>(null);
-  const qrRefreshTimerRef = useRef<number | null>(null);
-  const loadQrRef = useRef<() => Promise<void>>(async () => {});
+  // Tracks which entry point opened the EarlyCheckoutModal so it submits with
+  // the right method ("quick" for the one-tap button, "qr" for a QR scan).
+  const earlyCheckoutSourceRef = useRef<"quick" | "qr" | "FACE">("quick");
 
   const currentScanKey = attendanceToken ? `${attendanceToken}` : "";
   const hasScanned  = !!currentScanKey && dismissedScanKey !== currentScanKey;
@@ -274,12 +277,12 @@ export default function AttendancePage({
   const canEarlyCheckout =
     alreadyCheckedIn && !alreadyCheckedOut && nowMinutes < endOfDayStartMinutes;
   // Early lunch check-out window: the morning block between the work start
-  // (08:00) and 11:00. When the quick check-out button is clicked during this
-  // window (after check-in, before a lunch check-out is recorded) it means the
-  // employee wants to check out early for lunch.
+  // (08:00) and the lunch start (12:00). When a check-out is requested during
+  // this window (after check-in, before a lunch check-out is recorded) it means
+  // the employee wants to check out early for lunch.
   const [workStartHour, workStartMinute] = WORK_RULES.start.split(":").map(Number);
   const workStartMinutes = workStartHour * 60 + workStartMinute;
-  const earlyLunchWindowEndMinutes = 11 * 60;
+  const earlyLunchWindowEndMinutes = 12 * 60;
   const canEarlyLunchCheckout =
     alreadyCheckedIn &&
     !alreadyCheckedOut &&
@@ -302,10 +305,14 @@ export default function AttendancePage({
       const record = snapshot.records.find((r) => r.staffId === staff.id && r.date === todayStr);
       const status = isDayOff ? "day off" : (record?.status || "absent");
       if (status === "day off") counts.dayOff += 1;
-      else if (status === "present") counts.present += 1;
+      // "incomplete" means the employee has started their day (e.g. morning
+      // check-in done, not yet checked out) — they are NOT absent. Count them as
+      // present so a checked-in staff member is never bucketed into "absent".
+      else if (status === "present" || status === "incomplete") counts.present += 1;
       else if (status === "late") counts.late += 1;
       else if (status === "on_leave") counts.permission += 1;
-      else counts.absent += 1;
+      else if (status === "absent") counts.absent += 1;
+      // Any other non-absent status is ignored rather than treated as absent.
     }
     return counts;
   }, [visibleStaff, snapshot.records, todayStr, isDayOff]);
@@ -370,6 +377,25 @@ export default function AttendancePage({
       eventAction = "morningIn";
     } else if (!todayRecord?.afternoonIn) {
       eventAction = "afternoonIn";
+    }
+
+    // Early check-out via QR follows the same flow as the quick check-out: if
+    // the employee scans the check-out QR before their scheduled time, ask for
+    // a reason through the EarlyCheckoutModal (instead of the generic prompt).
+    if (effectiveCategory === "check-out" && alreadyCheckedIn && !alreadyCheckedOut && !reason) {
+      const [workStartH, workStartM] = WORK_RULES.start.split(":").map(Number);
+      const workStartMin = workStartH * 60 + workStartM;
+      const earlyLunchEndMin = 12 * 60;
+      if (!todayRecord?.lunchOut && nowMinutes >= workStartMin && nowMinutes < earlyLunchEndMin) {
+        earlyCheckoutSourceRef.current = "qr";
+        setEarlyLunchOpen(true);
+        return;
+      }
+      if (nowMinutes < endOfDayStart) {
+        earlyCheckoutSourceRef.current = "qr";
+        setEarlyCheckoutOpen(true);
+        return;
+      }
     }
 
     // Prompt for reason if required
@@ -1023,21 +1049,9 @@ export default function AttendancePage({
   useEffect(() => {
     let mounted = true;
 
-    // Refresh the QR codes shortly before the current tokens expire so the
-    // displayed codes never die. Falls back to a short interval on errors.
-    const scheduleRefresh = (seconds: number | null) => {
-      if (qrRefreshTimerRef.current) {
-        window.clearTimeout(qrRefreshTimerRef.current);
-        qrRefreshTimerRef.current = null;
-      }
-      const refreshIn =
-        typeof seconds === "number" && seconds > 30 ? seconds - 30 : 60;
-      qrRefreshTimerRef.current = window.setTimeout(
-        () => void loadQr(),
-        Math.max(5, refreshIn) * 1000,
-      );
-    };
-
+    // The check-in / check-out QR codes are permanent and never expire, so we
+    // load them once and never auto-refresh. The manual refresh button still
+    // works (it reloads the same permanent codes).
     async function loadQr() {
       try {
         const response = await fetch("/api/v1/attendance/qr/display", { cache: "no-store" });
@@ -1057,38 +1071,18 @@ export default function AttendancePage({
           ]);
           if (!mounted) return;
           setQrImageUrls({ checkIn: checkInUrl, checkOut: checkOutUrl });
-          const soonest = Math.min(
-            payload.checkIn.expiresInSeconds ?? 60,
-            payload.checkOut.expiresInSeconds ?? 60,
-          );
-          scheduleRefresh(soonest);
+          setQrError("");
         }
       } catch {
-        // Silent fail - retry on the next scheduled refresh.
-        if (mounted) scheduleRefresh(60);
+        if (mounted) setQrError("Failed to load QR codes.");
       }
     }
 
-    loadQrRef.current = loadQr;
     loadQr();
     return () => {
       mounted = false;
-      if (qrRefreshTimerRef.current) {
-        window.clearTimeout(qrRefreshTimerRef.current);
-        qrRefreshTimerRef.current = null;
-      }
     };
   }, [buildScanUrl]);
-
-  const handleManualQrRefresh = useCallback(async () => {
-    if (qrRefreshing) return;
-    setQrRefreshing(true);
-    try {
-      await loadQrRef.current();
-    } finally {
-      setQrRefreshing(false);
-    }
-  }, [qrRefreshing]);
 
   function renderQrPanel() {
     return (
@@ -1147,16 +1141,6 @@ export default function AttendancePage({
         <div className="qr-card-footer">
           <Clock size={13} />
           <span>{t("att.scanQrMatch")}</span>
-          <button
-            type="button"
-            className="qr-refresh-btn"
-            onClick={handleManualQrRefresh}
-            disabled={qrRefreshing}
-            aria-label={t("att.refreshQr")}
-          >
-            <RefreshCw size={13} className={qrRefreshing ? "qr-refresh-spin" : undefined} />
-            <span>{qrRefreshing ? t("att.refreshingQr") : t("att.refreshQr")}</span>
-          </button>
         </div>
       </div>
     );
@@ -1274,6 +1258,7 @@ export default function AttendancePage({
               // - 08:00–11:00 (before lunch): early lunch check-out.
               // - before the scheduled end time (5:00 PM): early check-out.
               // - at/after it: a normal quick check-out.
+              earlyCheckoutSourceRef.current = "quick";
               if (canEarlyLunchCheckout) {
                 setEarlyLunchOpen(true);
               } else if (canEarlyCheckout) {
@@ -1340,29 +1325,6 @@ export default function AttendancePage({
           </div>
         )}
 
-        {/* Instructions (when not yet scanned) */}
-        {!hasScanned && !alreadyCheckedIn && (
-          <div className="instructions-card">
-            <h3 className="instructions-title">
-              <QrCode size={16} />
-              {t("att.howToScan")}
-            </h3>
-            <div className="instructions-steps">
-              {[
-                t("att.step1"),
-                t("att.step2"),
-                t("att.step3"),
-                t("att.step4"),
-              ].map((step, i) => (
-                <div className="instruction-step" key={i}>
-                  <span className="step-num">{i + 1}</span>
-                  <p className="step-text">{step}</p>
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
-
         {/* Scanning / Submitting Status - only show when action is still pending */}
         {locationChecking && hasScanned && !busy && (
           <div className="scan-status">
@@ -1398,11 +1360,11 @@ export default function AttendancePage({
           </div>
           <h1 className="att-header-title">{t("att.title")}</h1>
           <p className="att-header-sub">
-            {isBoss || isHR || isSuperAdmin
+            {isPrivilegedView
               ? t("att.subBoss")
               : t("att.subScan")}
           </p>
-          {(isBoss || isHR || isSuperAdmin) && (
+          {isPrivilegedView && (
             <button
               type="button"
               onClick={() => router.push("/dashboard/attendance/qr-display")}
@@ -1423,8 +1385,8 @@ export default function AttendancePage({
      <div className="att-layout">
        {/* Main Column */}
        <div className="att-main">
-         {/* QR Panel for Boss, HR, Super Admin - always show QR codes */}
-         {(isBoss || isHR || isSuperAdmin) && (
+         {/* QR Panel for Boss, HR, Super Admin, Admin - always show QR codes */}
+         {isPrivilegedView && (
            <div className="att-card">
              <div className="att-card-header">
                <h2 className="att-card-title">
@@ -1442,7 +1404,7 @@ export default function AttendancePage({
          )}
 
          {/* Staff View - QR codes for staff/intern/not_yet_role */}
-         {!isBoss && !isHR && !isSuperAdmin && (
+         {!isPrivilegedView && (
            <div className="att-card">
              <div className="att-card-header">
                <h2 className="att-card-title">
@@ -1517,12 +1479,17 @@ export default function AttendancePage({
                 {visibleStaff.map((staff) => {
                   const record = snapshot.records.find((r) => r.staffId === staff.id && r.date === todayStr);
                   const status = isDayOff ? "day off" : (record?.status || "absent");
-                  const timeline: { label: string; time?: string }[] = [
-                    { label: t("att.tlIn"), time: record?.morningIn },
-                    { label: t("att.tlLunch"), time: record?.lunchOut },
-                    { label: t("att.tlBack"), time: record?.afternoonIn },
-                    { label: t("att.tlOut"), time: record?.endOut },
+                  const timeline: { label: string; time?: string; timing: "early" | "normal" | "late" | null }[] = [
+                    { label: t("att.tlIn"), time: record?.morningIn, timing: getEventTimingStatus("morningIn", record?.morningIn) },
+                    { label: t("att.tlLunch"), time: record?.lunchOut, timing: getEventTimingStatus("lunchOut", record?.lunchOut) },
+                    { label: t("att.tlBack"), time: record?.afternoonIn, timing: getEventTimingStatus("afternoonIn", record?.afternoonIn) },
+                    { label: t("att.tlOut"), time: record?.endOut, timing: getEventTimingStatus("endOut", record?.endOut) },
                   ];
+                  const timingLabel: Record<"early" | "normal" | "late", string> = {
+                    early: t("att.timingEarly"),
+                    normal: t("att.timingNormal"),
+                    late: t("att.timingLate"),
+                  };
                   return (
                     <article key={staff.id} className={`today-list-item ${statusClass(status)}`}>
                       <div className="today-item-top">
@@ -1560,6 +1527,11 @@ export default function AttendancePage({
                           >
                             <span className="timeline-label">{slot.label}</span>
                             <span className="timeline-time">{slot.time || "—"}</span>
+                            {slot.time && slot.timing && (
+                              <span className={`timeline-timing timeline-timing--${slot.timing}`}>
+                                {timingLabel[slot.timing]}
+                              </span>
+                            )}
                           </div>
                         ))}
                       </div>
@@ -1609,7 +1581,22 @@ export default function AttendancePage({
     <FaceScanModal
       open={faceScanOpen}
       onClose={() => setFaceScanOpen(false)}
-      onSubmitEarlyCheckout={(reason) => handleEarlyCheckoutSubmit(reason, "FACE")}
+      onRequestEarlyCheckout={() => {
+        // Face check-out before the scheduled time: show the matching early
+        // check-out dialog — early LUNCH for 08:00–12:00 (before a lunch
+        // check-out), otherwise the end-of-day early check-out.
+        const parts = phnomPenhTime24();
+        const nowMin = Number(parts.hour) * 60 + Number(parts.minute);
+        const [startH, startM] = WORK_RULES.start.split(":").map(Number);
+        const workStart = startH * 60 + startM;
+        const earlyLunchEnd = 12 * 60;
+        earlyCheckoutSourceRef.current = "FACE";
+        if (!todayRecord?.lunchOut && nowMin >= workStart && nowMin < earlyLunchEnd) {
+          setEarlyLunchOpen(true);
+        } else {
+          setEarlyCheckoutOpen(true);
+        }
+      }}
       onSuccess={async (result) => {
         const eventLabels: Record<string, string> = {
           MORNING_IN: t("dash.morningCheckIn"),
@@ -1648,13 +1635,33 @@ export default function AttendancePage({
     <EarlyCheckoutModal
       open={earlyCheckoutOpen}
       onClose={() => setEarlyCheckoutOpen(false)}
-      onSubmit={handleEarlyCheckoutSubmit}
+      onSubmit={async (reason) => {
+        const result = await handleEarlyCheckoutSubmit(
+          reason,
+          earlyCheckoutSourceRef.current,
+          "end-of-day",
+        );
+        if (result.ok && earlyCheckoutSourceRef.current === "qr") {
+          clearPendingScan();
+        }
+        return result;
+      }}
     />
     <EarlyCheckoutModal
       open={earlyLunchOpen}
       onClose={() => setEarlyLunchOpen(false)}
       mode="lunch"
-      onSubmit={(reason) => handleEarlyCheckoutSubmit(reason, "quick", "lunch")}
+      onSubmit={async (reason) => {
+        const result = await handleEarlyCheckoutSubmit(
+          reason,
+          earlyCheckoutSourceRef.current,
+          "lunch",
+        );
+        if (result.ok && earlyCheckoutSourceRef.current === "qr") {
+          clearPendingScan();
+        }
+        return result;
+      }}
     />
     </>
   );

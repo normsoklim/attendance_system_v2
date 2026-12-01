@@ -9,57 +9,57 @@ datasource db {
 }
 
 model User {
-  id                   String                 @id @default(cuid())
-  name                 String
-  phone                String?                @unique
-  email                String?                @unique
+  id                       String                   @id @default(cuid())
+  name                     String
+  phone                    String?                  @unique
+  email                    String?                  @unique
   // Telegram account id (numeric) linked via the Telegram Login Widget.
   // Used to authenticate the user with "Login with Telegram" without a password.
-  telegramId           String?                @unique
+  telegramId               String?                  @unique
   // Private Telegram chat id used to deliver 1:1 attendance reminders. For a
   // private chat this equals the numeric Telegram user id, but it is stored
   // separately so the reminder flow never has to guess. Set when the employee
   // connects their account via the /start deep link (Phase 1).
-  telegramChatId       String?
+  telegramChatId           String?
   // Telegram username (@handle) captured at connection time, for display only.
-  telegramUsername     String?
+  telegramUsername         String?
   // When the employee completed the Telegram connection.
-  telegramLinkedAt     DateTime?
+  telegramLinkedAt         DateTime?
   // Set when a delivery failed in a way that needs an admin to review the
   // connection (e.g. invalid chat id / bot blocked). Cleared on reconnect.
-  telegramReviewNeeded Boolean                @default(false)
+  telegramReviewNeeded     Boolean                  @default(false)
   // Master switch for Telegram reminders. Set to false when the employee
   // disconnects; the reminder scheduler then skips them even if a telegramId
   // remains from "Login with Telegram". Set back to true on (re)connect.
-  telegramRemindersEnabled Boolean            @default(true)
+  telegramRemindersEnabled Boolean                  @default(true)
   // Google account id (sub) linked via Google Sign-In.
   // Used to authenticate the user with "Sign in with Google" without a password.
-  googleId             String?                @unique
-  password             String
+  googleId                 String?                  @unique
+  password                 String
   // Whether the user has verified ownership of their email via OTP.
   // Self-registered accounts start as false and must verify before they can log in.
-  emailVerified        Boolean                @default(false)
-  departmentId         String?
-  createdAt            DateTime               @default(now())
-  updatedAt            DateTime               @updatedAt
-  attendances          Attendance[]
-  leaveRequests        LeaveRequest[]
-  corrections          AttendanceCorrection[]
-  attendanceExceptions AttendanceException[]
-  workScheduleRequests WorkScheduleRequest[]
-  profile              Profile?
-  department           Department?            @relation(fields: [departmentId], references: [id])
-  userRoles            UserRole[]
-  passwordResetTokens  PasswordResetToken[]
-  emailVerificationTokens EmailVerificationToken[]
-  attendanceReminders AttendanceReminderLog[]
-  telegramLinkTokens   TelegramLinkToken[]
+  emailVerified            Boolean                  @default(false)
+  departmentId             String?
+  createdAt                DateTime                 @default(now())
+  updatedAt                DateTime                 @updatedAt
+  attendances              Attendance[]
+  leaveRequests            LeaveRequest[]
+  corrections              AttendanceCorrection[]
+  attendanceExceptions     AttendanceException[]
+  workScheduleRequests     WorkScheduleRequest[]
+  profile                  Profile?
+  department               Department?              @relation(fields: [departmentId], references: [id])
+  userRoles                UserRole[]
+  passwordResetTokens      PasswordResetToken[]
+  emailVerificationTokens  EmailVerificationToken[]
+  attendanceReminders      AttendanceReminderLog[]
+  telegramLinkTokens       TelegramLinkToken[]
 
   // Employment lifecycle tracking (see migration 20261127160000_add_user_employee_status).
   // `status` is kept in sync with `statusUpdatedAt` by a database trigger.
-  status         EmployeeStatus @default(active)
-  statusUpdatedAt DateTime      @default(now()) @db.Timestamptz(6)
-  stoppedDate    DateTime?     @db.Date
+  status          EmployeeStatus @default(active)
+  statusUpdatedAt DateTime       @default(now()) @db.Timestamptz(6)
+  stoppedDate     DateTime?      @db.Date
 
   // Face recognition
   faceProfile          FaceProfile?
@@ -160,37 +160,37 @@ model AttendanceCorrection {
   // For half-day event corrections: the time of day the employee returns to work, e.g. "13:30".
   returnTime           String?
   reason               String
-  status            CorrectionStatus @default(PENDING)
-  managerComment    String?
-  reviewedBy        String?
-  reviewedAt        DateTime?
-  createdAt         DateTime         @default(now())
-  updatedAt         DateTime         @updatedAt
-  user              User             @relation(fields: [userId], references: [id])
+  status               CorrectionStatus @default(PENDING)
+  managerComment       String?
+  reviewedBy           String?
+  reviewedAt           DateTime?
+  createdAt            DateTime         @default(now())
+  updatedAt            DateTime         @updatedAt
+  user                 User             @relation(fields: [userId], references: [id])
 
   @@index([createdAt])
   @@index([status, createdAt])
 }
 
 model Profile {
-  id           String   @id @default(cuid())
-  userId       String   @unique
-  name         String?
-  email        String?
-  phone        String?
-  gender       String?
-  dateOfBirth  String?
-  address      String?
-  position     String?
-  bio          String?
-  photoUrl     String?
-  createdAt    DateTime @default(now()) @db.Timestamp(6)
-  updatedAt    DateTime @default(now()) @updatedAt @db.Timestamp(6)
-  employeeType String?  @default("regular")
-  startDate    String?
-  endDate      String?
-  employmentStatus String? @default("active")
-  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  id               String   @id @default(cuid())
+  userId           String   @unique
+  name             String?
+  email            String?
+  phone            String?
+  gender           String?
+  dateOfBirth      String?
+  address          String?
+  position         String?
+  bio              String?
+  photoUrl         String?
+  createdAt        DateTime @default(now()) @db.Timestamp(6)
+  updatedAt        DateTime @default(now()) @updatedAt @db.Timestamp(6)
+  employeeType     String?  @default("regular")
+  startDate        String?
+  endDate          String?
+  employmentStatus String?  @default("active")
+  user             User     @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: NoAction)
 }
 
 model FaceProfile {
@@ -245,11 +245,11 @@ model FaceLivenessSession {
   failedAttempts Int @default(0)
 
   /// Set when the session passed, so it can be consumed exactly once.
-  passedAt    DateTime?
-  consumedAt  DateTime?
-  expiresAt   DateTime
-  createdAt   DateTime  @default(now())
-  updatedAt   DateTime  @updatedAt
+  passedAt   DateTime?
+  consumedAt DateTime?
+  expiresAt  DateTime
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
@@ -264,9 +264,9 @@ model FaceVerificationLog {
   id     String @id @default(cuid())
   userId String
 
-  outcome  FaceVerificationOutcome
-  reason   String?
-  method   AttendanceMethod @default(FACE)
+  outcome FaceVerificationOutcome
+  reason  String?
+  method  AttendanceMethod        @default(FACE)
 
   /// Session that produced this attempt, when one was used.
   sessionId String?
@@ -294,28 +294,11 @@ model CompanySchedule {
   updatedAt            DateTime @updatedAt
 }
 
-model AttendanceToken {
-  id        String              @id @default(cuid())
-  tokenHash String              @unique
-  eventType AttendanceEventType
-  expiresAt DateTime
-  revokedAt DateTime?
-  createdAt DateTime            @default(now())
-
-  events AttendanceEvent[]
-
-  @@index([tokenHash])
-  @@index([expiresAt])
-  @@index([eventType])
-}
-
 model AttendanceEvent {
   id           String              @id @default(cuid())
   attendanceId String
   eventType    AttendanceEventType
   scannedAt    DateTime
-  qrTokenId    String?
-  qrToken      AttendanceToken?    @relation(fields: [qrTokenId], references: [id])
   attendance   Attendance          @relation(fields: [attendanceId], references: [id])
   // How the event was verified: GPS (mobile) or QR (office code).
   method       AttendanceMethod    @default(QR)

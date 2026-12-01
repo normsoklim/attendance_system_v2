@@ -113,7 +113,7 @@ export default function Sidebar({
   const [signingOut, setSigningOut] = useState(false);
   const [fetchedTotalStaff, setFetchedTotalStaff] = useState<number | null>(null);
 
-  const isPrivileged = currentUser.role === "boss" || currentUser.role === "hr" || currentUser.role === "super_admin";
+  const isPrivileged = currentUser.role === "boss" || currentUser.role === "hr" || currentUser.role === "admin" || currentUser.role === "super_admin";
   const homePage: PageType = isPrivileged ? "dashboard" : "attendance";
   const visibleNavItems = navItems.filter((item) => {
     if ("hiddenRoles" in item && item.hiddenRoles && (item.hiddenRoles as readonly UserRole[]).includes(currentUser.role)) return false;

@@ -1,9 +1,12 @@
 // src/server/modules/attendance/attendance-token.service.ts
-// Dynamic QR token generation and validation for attendance scanning.
-// Uses cryptographically secure random tokens with hashed storage.
+// Permanent QR token handling for attendance scanning.
+//
+// The attendance station shows exactly TWO QR codes forever: one for check-in
+// and one for check-out. The raw tokens are fixed constants (not random and not
+// stored in any database table), so the displayed QR codes never change and
+// never expire. Validation is a simple constant comparison — there is no
+// AttendanceToken table anymore.
 
-import crypto from "crypto";
-import { prisma } from "@/server/database/prisma";
 import { AttendanceEventType } from "@prisma/client";
 
 export type AttendanceCategory = "check-in" | "check-out";
@@ -21,176 +24,107 @@ export function getTokenCategory(eventType: AttendanceEventType): AttendanceCate
   return CHECK_OUT_EVENTS.includes(eventType) ? "check-out" : "check-in";
 }
 
-// The QR is shown on a screen and staff need time to open the scan page,
-// allow GPS, and submit. A 45 second lifetime made almost every real scan
-// fail with "Invalid or expired QR code".
-const TOKEN_TTL_SECONDS = 5 * 60; // 5 minutes
+// The two permanent raw tokens embedded in the check-in / check-out QR codes.
+// They are fixed constants so the QR codes never change. They are not secrets
+// (anyone can scan them) — authorization comes from the employee's login
+// session plus the time/event rules enforced at scan time.
+const PERMANENT_CHECK_IN_TOKEN =
+  "7f3c9a1e5d2b48c6e0a9f3b7d1c5e2048a6b3d9f1c7e5024681ace0246813579bdf";
+const PERMANENT_CHECK_OUT_TOKEN =
+  "d2e4f6a8c0b1392547e5d7c9a1b3f5d7e9c1a3b5d7f9012468ace13579bdf24680ace";
+const PERMANENT_TOKEN_EXPIRES_AT = new Date("2999-12-31T23:59:59.000Z");
+
+// Internal identifiers for the two permanent tokens (no DB rows).
+const CHECK_IN_TOKEN_ID = "permanent-check-in";
+const CHECK_OUT_TOKEN_ID = "permanent-check-out";
 
 export interface GeneratedToken {
-  /** Raw token to display in QR code (never stored) */
+  /** Raw token to display in QR code */
   token: string;
-  /** Hashed token stored in database */
-  tokenHash: string;
   /** Event type this token authorizes */
   eventType: AttendanceEventType;
   /** Category: check-in or check-out */
   category: AttendanceCategory;
-  /** Expiry timestamp */
+  /** Expiry timestamp (far future for the permanent tokens) */
   expiresAt: Date;
   /** Seconds until expiry */
   expiresInSeconds: number;
 }
 
-/**
- * Generate a cryptographically secure random token for a given attendance event.
- * The raw token is returned to the caller (for QR display), while only the hash
- * is persisted to the database.
- */
-export async function generateAttendanceToken(
-  eventType: AttendanceEventType
-): Promise<GeneratedToken> {
-  const rawToken = crypto.randomBytes(32).toString("hex");
-  const tokenHash = crypto.createHash("sha256").update(rawToken).digest("hex");
-  const expiresAt = new Date(Date.now() + TOKEN_TTL_SECONDS * 1000);
-
-  await prisma.attendanceToken.create({
-    data: {
-      tokenHash,
-      eventType,
-      expiresAt,
-    },
-  });
-
-  return {
-    token: rawToken,
-    tokenHash,
-    eventType,
-    category: getTokenCategory(eventType),
-    expiresAt,
-    expiresInSeconds: TOKEN_TTL_SECONDS,
-  };
+export interface ValidatedToken {
+  /** Stable identifier for the token (constant, not a DB id) */
+  id: string;
+  /** Event type this token authorizes */
+  eventType: AttendanceEventType;
+  /** Expiry timestamp */
+  expiresAt: Date;
+  /** Always null — permanent tokens are never revoked */
+  revokedAt: null;
 }
 
 /**
- * Generate a universal QR token that works for all attendance events.
- * The backend determines the specific event based on the current time
- * in Asia/Phnom_Penh timezone when the token is scanned.
- *
- * We intentionally do NOT revoke previously generated universal tokens here.
- * More than one screen can display the QR (attendance page, QR display
- * station, a second monitor, ...). Revoking on every display request made
- * the QR on the other screens invalid.
+ * Return the two permanent QR tokens (check-in and check-out). These never
+ * change and never expire, so the attendance station displays the same QR
+ * codes forever without refreshing. No database access is required.
  */
-export async function generateUniversalToken(): Promise<GeneratedToken> {
-  return generateAttendanceToken(AttendanceEventType.MORNING_IN);
-}
-
-/**
- * Generate both check-in and check-out QR tokens.
- * @deprecated Use generateUniversalToken instead for single QR code workflow.
- */
-export async function generateCheckInCheckOutTokens(): Promise<{
+export async function getOrCreatePermanentCheckInCheckOutTokens(): Promise<{
   checkIn: GeneratedToken;
   checkOut: GeneratedToken;
 }> {
-  const [checkIn, checkOut] = await Promise.all([
-    generateAttendanceToken(AttendanceEventType.MORNING_IN),
-    generateAttendanceToken(AttendanceEventType.END_OF_DAY_OUT),
-  ]);
-  return { checkIn, checkOut };
+  const expiresInSeconds = Math.max(
+    0,
+    Math.ceil((PERMANENT_TOKEN_EXPIRES_AT.getTime() - Date.now()) / 1000)
+  );
+
+  return {
+    checkIn: {
+      token: PERMANENT_CHECK_IN_TOKEN,
+      eventType: AttendanceEventType.MORNING_IN,
+      category: "check-in",
+      expiresAt: PERMANENT_TOKEN_EXPIRES_AT,
+      expiresInSeconds,
+    },
+    checkOut: {
+      token: PERMANENT_CHECK_OUT_TOKEN,
+      eventType: AttendanceEventType.END_OF_DAY_OUT,
+      category: "check-out",
+      expiresAt: PERMANENT_TOKEN_EXPIRES_AT,
+      expiresInSeconds,
+    },
+  };
 }
 
 /**
- * Validate a raw token against stored hashes.
- * Returns the token record if valid and not expired/revoked, otherwise null.
- * Does NOT consume or revoke the token (multiple employees can use the same QR).
+ * Validate a raw scanned token against the two permanent tokens.
+ * Returns token metadata when it matches one of them, otherwise null.
+ * The token is never consumed, so any number of employees can scan it.
  */
 export async function validateAttendanceToken(
   rawToken: string
-): Promise<{
-  id: string;
-  eventType: AttendanceEventType;
-  expiresAt: Date;
-  revokedAt: Date | null;
-} | null> {
-  const tokenHash = crypto.createHash("sha256").update(rawToken).digest("hex");
-
-  const token = await prisma.attendanceToken.findUnique({
-    where: { tokenHash },
-  });
-
-  if (!token) return null;
-  if (token.revokedAt) return null;
-  if (token.expiresAt < new Date()) return null;
-
-  return {
-    id: token.id,
-    eventType: token.eventType,
-    expiresAt: token.expiresAt,
-    revokedAt: token.revokedAt,
-  };
-}
-
-/**
- * Revoke a token by its hash. Used when a token is replaced or expired.
- */
-export async function revokeAttendanceToken(tokenHash: string): Promise<void> {
-  await prisma.attendanceToken.updateMany({
-    where: { tokenHash },
-    data: { revokedAt: new Date() },
-  });
-}
-
-/**
- * Revoke all tokens for a given event type (e.g., when rotating to the next event).
- */
-export async function revokeTokensForEventType(
-  eventType: AttendanceEventType
-): Promise<void> {
-  await prisma.attendanceToken.updateMany({
-    where: { eventType, revokedAt: null },
-    data: { revokedAt: new Date() },
-  });
-}
-
-/**
- * Get the currently active (non-expired, non-revoked) token for an event type.
- */
-export async function getActiveTokenForEvent(
-  eventType: AttendanceEventType
-): Promise<{
-  id: string;
-  eventType: AttendanceEventType;
-  expiresAt: Date;
-} | null> {
-  const token = await prisma.attendanceToken.findFirst({
-    where: {
-      eventType,
+): Promise<ValidatedToken | null> {
+  if (rawToken === PERMANENT_CHECK_IN_TOKEN) {
+    return {
+      id: CHECK_IN_TOKEN_ID,
+      eventType: AttendanceEventType.MORNING_IN,
+      expiresAt: PERMANENT_TOKEN_EXPIRES_AT,
       revokedAt: null,
-      expiresAt: { gt: new Date() },
-    },
-    orderBy: { createdAt: "desc" },
-  });
+    };
+  }
 
-  if (!token) return null;
-
-  return {
-    id: token.id,
-    eventType: token.eventType,
-    expiresAt: token.expiresAt,
-  };
-}
-
-/**
- * Clean up expired tokens. Can be called periodically.
- */
-export async function cleanupExpiredTokens(): Promise<number> {
-  const result = await prisma.attendanceToken.updateMany({
-    where: {
-      expiresAt: { lt: new Date() },
+  if (rawToken === PERMANENT_CHECK_OUT_TOKEN) {
+    return {
+      id: CHECK_OUT_TOKEN_ID,
+      eventType: AttendanceEventType.END_OF_DAY_OUT,
+      expiresAt: PERMANENT_TOKEN_EXPIRES_AT,
       revokedAt: null,
-    },
-    data: { revokedAt: new Date() },
-  });
-  return result.count;
+    };
+  }
+
+  return null;
 }
+
+/** Exposed for callers that need the raw permanent tokens (e.g. display pages). */
+export const PERMANENT_TOKENS = {
+  checkIn: PERMANENT_CHECK_IN_TOKEN,
+  checkOut: PERMANENT_CHECK_OUT_TOKEN,
+} as const;

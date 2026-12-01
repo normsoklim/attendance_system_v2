@@ -2,6 +2,7 @@
 import {
   sendTelegramMessage,
   sendTelegramDirectMessage,
+  sendTelegramDirectPhoto,
   type TelegramInlineKeyboard,
 } from "./telegram.client";
 import {
@@ -100,6 +101,37 @@ export async function sendAttendanceReminderTelegram(params: {
   }
 
   return sendTelegramDirectMessage("attendance", params.chatId, lines.join("\n"));
+}
+
+/**
+ * Send an attendance QR code (as a PNG image) straight to a staff member's own
+ * Telegram chat. Triggered manually by an admin / HR / boss / super admin from
+ * the staff directory so an employee who forgot to check in / out can scan the
+ * code from their phone.
+ *
+ * Returns `true` when Telegram delivered the photo and `false` otherwise (e.g.
+ * the employee has never opened a conversation with the attendance bot). Never
+ * throws.
+ */
+export async function sendAttendanceQrTelegram(params: {
+  chatId: string;
+  staffName: string;
+  eventTypeLabel: string;
+  qrPng: Buffer;
+  appUrl?: string;
+}): Promise<boolean> {
+  const appUrl = params.appUrl || process.env.NEXT_PUBLIC_APP_URL || "";
+  const caption = [
+    `🔳 <b>Attendance QR Code</b>`,
+    ``,
+    `Hi ${escapeHtml(params.staffName)},`,
+    `Here is your <b>${escapeHtml(params.eventTypeLabel)}</b> QR code.`,
+    ``,
+    `Scan it to record your attendance.`,
+    ...(appUrl ? [``, `👉 <a href="${escapeHtml(appUrl)}">Open Attendance App</a>`] : []),
+  ].join("\n");
+
+  return sendTelegramDirectPhoto("attendance", params.chatId, params.qrPng, caption);
 }
 
 /** Minimal HTML escaping for values interpolated into Telegram HTML messages. */

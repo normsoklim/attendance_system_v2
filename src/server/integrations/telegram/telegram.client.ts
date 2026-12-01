@@ -181,6 +181,69 @@ export async function sendTelegramDirectMessage(
 }
 
 /**
+ * Send a PNG image (e.g. an attendance QR code) directly to a specific Telegram
+ * chat (a staff member's own chat id). Used by the "send QR to Telegram" action
+ * so an employee who forgot to check in / out can scan the code from their phone.
+ *
+ * Uses the given bot's token (attendance QR codes use the attendance bot), so
+ * the recipient must have started a conversation with THAT bot for Telegram to
+ * deliver it.
+ *
+ * Returns `true` when Telegram accepted the photo, `false` otherwise. Never
+ * throws, so a single bad recipient cannot abort a whole run.
+ */
+export async function sendTelegramDirectPhoto(
+  bot: TelegramBot,
+  chatId: string,
+  photo: Buffer,
+  caption?: string,
+): Promise<boolean> {
+  const resolved = resolveTelegramBot(bot);
+  if (!resolved || !chatId || !photo?.length) return false;
+  const { token } = resolved;
+
+  try {
+    const form = new FormData();
+    form.append("chat_id", chatId);
+    if (caption) {
+      form.append("caption", caption);
+      form.append("parse_mode", "HTML");
+    }
+    form.append(
+      "photo",
+      new Blob([new Uint8Array(photo)], { type: "image/png" }),
+      "attendance-qr.png",
+    );
+
+    const response = await fetch(`${TELEGRAM_API}/bot${token}/sendPhoto`, {
+      method: "POST",
+      body: form,
+      cache: "no-store",
+      signal: AbortSignal.timeout(15000),
+    });
+
+    if (!response.ok) {
+      let detail = "";
+      try {
+        const body = (await response.json()) as { description?: string };
+        detail = body.description ? ` (${body.description})` : "";
+      } catch {
+        // ignore non-JSON error body
+      }
+      console.warn(
+        `[telegram.client] Direct photo to ${chatId} via ${bot} bot failed: ${response.status}${detail}`,
+      );
+      return false;
+    }
+
+    return true;
+  } catch (error) {
+    console.warn(`[telegram.client] Direct photo to ${chatId} via ${bot} bot threw:`, error);
+    return false;
+  }
+}
+
+/**
  * Answer a callback query (button tap) so the client stops showing a spinner.
  * Must use the same bot that received the tap.
  */

@@ -14,7 +14,7 @@ import type { AttendanceSnapshot, EmployeeType, EmploymentStatus, SessionUser, S
 import { staffKeys } from "../staff.keys";
 import { useStaff } from "../hooks/use-staff";
 import { dialog } from "@/components/common/dialog-manager";
-import { Trash2, Edit2, X, LayoutGrid, List, Eye, Search } from "lucide-react";
+import { Trash2, Edit2, X, LayoutGrid, List, Eye, Search, Send } from "lucide-react";
 
 type Translate = (key: TranslationKey) => string;
 
@@ -120,6 +120,10 @@ function calcPermissionAllowance(t: Translate) {
 }
 
 function isEarlyCheckout(record: AttendanceSnapshot["records"][number]) {
+  // An approved attendance correction (or a manual status change) can set the
+  // status to "early_leave" without an early endOut timestamp, so honour the
+  // status first — otherwise the Early count in the detail view misses it.
+  if (record.status === "early_leave") return true;
   if (!record.checkOut) return false;
   if (record.note === "Early check out" || record.note?.includes("out-Early")) return true;
   return minutesFromTime(record.checkOut) < minutesFromTime(WORK_RULES.end);
@@ -507,6 +511,7 @@ function computeStaffMonthStats(
     joinDate,
     records: snapshot.records,
     permissions: snapshot.permissions ?? [],
+    corrections: snapshot.corrections ?? [],
     period: selectedMonth,
     todayStr,
     isPastCutoffToday,
@@ -664,7 +669,7 @@ const ATTENDANCE_STATUS_OPTIONS: { value: AttendanceStatusKey; labelKey: Transla
 
 export default function StaffPage() {
   const { t } = useLanguage();
-  const { currentUser, snapshot } = useSession();
+  const { currentUser, snapshot, refresh } = useSession();
   const searchParams = useSearchParams();
   const searchParam = searchParams.get("search") || "";
   const [selectedMonth, setSelectedMonth] = useState(currentMonth());
@@ -675,6 +680,7 @@ export default function StaffPage() {
   const [viewMode, setViewMode] = useState<StaffViewMode>("list");
   const [staffSearch, setStaffSearch] = useState(searchParam);
   const [savingStatusId, setSavingStatusId] = useState<string | null>(null);
+  const [sendingQrId, setSendingQrId] = useState<string | null>(null);
   const [staffPage, setStaffPage] = useState(1);
 
   const queryClient = useQueryClient();
@@ -700,6 +706,18 @@ export default function StaffPage() {
       setShowLoader(false);
     }
   }, [staffIsLoading, canSeeStaffLoader]);
+
+  // Refresh the cached attendance snapshot once on mount so the latest approved
+  // corrections (which mutate the underlying Attendance rows) are reflected in
+  // the early / late counts shown on the cards and in the "view detail" modal.
+  // Without this the page reads a stale localStorage snapshot from before the
+  // correction was approved, so the corrected early/late status is not counted.
+  const hasRefreshedSnapshot = useRef(false);
+  useEffect(() => {
+    if (hasRefreshedSnapshot.current) return;
+    hasRefreshedSnapshot.current = true;
+    void refresh({ scope: "full" });
+  }, [refresh]);
 
   // Keep the page search in sync when a staff member is opened from the topbar search.
   useEffect(() => {
@@ -865,6 +883,70 @@ export default function StaffPage() {
         text: t("staff.removeFailedText"),
         confirmButtonColor: "#086444",
       });
+    }
+  }
+
+  /**
+   * Push an attendance QR code to the employee's own Telegram chat. The admin /
+   * HR / boss / super admin first chooses whether to send the Check-In or the
+   * Check-Out QR. Only enabled for an employee with an active Telegram
+   * connection; the server re-checks the actor role and connection.
+   */
+  async function sendQrToTelegram(staff: StaffMember) {
+    if (!canViewAllStaff) return;
+    if (!staff.telegramConnected && !staff.email) {
+      void dialog.show({
+        icon: "warning",
+        title: t("staff.sendQrNoChannel"),
+        text: t("staff.sendQrNoChannel"),
+        confirmButtonColor: "#086444",
+      });
+      return;
+    }
+
+    // Ask which QR to send: confirm = Check-In, deny = Check-Out.
+    const choice = await dialog.show({
+      icon: "info",
+      title: t("staff.sendQrChooseTitle"),
+      text: t("staff.sendQrChooseText"),
+      showCancelButton: true,
+      showDenyButton: true,
+      confirmButtonText: t("staff.sendQrCheckIn"),
+      denyButtonText: t("staff.sendQrCheckOut"),
+      cancelButtonText: t("staff.cancel"),
+      confirmButtonColor: "#2563eb",
+      denyButtonColor: "#0088cc",
+      cancelButtonColor: "#6b7280",
+    });
+    if (!choice.isConfirmed && !choice.isDenied) return; // cancelled
+    const category = choice.isConfirmed ? "check-in" : "check-out";
+
+    setSendingQrId(staff.id);
+    try {
+      const res = await fetch("/api/v1/attendance/send-qr-telegram", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ staffId: staff.id, category }),
+      });
+      const data = (await res.json().catch(() => ({})) as { error?: string });
+      if (!res.ok) throw new Error(data.error || t("staff.sendQrFailedText"));
+      void dialog.show({
+        icon: "success",
+        title: t("staff.sendQrTitle"),
+        text: t("staff.sendQrText"),
+        confirmButtonColor: "#086444",
+        timer: 1800,
+        timerProgressBar: true,
+      });
+    } catch (err) {
+      void dialog.show({
+        icon: "error",
+        title: t("staff.sendQrFailed"),
+        text: err instanceof Error && err.message ? err.message : t("staff.sendQrFailedText"),
+        confirmButtonColor: "#086444",
+      });
+    } finally {
+      setSendingQrId(null);
     }
   }
 
@@ -1110,6 +1192,15 @@ export default function StaffPage() {
                     </div>
                     <div style={{ display: "flex", alignItems: "center", gap: "0.35rem" }}>
                       <button
+                        onClick={() => void sendQrToTelegram(staff)}
+                        disabled={sendingQrId === staff.id}
+                        title={staff.telegramConnected || staff.email ? t("staff.sendQr") : t("staff.sendQrNoChannel")}
+                        aria-label={`${t("staff.sendQr")} ${staff.name}`}
+                        style={{ display: "flex", alignItems: "center", justifyContent: "center", width: 30, height: 30, color: "#fff", background: staff.telegramConnected ? "#0088cc" : staff.email ? "#0891b2" : "#9ca3af", border: "none", borderRadius: 8, cursor: sendingQrId === staff.id ? "wait" : "pointer", padding: 0, opacity: sendingQrId === staff.id ? 0.6 : 1 }}
+                      >
+                        <Send size={15} />
+                      </button>
+                      <button
                         onClick={() => setDetailStaff(staff)}
                         title={t("staff.viewDetails")}
                         aria-label={`${t("staff.viewDetails")} ${staff.name}`}
@@ -1256,12 +1347,12 @@ export default function StaffPage() {
                       <th>{t("staff.thPermission")}</th>
                       <th>{t("staff.thEdit")}</th>
                       <th>{t("staff.thDetails")}</th>
+                      <th>{t("staff.sendQr")}</th>
                       <th>{t("staff.thRemove")}</th>
                     </tr>
                   </thead>
                   <tbody>
                     {paginatedStaffRows.map(({ staff, stats }) => {
-                      const yearStats = computeStaffMonthStats(staff, snapshot, currentYear, todayStr, isPastCutoffToday, t);
                       return (
                         <tr key={staff.id}>
                           <td>
@@ -1311,9 +1402,9 @@ export default function StaffPage() {
                             <td key={o.value}>
                               <span
                                 className={`pill ${o.pill}`}
-                                title={`${attendanceCount(yearStats, o.value)} ${t(o.labelKey)}`}
+                                title={`${attendanceCount(stats, o.value)} ${t(o.labelKey)}`}
                               >
-                                {attendanceCount(yearStats, o.value)}
+                                {attendanceCount(stats, o.value)}
                               </span>
                             </td>
                           ))}
@@ -1342,6 +1433,17 @@ export default function StaffPage() {
                               aria-label={`${t("staff.viewDetails")} ${staff.name}`}
                             >
                               <Eye size={15} />
+                            </button>
+                          </td>
+                          <td>
+                            <button
+                              onClick={() => void sendQrToTelegram(staff)}
+                              disabled={sendingQrId === staff.id}
+                              style={{ display: "flex", alignItems: "center", justifyContent: "center", width: 30, height: 30, color: "#fff", background: staff.telegramConnected ? "#0088cc" : staff.email ? "#0891b2" : "#9ca3af", border: "none", borderRadius: 8, cursor: sendingQrId === staff.id ? "wait" : "pointer", padding: 0, opacity: sendingQrId === staff.id ? 0.6 : 1 }}
+                              title={staff.telegramConnected || staff.email ? t("staff.sendQr") : t("staff.sendQrNoChannel")}
+                              aria-label={`${t("staff.sendQr")} ${staff.name}`}
+                            >
+                              <Send size={15} />
                             </button>
                           </td>
                           <td>

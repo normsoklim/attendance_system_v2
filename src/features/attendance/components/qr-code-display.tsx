@@ -2,7 +2,7 @@
 
 import Image from "next/image";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { QrCode, RefreshCw, Clock, ScanLine, AlertCircle, Radio } from "lucide-react";
+import { QrCode, ScanLine, AlertCircle, Radio, Infinity as InfinityIcon } from "lucide-react";
 import QRCode from "qrcode";
 import { buildAttendanceScanUrl } from "@/features/attendance/utils/scan-url";
 
@@ -21,9 +21,6 @@ export interface QrCodeDisplayProps {
 
 type Category = "check-in" | "check-out";
 
-const REFRESH_BEFORE_SECONDS = 30;
-const TICK_INTERVAL_MS = 1000;
-
 const EVENT_LABELS: Record<string, string> = {
   MORNING_IN: "Morning Check-In",
   LUNCH_OUT: "Lunch Check-Out",
@@ -31,36 +28,18 @@ const EVENT_LABELS: Record<string, string> = {
   END_OF_DAY_OUT: "End-of-Day Check-Out",
 };
 
-function secondsUntil(expiresAt: string | undefined, now: number): number | null {
-  if (!expiresAt) return null;
-  return Math.max(0, Math.ceil((new Date(expiresAt).getTime() - now) / 1000));
-}
-
-function formatTime(seconds: number | null) {
-  if (seconds === null || seconds === undefined) return "--:--";
-  const minutes = Math.floor(seconds / 60);
-  const secs = seconds % 60;
-  return `${minutes.toString().padStart(2, "0")}:${secs.toString().padStart(2, "0")}`;
-}
-
 function QrCard({
   variant,
   data,
   qrDataUrl,
-  remaining,
 }: {
   variant: Category;
   data: QrTokenData;
   qrDataUrl: string | null;
-  remaining: number | null;
 }) {
   const isCheckIn = variant === "check-in";
   const label = isCheckIn ? "Check-In" : "Check-Out";
   const scanHint = isCheckIn ? "Scan to check in" : "Scan to check out";
-  const total = data.expiresInSeconds || 60;
-  const progress =
-    remaining === null ? 100 : Math.max(0, Math.min(100, (remaining / total) * 100));
-  const isExpiring = remaining !== null && remaining <= REFRESH_BEFORE_SECONDS;
 
   return (
     <div className={`qrd-card qrd-card--${variant}`}>
@@ -91,13 +70,9 @@ function QrCard({
         {scanHint}
       </span>
 
-      <div className={`qrd-countdown${isExpiring ? " is-expiring" : ""}`}>
-        <Clock size={15} />
-        <span>Refreshes in</span>
-        <span className="qrd-countdown-time">{formatTime(remaining)}</span>
-      </div>
-      <div className="qrd-progress" aria-hidden="true">
-        <span style={{ width: `${progress}%` }} />
+      <div className="qrd-countdown">
+        <InfinityIcon size={15} />
+        <span>Permanent · never expires</span>
       </div>
     </div>
   );
@@ -134,8 +109,6 @@ export function QrCodeDisplay({ initialData }: QrCodeDisplayProps) {
     checkOut: string | null;
   }>({ checkIn: null, checkOut: null });
   const [error, setError] = useState<string | null>(null);
-  const [now, setNow] = useState(() => Date.now());
-  const [refreshing, setRefreshing] = useState(false);
 
   const refreshingRef = useRef(false);
   const initializedRef = useRef(false);
@@ -160,10 +133,11 @@ export function QrCodeDisplay({ initialData }: QrCodeDisplayProps) {
     [buildScanUrl],
   );
 
-  const refreshTokens = useCallback(async () => {
+  // Load the (permanent) tokens once. The QR codes never change, so there is
+  // no auto-refresh / countdown — the same two codes are shown forever.
+  const loadTokens = useCallback(async () => {
     if (refreshingRef.current) return;
     refreshingRef.current = true;
-    setRefreshing(true);
 
     try {
       const response = await fetch("/api/v1/attendance/qr/display", {
@@ -184,24 +158,16 @@ export function QrCodeDisplay({ initialData }: QrCodeDisplayProps) {
 
       setTokens({ checkIn: data.checkIn, checkOut: data.checkOut });
       setQrDataUrls({ checkIn: checkInUrl, checkOut: checkOutUrl });
-      setNow(Date.now());
       setError(null);
     } catch (err) {
-      console.error("[qr-code-display] Refresh failed:", err);
+      console.error("[qr-code-display] Load failed:", err);
       setError(
-        err instanceof Error ? err.message : "Failed to refresh attendance QR codes.",
+        err instanceof Error ? err.message : "Failed to load attendance QR codes.",
       );
     } finally {
       refreshingRef.current = false;
-      setRefreshing(false);
     }
   }, [generateQR]);
-
-  // Keep the countdowns moving.
-  useEffect(() => {
-    const timer = window.setInterval(() => setNow(Date.now()), TICK_INTERVAL_MS);
-    return () => window.clearInterval(timer);
-  }, []);
 
   // Initial load: use server-rendered tokens when available, otherwise fetch.
   useEffect(() => {
@@ -209,12 +175,11 @@ export function QrCodeDisplay({ initialData }: QrCodeDisplayProps) {
     initializedRef.current = true;
 
     if (!initialData) {
-      void refreshTokens();
+      void loadTokens();
       return;
     }
 
     setTokens(initialData);
-    setNow(Date.now());
     Promise.all([
       generateQR(initialData.checkIn.token, initialData.checkIn.category),
       generateQR(initialData.checkOut.token, initialData.checkOut.category),
@@ -226,29 +191,7 @@ export function QrCodeDisplay({ initialData }: QrCodeDisplayProps) {
         console.error("[qr-code-display] Could not render initial QR codes:", err);
         setError("Could not render the attendance QR codes.");
       });
-  }, [generateQR, initialData, refreshTokens]);
-
-  const remainingCheckIn = secondsUntil(tokens.checkIn?.expiresAt, now);
-  const remainingCheckOut = secondsUntil(tokens.checkOut?.expiresAt, now);
-
-  // Refresh shortly before the tokens expire so the displayed QR never dies.
-  useEffect(() => {
-    if (!tokens.checkIn || !tokens.checkOut) return;
-    const soonest = Math.min(
-      remainingCheckIn ?? Number.POSITIVE_INFINITY,
-      remainingCheckOut ?? Number.POSITIVE_INFINITY,
-    );
-
-    if (soonest <= REFRESH_BEFORE_SECONDS) {
-      void refreshTokens();
-    }
-  }, [
-    remainingCheckIn,
-    remainingCheckOut,
-    refreshTokens,
-    tokens.checkIn,
-    tokens.checkOut,
-  ]);
+  }, [generateQR, initialData, loadTokens]);
 
   if (error && (!tokens.checkIn || !tokens.checkOut)) {
     return (
@@ -258,7 +201,7 @@ export function QrCodeDisplay({ initialData }: QrCodeDisplayProps) {
           <span>{error}</span>
           <button
             type="button"
-            onClick={() => void refreshTokens()}
+            onClick={() => void loadTokens()}
             className="qrd-error-retry"
           >
             Retry
@@ -293,7 +236,7 @@ export function QrCodeDisplay({ initialData }: QrCodeDisplayProps) {
         </p>
         <span className="qrd-live">
           <Radio size={14} />
-          Live · codes refresh automatically
+          Live · permanent QR codes
         </span>
       </header>
 
@@ -303,7 +246,7 @@ export function QrCodeDisplay({ initialData }: QrCodeDisplayProps) {
           <span>{error}</span>
           <button
             type="button"
-            onClick={() => void refreshTokens()}
+            onClick={() => void loadTokens()}
             className="qrd-error-retry"
           >
             Retry
@@ -316,29 +259,18 @@ export function QrCodeDisplay({ initialData }: QrCodeDisplayProps) {
           variant="check-in"
           data={tokens.checkIn}
           qrDataUrl={qrDataUrls.checkIn}
-          remaining={remainingCheckIn}
         />
         <QrCard
           variant="check-out"
           data={tokens.checkOut}
           qrDataUrl={qrDataUrls.checkOut}
-          remaining={remainingCheckOut}
         />
       </div>
 
       <footer className="qrd-footer">
-        <button
-          type="button"
-          onClick={() => void refreshTokens()}
-          className="qrd-refresh-btn"
-          disabled={refreshing}
-        >
-          <RefreshCw size={16} className={refreshing ? "qrd-refresh-spin" : undefined} />
-          {refreshing ? "Refreshing…" : "Refresh QR codes"}
-        </button>
         <p className="qrd-note">
-          <Clock size={13} />
-          QR codes auto-refresh {REFRESH_BEFORE_SECONDS} seconds before expiry
+          <InfinityIcon size={13} />
+          These two QR codes are permanent and never expire
         </p>
       </footer>
     </div>

@@ -131,10 +131,15 @@ export async function GET(request: Request) {
       // Skip if already has an attendance record for today
       const existingAttendance = user.attendances[0];
       if (existingAttendance) {
-        // Check if they have a morning check-in
-        const hasMorningIn = existingAttendance.events.some(
-          (e) => e.eventType === "MORNING_IN"
-        );
+        // Check if they have a morning check-in. A check-in can be recorded either
+        // as a MORNING_IN event row (QR / quick / face flows) OR only on the legacy
+        // `morningIn` timestamp field (older check-in flow that does not write an
+        // event row). Both mean the employee has checked in, so both must be
+        // honoured here — otherwise a staff member who checked in during the
+        // morning is wrongly flipped to ABSENT at the 09:00 cutoff.
+        const hasMorningIn =
+          !!existingAttendance.morningIn ||
+          existingAttendance.events.some((e) => e.eventType === "MORNING_IN");
         if (hasMorningIn) continue; // Already checked in
         // If no morning check-in but record exists, mark absent
         if (existingAttendance.status !== AttendanceStatus.ABSENT) {

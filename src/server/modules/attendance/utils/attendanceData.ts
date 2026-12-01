@@ -1,7 +1,7 @@
 // src/server/modules/attendance/utils/attendanceData.ts
 import { getKhmerHolidays, type KhmerHoliday } from "khmer-chhankitek-calendar";
-import type { AttendanceRecord, StaffMember } from "@/shared/types";
-import { isEligibleWorkingDay } from "../../permissions/leaveBalance";
+import type { AttendanceAction, AttendanceRecord, StaffMember } from "@/shared/types";
+import { eachDateKey, isEligibleWorkingDay } from "../../permissions/leaveBalance";
 
 export const WORK_RULES = {
   start: "08:00",
@@ -35,6 +35,16 @@ export function getKhmerPublicHolidaysForYear(year: number): KhmerHoliday[] {
 /** Set of official public-holiday date keys (`YYYY-MM-DD`) for a year. */
 export function getPublicHolidayKeys(year: number): Set<string> {
   return new Set(getKhmerPublicHolidaysForYear(year).map((holiday) => holiday.date));
+}
+
+/**
+ * Set of every non-working Khmer holiday date key (`YYYY-MM-DD`) for a year —
+ * public, religious, and traditional/lunar (e.g. Khmer New Year, Pchum Ben,
+ * Visakha Bochea). Used so none of these official days off are ever counted as
+ * an absence.
+ */
+export function getNonWorkingHolidayKeys(year: number): Set<string> {
+  return new Set(getKhmerHolidaysForYear(year).map((holiday) => holiday.date));
 }
 
 export function isKhmerPublicHoliday(dateIso: string): KhmerHoliday | null {
@@ -146,6 +156,46 @@ export function getLateMinutes(time: string): number {
   return Math.max(0, minutesFromTime(time) - minutesFromTime(WORK_RULES.onTimeUntil));
 }
 
+/**
+ * Per-event timing status, mirroring the "Attendance Rules" table on the
+ * Schedules screen. Each of the four daily events has an Early / Normal / Late
+ * band; the Normal band is the on-time window and Early/Late fall outside it.
+ *
+ *   morningIn   Normal 07:50–08:10  (Early < 07:50, Late > 08:10)
+ *   lunchOut    Normal 11:50–12:10  (Early < 11:50, Late > 12:10)
+ *   afternoonIn Normal 12:50–13:10  (Early < 12:50, Late > 13:10)
+ *   endOut      Normal 16:50–17:10  (Early < 16:50, Late > 17:10)
+ */
+export type AttendanceTimingStatus = "early" | "normal" | "late";
+
+/** Normal (on-time) window [start, end] in minutes-since-midnight per event. */
+const EVENT_TIMING_NORMAL_BANDS: Record<
+  AttendanceAction,
+  { normalStart: number; normalEnd: number }
+> = {
+  morningIn: { normalStart: 7 * 60 + 50, normalEnd: 8 * 60 + 10 },
+  lunchOut: { normalStart: 11 * 60 + 50, normalEnd: 12 * 60 + 10 },
+  afternoonIn: { normalStart: 12 * 60 + 50, normalEnd: 13 * 60 + 10 },
+  endOut: { normalStart: 16 * 60 + 50, normalEnd: 17 * 60 + 10 },
+};
+
+/**
+ * Classify a recorded event time as Early / Normal / Late according to the
+ * schedule Attendance Rules. Returns null when the time is missing/unparseable.
+ */
+export function getEventTimingStatus(
+  event: AttendanceAction,
+  time?: string | null
+): AttendanceTimingStatus | null {
+  const minutes = toMinutesFlexible(time);
+  if (minutes == null) return null;
+  const band = EVENT_TIMING_NORMAL_BANDS[event];
+  if (!band) return null;
+  if (minutes < band.normalStart) return "early";
+  if (minutes > band.normalEnd) return "late";
+  return "normal";
+}
+
 export function formatCheckInLabel(time: string): string {
   const status = getStatusForCheckIn(time);
   if (status === "early") return "Early check in";
@@ -201,14 +251,26 @@ export type AbsencePermissionLike = {
 };
 
 /**
+ * Minimal correction shape needed to detect rejected join-event requests. A
+ * join-event / official-work day whose correction was rejected is NOT excused
+ * and must count as an absence.
+ */
+export type AbsenceCorrectionLike = {
+  staffId: string;
+  date: string;
+  status: string;
+  reason?: string | null;
+};
+
+/**
  * The exact set of absence dates the staff UI shows, as a sorted-free list.
  *
  * A day counts as absent when it is a recorded day anywhere in the system, the
  * employee has no record for it, it is on/after their absence-counting start,
  * it is not today-before-the-cutoff, it is not covered by an approved leave,
- * it is not a join-event day, and it is an eligible working day (Mon–Fri and
- * not an official public holiday). Explicit `absent` records are included only
- * when they fall on an eligible working day.
+ * it is not a join-event / official-work day (full OR half day), and it is an
+ * eligible working day (Mon–Fri and not an official public holiday). Explicit
+ * `absent` records are included only when they fall on an eligible working day.
  *
  * The same function powers the client's "Absent" column and the server's
  * permission balance, so the two can never drift apart.
@@ -218,6 +280,7 @@ export function computeAbsentDates(params: {
   joinDate: string;
   records: AbsenceRecordLike[];
   permissions: AbsencePermissionLike[];
+  corrections?: AbsenceCorrectionLike[];
   period: string;
   todayStr: string;
   isPastCutoffToday: boolean;
@@ -242,15 +305,35 @@ export function computeAbsentDates(params: {
     .sort((a, b) => a.localeCompare(b))[0];
   const absenceStart = params.absenceStart || firstRecordedDate || joinDate;
 
-  // Official public holidays for the period's year (used to skip non-working
-  // days). Callers may pass a pre-computed set to avoid recomputation.
+  // Official non-working holidays for the period's year — public, religious and
+  // traditional/lunar (e.g. Khmer New Year, Pchum Ben). These are never counted
+  // as absences. Callers may pass a pre-computed set to avoid recomputation.
   const holidays = params.holidays
-    ?? getPublicHolidayKeys(Number(period.slice(0, 4)));
+    ?? getNonWorkingHolidayKeys(Number(period.slice(0, 4)));
 
-  // A "Join Event" day is a working day for the employee and must never count
-  // as absent (no permission deduction), even if an absent row also exists.
+  // A rejected join-event / official-work correction does NOT excuse the day —
+  // it must be counted as an absence. Only event/half-day requests are relevant
+  // (a rejected time correction is unrelated to attendance status).
+  const rejectedEventDays = new Set(
+    (params.corrections ?? [])
+      .filter((c) =>
+        c.staffId === staffId
+        && c.status === "rejected"
+        && !!c.reason
+        && c.reason.toLowerCase().startsWith("joined event"))
+      .map((c) => c.date),
+  );
+
+  // A "Join Event" / official-work day (full day = joined_event, or half day =
+  // half_day) is a working day for the employee and must never count as absent
+  // (no permission deduction), even if an absent row also exists — UNLESS its
+  // correction request was rejected, in which case it is treated as absent.
   const joinEventDays = new Set(
-    allRecords.filter((r) => r.status === "joined_event").map((r) => r.date as string),
+    allRecords
+      .filter((r) =>
+        (r.status === "joined_event" || r.status === "half_day")
+        && !rejectedEventDays.has(r.date as string))
+      .map((r) => r.date as string),
   );
 
   const absentDates: string[] = allRecords
@@ -271,6 +354,42 @@ export function computeAbsentDates(params: {
       );
       if (!hadApprovedLeave) absentDates.push(dayStr);
     }
+  });
+
+  // Rejected join-event / official-work days count as absences (they have a
+  // joined_event/half_day row, so the system-day loop above skips them).
+  rejectedEventDays.forEach((dayStr) => {
+    if (!dayStr) return;
+    if (!dayStr.startsWith(period)) return;
+    if (absenceStart && dayStr < absenceStart) return;
+    if (dayStr === todayStr && !isPastCutoffToday) return;
+    if (!absentDates.includes(dayStr)) absentDates.push(dayStr);
+  });
+
+  // Permission (leave) requests: an APPROVED request always excuses the day(s),
+  // while a REJECTED request does NOT — those days count as absences. The
+  // system-day loop above already covers recorded days; this also catches
+  // rejected-leave days that have no attendance record anywhere.
+  const approvedLeaveDays = new Set<string>();
+  const rejectedLeaveDays = new Set<string>();
+  for (const p of permissions) {
+    if (p.staffId !== staffId) continue;
+    const target = p.status === "approved"
+      ? approvedLeaveDays
+      : p.status === "rejected"
+        ? rejectedLeaveDays
+        : null;
+    if (!target) continue;
+    for (const dayStr of eachDateKey(p.fromDate, p.toDate)) target.add(dayStr);
+  }
+  rejectedLeaveDays.forEach((dayStr) => {
+    if (!dayStr || !dayStr.startsWith(period)) return;
+    if (approvedLeaveDays.has(dayStr)) return;
+    if (absenceStart && dayStr < absenceStart) return;
+    if (dayStr === todayStr && !isPastCutoffToday) return;
+    if (uniqueRecordedDays.has(dayStr)) return;
+    if (joinEventDays.has(dayStr)) return;
+    if (!absentDates.includes(dayStr)) absentDates.push(dayStr);
   });
 
   // Final guard: never count weekends / public holidays, even if an explicit

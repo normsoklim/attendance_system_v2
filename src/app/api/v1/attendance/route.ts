@@ -70,6 +70,7 @@ function publicAttendanceNote(note?: string | null) {
 function publicRecord(record: {
   id: string;
   userId: string;
+  workDate?: Date | null;
   morningIn?: Date | null;
   lunchOut?: Date | null;
   afternoonIn?: Date | null;
@@ -95,10 +96,14 @@ function publicRecord(record: {
     checkOut: endOut,
     status: publicAttendanceStatus(record.status),
     note: publicAttendanceNote(record.note),
+    // The attendance day is the work date the row belongs to, NOT when the row
+    // was inserted. Using createdAt could attribute a record to the wrong day
+    // (e.g. a row created around midnight or backfilled later), which made the
+    // employee's real work day look empty and counted them as absent.
     date: new Intl.DateTimeFormat("en-CA", {
       timeZone: "Asia/Phnom_Penh",
       year: "numeric", month: "2-digit", day: "2-digit",
-    }).format(record.createdAt),
+    }).format(record.workDate ?? record.createdAt),
   };
 }
 
@@ -202,6 +207,7 @@ async function publicSnapshot(scope: "startup" | "full" = "full") {
       select: {
         id: true,
         userId: true,
+        workDate: true,
         morningIn: true,
         lunchOut: true,
         afternoonIn: true,
