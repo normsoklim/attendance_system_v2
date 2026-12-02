@@ -174,14 +174,28 @@ export default function DashboardLayout({
   // (e.g. first login where the login response did not include a snapshot).
   // Without this, the dashboard page stays blank because DashboardPage guards
   // on !snapshot and returns null.
+  //
+  // A ref guard ensures only ONE full refresh is started for the initial load.
+  // Without it this effect can fire more than once for the same login (React
+  // StrictMode double-invokes effects in dev, and `refresh` gets a new identity
+  // when `snapshotScope` flips "startup" -> "full"), and each extra run toggles
+  // the shared `loading` flag — making the data loader flash on/off/on, i.e.
+  // "loading twice". The guard resets on logout so a later re-login still loads.
+  const initialSnapshotLoadStarted = useRef(false);
   useEffect(() => {
-    if (currentUser && !snapshot) {
-      refresh({ scope: "full", showLoader: true }).finally(() => {
+    if (!currentUser) {
+      initialSnapshotLoadStarted.current = false;
+      return;
+    }
+    if (snapshot || initialSnapshotLoadStarted.current) return;
+    initialSnapshotLoadStarted.current = true;
+    refresh({ scope: "full", showLoader: true })
+      .finally(() => {
         hasInitialLoaded.current = true;
-      }).catch(() => {
+      })
+      .catch(() => {
         hasInitialLoaded.current = true;
       });
-    }
   }, [currentUser, snapshot, refresh]);
 
   // Session keep-alive on focus/click
@@ -210,16 +224,6 @@ export default function DashboardLayout({
     }
   }, [currentUser, setLoading]);
 
-  useEffect(() => {
-    if (currentUser && !snapshot) {
-      refresh({ scope: "full", showLoader: true }).finally(() => {
-        hasInitialLoaded.current = true;
-      }).catch(() => {
-        hasInitialLoaded.current = true;
-      });
-    }
-  }, [currentUser, snapshot, refresh]);
-
 
   function onNavigate(page: PageType, options?: { search?: string }) {
     if (page === currentPage && !options?.search) return;
@@ -231,15 +235,6 @@ export default function DashboardLayout({
     }
   }
 
-  // While session is still loading (null on first render), show a loader
-  if (currentUser === null) {
-    return (
-      <main className="system-loader-shell" style={{ background: "#ffffff" }}>
-        <GlobalLoading loading={true} message={t("shell.loadingSession")} />
-      </main>
-    );
-  }
-
   if (loadError) {
     return (
       <main className="system-loader-shell">
@@ -248,6 +243,22 @@ export default function DashboardLayout({
         <button className="btn" type="button" onClick={() => refresh({ showLoader: true })}>
           {t("shell.retry")}
         </button>
+      </main>
+    );
+  }
+
+  // Show a SINGLE full-screen loader until BOTH the session and its data
+  // snapshot are ready. Previously the global "loading session" overlay was
+  // shown first (currentUser === null) and was then followed by a second
+  // "loading data" overlay inside the main panel — so after login the system
+  // appeared to load twice. Collapsing them into one overlay fixes that.
+  if (currentUser === null || !snapshot) {
+    return (
+      <main className="system-loader-shell" style={{ background: "#ffffff" }}>
+        <GlobalLoading
+          loading={true}
+          message={currentUser === null ? t("shell.loadingSession") : t("shell.loadingData")}
+        />
       </main>
     );
   }
@@ -279,11 +290,7 @@ export default function DashboardLayout({
       />
 
       <main className={`main-panel ${mobileOpen ? "sidebar-open" : ""}`} aria-busy={loading}>
-        {!snapshot || (!hasInitialLoaded.current && loading) ? (
-          <GlobalLoading loading={true} message={t("shell.loadingData")} />
-        ) : (
-          children
-        )}
+        {children}
       </main>
     </div>
   );
