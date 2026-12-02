@@ -1,0 +1,45 @@
+
+> attendx-frontend@0.1.0 dev
+> cross-env NODE_OPTIONS=--disable-warning=DEP0205 next dev --webpack -H 0.0.0.0
+
+▲ Next.js 16.2.2 (webpack)
+- Local:         http://localhost:3000
+- Network:       http://0.0.0.0:3000
+- Environments: .env
+✓ Ready in 305ms
+- Experiments (use with caution):
+  · serverActions
+
+  Reload env: .env
+[auth] Auth attempt: { action: 'login', fullName: 'nobody', userFound: false }
+ POST /api/v1/auth 401 in 2.8s (next.js: 2.1s, proxy.ts: 99ms, application-code: 658ms)
+ GET / 200 in 2.8s (next.js: 2.7s, proxy.ts: 11ms, application-code: 128ms)
+ GET /api/v1/auth/google 307 in 679ms (next.js: 657ms, proxy.ts: 7ms, application-code: 15ms)
+ GET / 200 in 98ms (next.js: 36ms, proxy.ts: 18ms, application-code: 44ms)
+ GET /api/v1/auth/google 307 in 10ms (next.js: 1864µs, proxy.ts: 3ms, application-code: 4ms)
+[auth] Auth attempt: { action: 'login', fullName: 'nobody', userFound: false }
+ POST /api/v1/auth 401 in 163ms (next.js: 41ms, proxy.ts: 5ms, application-code: 117ms)
+[auth] Auth attempt: { action: 'login', fullName: 'nobody', userFound: false }
+ POST /api/v1/auth 401 in 89ms (next.js: 2ms, proxy.ts: 8ms, application-code: 79ms)
+[auth] Auth attempt: { action: 'login', fullName: 'nobody', userFound: false }
+ POST /api/v1/auth 401 in 169ms (next.js: 1322µs, proxy.ts: 3ms, application-code: 164ms)
+[auth] Auth attempt: { action: 'login', fullName: 'nobody', userFound: false }
+ POST /api/v1/auth 401 in 67ms (next.js: 2ms, proxy.ts: 6ms, application-code: 59ms)
+[auth] Auth attempt: { action: 'login', fullName: 'nobody', userFound: false }
+ POST /api/v1/auth 401 in 72ms (next.js: 1963µs, proxy.ts: 4ms, application-code: 66ms)
+[auth] Auth attempt: { action: 'login', fullName: 'nobody', userFound: false }
+ POST /api/v1/auth 401 in 62ms (next.js: 1645µs, proxy.ts: 4ms, application-code: 57ms)
+[auth] Auth attempt: { action: 'login', fullName: 'nobody', userFound: false }
+ POST /api/v1/auth 401 in 65ms (next.js: 1351µs, proxy.ts: 5ms, application-code: 59ms)
+[auth] Auth attempt: { action: 'login', fullName: 'nobody', userFound: false }
+ POST /api/v1/auth 401 in 63ms (next.js: 1621µs, proxy.ts: 3ms, application-code: 58ms)
+[auth] Auth attempt: { action: 'login', fullName: 'nobody', userFound: false }
+ POST /api/v1/auth 401 in 65ms (next.js: 1185µs, proxy.ts: 4ms, application-code: 60ms)
+[auth] Auth attempt: { action: 'login', fullName: 'nobody', userFound: false }
+ POST /api/v1/auth 401 in 69ms (next.js: 1286µs, proxy.ts: 3ms, application-code: 65ms)
+{"level":40,"time":1796204115722,"pid":29388,"hostname":"MSI","event":"LOGIN_RATE_LIMITED","actorId":null,"ipAddress":"127.0.0.1","metadata":{"preset":"login"},"timestamp":"2026-12-02T09:35:15.721Z"}
+ POST /api/v1/auth 429 in 11ms (next.js: 1337µs, proxy.ts: 3ms, application-code: 7ms)
+{"level":40,"time":1796204115794,"pid":29388,"hostname":"MSI","event":"LOGIN_RATE_LIMITED","actorId":null,"ipAddress":"127.0.0.1","metadata":{"preset":"login"},"timestamp":"2026-12-02T09:35:15.794Z"}
+ POST /api/v1/auth 429 in 13ms (next.js: 3ms, proxy.ts: 5ms, application-code: 5ms)
+{"level":40,"time":1796204115855,"pid":29388,"hostname":"MSI","event":"LOGIN_RATE_LIMITED","actorId":null,"ipAddress":"127.0.0.1","metadata":{"preset":"login"},"timestamp":"2026-12-02T09:35:15.855Z"}
+ POST /api/v1/auth 429 in 13ms (next.js: 1768µs, proxy.ts: 6ms, application-code: 5ms)

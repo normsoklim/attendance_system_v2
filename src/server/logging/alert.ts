@@ -25,8 +25,14 @@ export async function sendSecurityAlert(
   priority: AlertPriority,
   record: Record<string, unknown>
 ): Promise<void> {
-  const token = process.env.TELEGRAM_BOT_TOKEN || process.env.TELEGRAM_LOGIN_BOT_TOKEN;
-  const chatId = process.env.SECURITY_ALERT_CHAT_ID || process.env.TELEGRAM_CHAT_ID;
+  const token =
+    process.env.TELEGRAM_SECURITY_ALERT_TOKEN ||
+    process.env.TELEGRAM_BOT_TOKEN ||
+    process.env.TELEGRAM_LOGIN_BOT_TOKEN;
+  const chatId =
+    process.env.TELEGRAM_SECURITY_ALERT_CHAT_ID ||
+    process.env.SECURITY_ALERT_CHAT_ID ||
+    process.env.TELEGRAM_CHAT_ID;
   if (!token || !chatId) {
     // Not configured — skip silently (the event is still in the logs).
     return;

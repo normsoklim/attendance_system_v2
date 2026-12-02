@@ -172,17 +172,29 @@ export default function Sidebar({
   }, [mobileOpen]);
 
   useEffect(() => {
+    let cancelled = false;
+
     async function fetchStaffCount() {
       try {
         const res = await fetch("/api/v1/staff", { cache: "no-store" });
         if (!res.ok) throw new Error("Failed to load staff count");
         const data = await res.json();
+        if (cancelled) return;
         setFetchedTotalStaff(typeof data.total === "number" ? data.total : (data.staff as any[]).length);
       } catch (err) {
         console.error("[sidebar] fetch staff count failed:", err);
       }
     }
+
+    // Fetch immediately, then keep the live meta in sync with the rest of the
+    // snapshot (which the dashboard layout refreshes every 30s).
     fetchStaffCount();
+    const timer = window.setInterval(fetchStaffCount, 30_000);
+
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
   }, []);
 
   function handleNavigate(page: PageType) {
