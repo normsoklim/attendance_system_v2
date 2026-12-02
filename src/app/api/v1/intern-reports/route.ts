@@ -36,6 +36,7 @@ import {
   type ReportStatus,
   type ReportsResponse,
 } from "@/shared/report-backup";
+import { reportQuerySchema, validateOrRespond, queryToObject } from "@/shared/validators";
 
 export const dynamic = "force-dynamic";
 
@@ -83,11 +84,13 @@ export async function GET(request: Request) {
     }
 
     const url = new URL(request.url);
-    const range = resolveRange(url.searchParams.get("days"), 14);
 
-    const categoryParam = url.searchParams.get("category") as ReportCategory | null;
-    const statusParam = url.searchParams.get("status") as ReportStatus | null;
-    const requestedUser = url.searchParams.get("userId") || undefined;
+    // Validate query parameters (days / category / status / userId / id).
+    const query = validateOrRespond(reportQuerySchema, queryToObject(url.searchParams));
+    if (query.kind === "error") return query.response;
+    const { days, category: categoryParam, status: statusParam, userId: requestedUser } = query.data;
+
+    const range = resolveRange(days ? String(days) : null, 14);
 
     const reports = await listInternReports({
       from: range.from,

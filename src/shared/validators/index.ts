@@ -156,3 +156,16 @@ export function validateFields(
   }
   return { hasErrors: Object.keys(errors).length > 0, errors };
 }
+
+// ┌─────────────────────────────────────────────────────────────────────────────
+// │ Zod schemas & validation helpers (Phase 2 — centralized validation)
+// └─────────────────────────────────────────────────────────────────────────────
+// Re-export everything so callers can keep importing from "@/shared/validators".
+export * from "./common.schema";
+export * from "./auth.schema";
+export * from "./staff.schema";
+export * from "./attendance.schema";
+export * from "./report.schema";
+export * from "./profile.schema";
+export * from "./url.schema";
+export * from "./validate";

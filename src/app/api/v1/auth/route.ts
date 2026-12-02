@@ -10,6 +10,7 @@ import { prismaRoleToClient } from "@/server/security/rbac";
 import { SESSION_COOKIE_KEY, SESSION_TTL_SECONDS } from "@/app/lib/session";
 import { ERROR_MESSAGES, SUCCESS_MESSAGES } from "@/shared/constants";
 import { validatePhone, validateFullName, validateEmail, validatePassword, validateConfirmPassword, validateFields, cleanPhone } from "@/shared/validators";
+import { authActionSchema, validateOrRespond } from "@/shared/validators";
 import { sendOtpEmail, sendVerificationEmail } from "@/server/modules/auth/emailService";
 
 export const dynamic = "force-dynamic";
@@ -375,6 +376,11 @@ export async function POST(request: Request) {
     remember?: boolean; // "Remember me" — keep the session for 30 days
     role?: unknown; // explicitly rejected - role is assigned by administrator
   };
+
+  // ── Centralized Zod validation (Phase 2) ──────────────────────────────────
+  // Reject malformed / oversized / unexpected input before any auth logic runs.
+  const parsed = validateOrRespond(authActionSchema, body);
+  if (parsed.kind === "error") return parsed.response;
 
   const action = body.action === "register" ? "register" : body.action === "login" ? "login" : (body.action as string);
 

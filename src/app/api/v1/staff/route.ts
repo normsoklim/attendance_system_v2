@@ -5,6 +5,7 @@ import { RoleName } from "@prisma/client";
 import { prisma } from "@/server/database/prisma";
 import { loadPermissionUsageByYear } from "@/server/modules/permissions/permissionBalance";
 import type { StaffMember } from "@/shared/types";
+import { staffQuerySchema, validateOrRespond, queryToObject } from "@/shared/validators";
 
 export const dynamic = "force-dynamic";
 
@@ -55,7 +56,11 @@ function mapRoleLabel(userRoleName: RoleName | null, employeeType: "regular" | "
 
 export async function GET(request: NextRequest) {
   const { searchParams } = new URL(request.url);
-  const role = searchParams.get("role"); // optional filter: staff | hr | boss | intern | super_admin
+
+  // Validate the optional `role` filter against the allow-list.
+  const query = validateOrRespond(staffQuerySchema, queryToObject(searchParams));
+  if (query.kind === "error") return query.response;
+  const role = query.data.role; // optional filter: staff | hr | boss | intern | super_admin | not_yet_role
 
   // Approved leave days per user for the current year (drives the permission
   // allowance shown on the staff cards). Sourced from the shared permission
