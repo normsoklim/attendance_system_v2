@@ -45,6 +45,7 @@ import {
 import {
   formatPhnomPenhDate,
   getPhnomPenhDateString,
+  getPhnomPenhMinutes,
 } from "@/server/modules/attendance/utils/phnomPenhTime";
 import type { AttendanceScheduleTimes } from "@/server/modules/attendance/utils/attendanceAction";
 
@@ -172,14 +173,35 @@ async function runReminders() {
       WorkSchedule.NORMAL;
     const recordedEventTypes = (attendance?.events ?? []).map((e) => e.eventType);
 
-    // Which required events are already MISSED (deadline passed, no record).
+    // Which required events should be reminded right now.
     const statuses: AttendanceEventStatusEntry[] = computeEventStatuses({
       workSchedule: effectiveSchedule,
       recordedEventTypes,
       schedule: scheduleTimes,
     });
-    const missed = statuses.filter((s) => s.status === "MISSED");
-    if (missed.length === 0) continue;
+    const nowMinutes = getPhnomPenhMinutes();
+    // Fixed reminder start times (minutes since midnight, Phnom Penh) for events
+    // that should be reminded during their window rather than only after the
+    // deadline. Morning from 08:00, afternoon from 13:00 (1:00 PM).
+    const REMINDER_START_MINUTES: Partial<Record<AttendanceEventType, number>> = {
+      [AttendanceEventType.MORNING_IN]: 8 * 60, // 08:00 AM
+      [AttendanceEventType.LUNCH_OUT]: 12 * 60 + 15, // 12:15 PM
+      [AttendanceEventType.AFTERNOON_IN]: 13 * 60, // 01:00 PM
+      [AttendanceEventType.END_OF_DAY_OUT]: 17 * 60 + 15, // 05:15 PM
+    };
+
+    const remindable = statuses.filter((s) => {
+      if (!s.required || s.status === "COMPLETED") return false;
+      // Events with a configured reminder start: nudge from that time onward so a
+      // staff member who has not scanned in yet is reminded early.
+      const reminderStart = REMINDER_START_MINUTES[s.eventType];
+      if (reminderStart !== undefined) {
+        return nowMinutes >= reminderStart;
+      }
+      // All other events: remind only once their deadline has passed (MISSED).
+      return s.status === "MISSED";
+    });
+    if (remindable.length === 0) continue;
 
     // Reminders already sent for this user today, keyed by event+channel. This
     // is the ONLY deduplication we need: it is per-event, so each of the four
@@ -200,7 +222,7 @@ async function runReminders() {
       unlinked.push(user.name);
     }
 
-    for (const entry of missed) {
+    for (const entry of remindable) {
       const channels: string[] = [];
       const label = EVENT_LABELS[entry.eventType];
 

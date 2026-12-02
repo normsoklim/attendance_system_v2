@@ -49,7 +49,8 @@ try {
   // No .env found — rely on real environment variables only.
 }
 
-const BASE_URL = process.env.REMINDER_BASE_URL || "http://localhost:3000";
+const BASE_URL =
+  process.env.REMINDER_BASE_URL || "https://attendancesystemv2.vercel.app";
 const ENDPOINT = `${BASE_URL}/api/v1/attendance/missed-reminder`;
 const CRON_SECRET = process.env.CRON_SECRET;
 const INTERVAL_MIN = Number(process.env.REMINDER_INTERVAL_MIN) || 5;
