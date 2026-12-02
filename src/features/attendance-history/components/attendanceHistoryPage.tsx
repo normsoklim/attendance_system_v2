@@ -7,6 +7,7 @@ import Image from "next/image";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { getAbsenceCountingStartDate, getStaffInitials, isKhmerPublicHoliday, WORK_RULES } from "@/server/modules/attendance/utils/attendanceData";
+import { calculateWorkingHours, formatWorkingHours } from "@/server/modules/attendance/utils/workingHours";
 import { LEAVE_TYPE_LABELS, ATTENDANCE_STATUSES, ATTENDANCE_STATUS_COLORS } from "@/shared/types";
 import type { AttendanceStatus } from "@/shared/types";
 import { dialog } from "@/components/common/dialog-manager";
@@ -394,7 +395,8 @@ export default function AttendanceHistoryPage({
         ? `${holiday.nameEn || holiday.nameKm}`
         : record?.note || (status === "absent" ? t("hist.noPermissionRecorded") : "");
 
-    return { date, record, permission, dayOff, status, note };
+    const workingHours = record ? calculateWorkingHours(record as AttendanceRecord) : null;
+    return { date, record, permission, dayOff, status, note, workingHours };
   }), [dates, recordByKey, findPermission, countsAbsence, selectedStaff, staffId]);
 
   // Paginate the (bounded) set of days with a fixed offset page size. Yearly mode
@@ -953,7 +955,7 @@ export default function AttendanceHistoryPage({
                   {canViewAllStaff ? (
                     <>
                       <th colSpan={5} className="group-head">{t("hist.dailyReport")} · {t("hist.allUsersLower")}</th>
-                      <th colSpan={6} className="group-head">
+                      <th colSpan={7} className="group-head">
                         {t("hist.selectedUser")} · {selectedStaff?.name || currentUser?.name || t("hist.myAttendance")}
                       </th>
                     </>
@@ -963,6 +965,7 @@ export default function AttendanceHistoryPage({
                       <th>{t("hist.lunchOut")}</th>
                       <th>{t("hist.afternoonIn")}</th>
                       <th>{t("hist.endOut")}</th>
+                      <th>{t("hist.workingHours")}</th>
                       <th>{t("hist.status")}</th>
                       <th>{t("hist.reasonNote")}</th>
                     </>
@@ -980,6 +983,7 @@ export default function AttendanceHistoryPage({
                     <th>{t("hist.lunchOut")}</th>
                     <th>{t("hist.afternoonIn")}</th>
                     <th>{t("hist.endOut")}</th>
+                    <th>{t("hist.workingHours")}</th>
                     <th>{t("hist.status")}</th>
                     <th>{t("hist.reasonNote")}</th>
                   </tr>
@@ -1015,6 +1019,13 @@ export default function AttendanceHistoryPage({
                     <td>{row.record?.lunchOut || "-"}</td>
                     <td>{row.record?.afternoonIn || "-"}</td>
                     <td>{row.record?.endOut || row.record?.checkOut || "-"}</td>
+                    <td>
+                      {row.workingHours && row.workingHours.isComplete ? (
+                        <span>{formatWorkingHours(row.workingHours.totalMinutes)}</span>
+                      ) : (
+                        <span className="muted">—</span>
+                      )}
+                    </td>
                     <td>
                       <div style={{ display: "flex", flexDirection: "column", gap: "0.25rem", minWidth: "8rem" }}>
                         <span className="pill" style={{ background: `${statusColor(row.status)}22`, color: statusColor(row.status) }}>
@@ -1083,6 +1094,7 @@ export default function AttendanceHistoryPage({
                   <span>{t("hist.lunchOut")}: {row.record?.lunchOut || "-"}</span>
                   <span>{t("hist.afternoonIn")}: {row.record?.afternoonIn || "-"}</span>
                   <span>{t("hist.endOut")}: {row.record?.endOut || row.record?.checkOut || "-"}</span>
+                  <span><Clock size={13} /> {t("hist.workingHours")}: {row.workingHours && row.workingHours.isComplete ? formatWorkingHours(row.workingHours.totalMinutes) : "—"}</span>
                 </div>
                 <p className="history-note">{row.note || "-"}</p>
                 {canRequestRowCorrection(row) && (

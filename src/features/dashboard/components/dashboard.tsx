@@ -278,6 +278,10 @@ export default function Dashboard({ snapshot }: { snapshot: AttendanceSnapshot }
   const [departmentFilter, setDepartmentFilter] = useState<string | null>(null);
   const [departments, setDepartments] = useState<string[]>([]);
   const [searchQuery, setSearchQuery] = useState("");
+  // Filter the table by the user's computed working hours for the selected day.
+  // "all" = no filter, "full" = a complete 8h+ day, "under" = complete but < 8h,
+  // "incomplete" = missing one or more scans (working hours not counted).
+  const [workingHoursFilter, setWorkingHoursFilter] = useState<"all" | "full" | "under" | "incomplete">("all");
   const [currentPage, setCurrentPage] = useState(1);
   const [expandedStaffId, setExpandedStaffId] = useState<string | null>(null);
   const [profileImage, setProfileImage] = useState<{ src: string; name: string; role: string } | null>(null);
@@ -393,7 +397,7 @@ export default function Dashboard({ snapshot }: { snapshot: AttendanceSnapshot }
   // filter) and show an empty body.
   useEffect(() => {
     setCurrentPage(1);
-  }, [selectedDate, departmentFilter]);
+  }, [selectedDate, departmentFilter, workingHoursFilter]);
 
   /*──────────────────────────────────────────*/
   //  Derived data
@@ -575,31 +579,38 @@ export default function Dashboard({ snapshot }: { snapshot: AttendanceSnapshot }
   /*──────────────────────────────────────────*/
 
   const visibleStaffRows = useMemo(() => {
-    return staffCalculatedRows.filter(({ finalStatus, record }) => {
+    return staffCalculatedRows.filter(({ finalStatus, workingHours }) => {
+      // Status chip filter first.
       if (filterStatus === "present") {
-        return ["present", "joined_event", "incomplete"].includes(finalStatus);
+        if (!["present", "joined_event", "incomplete"].includes(finalStatus)) return false;
+      } else if (filterStatus === "late") {
+        if (finalStatus !== "late") return false;
+      } else if (filterStatus === "absent") {
+        if (finalStatus !== "absent") return false;
+      } else if (filterStatus === "early") {
+        if (finalStatus !== "early") return false;
+      } else if (filterStatus === "permission") {
+        if (finalStatus !== "permission") return false;
+      } else if (filterStatus === "joined_event") {
+        if (finalStatus !== "joined_event") return false;
+      } else if (filterStatus === "none") {
+        if (finalStatus !== "-") return false;
       }
-      if (filterStatus === "late") {
-        return finalStatus === "late";
+
+      // Working-hours filter.
+      const minutes = workingHours?.totalMinutes ?? 0;
+      if (workingHoursFilter === "full") {
+        return !!workingHours?.isComplete && minutes >= 480;
       }
-      if (filterStatus === "absent") {
-        return finalStatus === "absent";
+      if (workingHoursFilter === "under") {
+        return !!workingHours?.isComplete && minutes < 480;
       }
-      if (filterStatus === "early") {
-        return finalStatus === "early";
-      }
-      if (filterStatus === "permission") {
-        return finalStatus === "permission";
-      }
-      if (filterStatus === "joined_event") {
-        return finalStatus === "joined_event";
-      }
-      if (filterStatus === "none") {
-        return finalStatus === "-";
+      if (workingHoursFilter === "incomplete") {
+        return !!workingHours && !workingHours.isComplete;
       }
       return true;
     });
-  }, [staffCalculatedRows, filterStatus]);
+  }, [staffCalculatedRows, filterStatus, workingHoursFilter]);
 
   const paginatedRows = useMemo(() => {
     const start = (currentPage - 1) * ROWS_PER_PAGE;
@@ -914,6 +925,20 @@ export default function Dashboard({ snapshot }: { snapshot: AttendanceSnapshot }
             ))}
           </select>
         </div>
+        <div className="filter-select">
+          <Clock3 size={16} />
+          <select
+            value={workingHoursFilter}
+            onChange={(e) => setWorkingHoursFilter(e.target.value as "all" | "full" | "under" | "incomplete")}
+            className="filter-select-input"
+            aria-label={t("dash.workingHoursFilter")}
+          >
+            <option value="all">{t("dash.whAll")}</option>
+            <option value="full">{t("dash.whFull")}</option>
+            <option value="under">{t("dash.whUnder")}</option>
+            <option value="incomplete">{t("dash.whIncomplete")}</option>
+          </select>
+        </div>
         {FILTER_CHIPS.map((chip) => {
           const count =
             chip.key === null
@@ -1096,13 +1121,17 @@ export default function Dashboard({ snapshot }: { snapshot: AttendanceSnapshot }
                               <div className="dashboard-expand-item">
                                 <span className="dashboard-expand-label">{t("dash.workingHours")}</span>
                                 <span className="dashboard-expand-value">
-                                  {workingHours ? formatWorkingHours(workingHours.totalMinutes) : "—"}
+                                  {workingHours && workingHours.isComplete
+                                    ? formatWorkingHours(workingHours.totalMinutes)
+                                    : "—"}
                                 </span>
                               </div>
                               <div className="dashboard-expand-item">
                                 <span className="dashboard-expand-label">{t("dash.lunchBreak")}</span>
                                 <span className="dashboard-expand-value">
-                                  {workingHours ? formatWorkingHours(workingHours.lunchBreakMinutes) : "—"}
+                                  {workingHours && workingHours.isComplete
+                                    ? formatWorkingHours(workingHours.lunchBreakMinutes)
+                                    : "—"}
                                 </span>
                               </div>
                             </div>

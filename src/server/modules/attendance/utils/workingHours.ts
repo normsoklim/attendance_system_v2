@@ -1,13 +1,17 @@
 // src/server/modules/attendance/utils/workingHours.ts
 // Automatic working hour calculation using four attendance scans.
 //
-// Formula:
-//   Total Hours = (LunchOut - MorningIn) + (EndOut - AfternoonIn)
+// Formula (clamped to the fixed daily schedule):
+//   Morning  = min(LunchOut, 12:00) - max(MorningIn, 08:00)   -> 08:00-12:00 window
+//   Afternoon= min(EndOut,   17:00) - max(AfternoonIn, 13:00) -> 13:00-17:00 window
+//   Lunch    = 12:00-13:00 (fixed one hour, always excluded)
 //
 // Rules:
 //   - Calculate working hours automatically from the four scans
 //   - Calculate total working minutes
-//   - Exclude lunch break (time between LunchOut and AfternoonIn)
+//   - The lunch break is a fixed 12:00-13:00 hour and is never counted
+//   - Morning/afternoon scans are clamped to the 08:00-12:00 / 13:00-17:00 windows
+//   - A full 08:00-12:00 + 13:00-17:00 day equals exactly 8 hours
 //   - Detect incomplete attendance (missing scans)
 //   - Avoid negative working hours
 //   - Recalculate when an authorized Admin corrects attendance
@@ -19,6 +23,13 @@ export const WORK_RULES = {
   end: "17:00",
   lateAt: "08:01",
 } as const;
+
+// Fixed daily schedule boundaries (minutes from midnight, Asia/Phnom_Penh).
+const MORNING_START = 8 * 60; // 08:00
+const LUNCH_START = 12 * 60; // 12:00
+const AFTERNOON_START = 13 * 60; // 13:00
+const DAY_END = 17 * 60; // 17:00
+const LUNCH_BREAK_MINUTES = AFTERNOON_START - LUNCH_START; // 60 (12:00-13:00)
 
 function toMinutes(timeStr: string | undefined | null): number | null {
   if (!timeStr) return null;
@@ -66,15 +77,18 @@ export interface WorkingHoursResult {
  */
 export function calculateWorkingHours(record: AttendanceRecord): WorkingHoursResult {
   const morningIn = toMinutes(record.morningIn || record.checkIn);
-  const lunchOut = toMinutes(record.lunchOut);
+  // If the employee forgot the lunch check-out, auto-assign 12:00 so the
+  // morning session is still counted (the lunch break is 12:00-13:00 anyway).
+  const lunchOutRaw = toMinutes(record.lunchOut);
+  const lunchOut = lunchOutRaw === null ? LUNCH_START : lunchOutRaw;
   const afternoonIn = toMinutes(record.afternoonIn);
   const endOut = toMinutes(record.endOut || record.checkOut);
 
   const missingScans: string[] = [];
   if (morningIn === null) missingScans.push("Morning Check-In");
-  if (lunchOut === null) missingScans.push("Lunch Check-Out");
   if (afternoonIn === null) missingScans.push("Afternoon Check-In");
   if (endOut === null) missingScans.push("End-of-Day Check-Out");
+  // Lunch check-out is auto-filled to 12:00 when missing, so it is not "missing".
 
   const isComplete = missingScans.length === 0;
 
@@ -83,18 +97,35 @@ export function calculateWorkingHours(record: AttendanceRecord): WorkingHoursRes
   let lunchBreakMinutes = 0;
   let hasNegative = false;
 
+  // Morning session clamped to the 08:00-12:00 window.
   if (morningIn !== null && lunchOut !== null) {
-    morningHours = Math.max(0, lunchOut - morningIn) / 60;
+    const start = Math.max(morningIn, MORNING_START);
+    const end = Math.min(lunchOut, LUNCH_START);
+    morningHours = Math.max(0, end - start) / 60;
     if (lunchOut < morningIn) hasNegative = true;
   }
 
+  // Afternoon session clamped to the 13:00-17:00 window.
   if (afternoonIn !== null && endOut !== null) {
-    afternoonHours = Math.max(0, endOut - afternoonIn) / 60;
+    const start = Math.max(afternoonIn, AFTERNOON_START);
+    const end = Math.min(endOut, DAY_END);
+    afternoonHours = Math.max(0, end - start) / 60;
     if (endOut < afternoonIn) hasNegative = true;
   }
 
+  // Lunch break is a fixed 12:00-13:00 hour, counted only when both lunch scans exist.
   if (lunchOut !== null && afternoonIn !== null) {
-    lunchBreakMinutes = Math.max(0, afternoonIn - lunchOut);
+    lunchBreakMinutes = LUNCH_BREAK_MINUTES;
+  }
+
+  // Never count working hours unless the required scans are present. A missing
+  // morning check-in, afternoon check-in, or end-of-day check-out means the day
+  // is incomplete and must not contribute any worked time. (A missing lunch
+  // check-out is auto-filled to 12:00 above, so it does not block counting.)
+  if (!isComplete) {
+    morningHours = 0;
+    afternoonHours = 0;
+    lunchBreakMinutes = 0;
   }
 
   const totalMinutes = Math.round((morningHours + afternoonHours) * 60);
@@ -125,14 +156,14 @@ export function calculateWorkingHours(record: AttendanceRecord): WorkingHoursRes
 }
 
 /**
- * Format working hours as a human-readable string (e.g., "8h 30m").
+ * Format working hours as a human-readable string, always showing hours and
+ * minutes (e.g., "8h 0m", "7h 28m", "0h 5m").
  */
 export function formatWorkingHours(minutes: number): string {
-  const h = Math.floor(minutes / 60);
-  const m = minutes % 60;
-  if (h > 0 && m > 0) return `${h}h ${m}m`;
-  if (h > 0) return `${h}h`;
-  return `${m}m`;
+  const safe = Math.max(0, Math.round(minutes));
+  const h = Math.floor(safe / 60);
+  const m = safe % 60;
+  return `${h}h ${m}m`;
 }
 
 /**

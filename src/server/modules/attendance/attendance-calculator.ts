@@ -1,14 +1,25 @@
 // src/server/modules/attendance/attendance-calculator.ts
 // Working hour calculation from the four actual scan timestamps.
 //
-// Formula:
-//   Working Minutes = (LunchOut - MorningIn) + (EndOut - AfternoonIn)
+// Formula (clamped to the fixed daily schedule):
+//   Morning  = min(LunchOut, 12:00) - max(MorningIn, 08:00)   -> 08:00-12:00 window
+//   Afternoon= min(EndOut,   17:00) - max(AfternoonIn, 13:00) -> 13:00-17:00 window
+//   Lunch    = 12:00-13:00 (fixed one hour, always excluded)
 //
 // Rules:
 //   - Calculate in minutes to avoid floating-point errors
 //   - If one event is missing, do not calculate the full working duration
-//   - Do not assume lunch is always exactly one hour
+//   - The lunch break is a fixed 12:00-13:00 and is never counted
+//   - Morning/afternoon scans are clamped to the 08:00-12:00 / 13:00-17:00 windows
+//   - A full 08:00-12:00 + 13:00-17:00 day equals exactly 8 hours
 //   - Recalculate when an authorized correction changes an event
+
+// Fixed daily schedule boundaries (minutes from midnight, Asia/Phnom_Penh).
+const MORNING_START = 8 * 60; // 08:00
+const LUNCH_START = 12 * 60; // 12:00
+const AFTERNOON_START = 13 * 60; // 13:00
+const DAY_END = 17 * 60; // 17:00
+const LUNCH_BREAK_MINUTES = AFTERNOON_START - LUNCH_START; // 60 (12:00-13:00)
 
 export interface WorkingHoursResult {
   totalMinutes: number;
@@ -43,15 +54,18 @@ export function calculateWorkingHoursFromEvents({
   endOut: Date | null;
 }): WorkingHoursResult {
   const morningInM = toMinutes(morningIn);
-  const lunchOutM = toMinutes(lunchOut);
+  // Auto-assign 12:00 when the lunch check-out was forgotten, so the morning
+  // session is still counted (lunch break is 12:00-13:00 regardless).
+  const lunchOutRawM = toMinutes(lunchOut);
+  const lunchOutM = lunchOutRawM === null ? LUNCH_START : lunchOutRawM;
   const afternoonInM = toMinutes(afternoonIn);
   const endOutM = toMinutes(endOut);
 
   const missingScans: string[] = [];
   if (morningInM === null) missingScans.push("Morning Check-In");
-  if (lunchOutM === null) missingScans.push("Lunch Check-Out");
   if (afternoonInM === null) missingScans.push("Afternoon Check-In");
   if (endOutM === null) missingScans.push("End-of-Day Check-Out");
+  // Lunch check-out is auto-filled to 12:00 when missing, so it is not "missing".
 
   const isComplete = missingScans.length === 0;
 
@@ -60,18 +74,34 @@ export function calculateWorkingHoursFromEvents({
   let lunchBreakMinutes = 0;
   let hasNegative = false;
 
+  // Morning session clamped to the 08:00-12:00 window.
   if (morningInM !== null && lunchOutM !== null) {
-    morningMinutes = Math.max(0, lunchOutM - morningInM);
+    const start = Math.max(morningInM, MORNING_START);
+    const end = Math.min(lunchOutM, LUNCH_START);
+    morningMinutes = Math.max(0, end - start);
     if (lunchOutM < morningInM) hasNegative = true;
   }
 
+  // Afternoon session clamped to the 13:00-17:00 window.
   if (afternoonInM !== null && endOutM !== null) {
-    afternoonMinutes = Math.max(0, endOutM - afternoonInM);
+    const start = Math.max(afternoonInM, AFTERNOON_START);
+    const end = Math.min(endOutM, DAY_END);
+    afternoonMinutes = Math.max(0, end - start);
     if (endOutM < afternoonInM) hasNegative = true;
   }
 
+  // Lunch break is a fixed 12:00-13:00 hour, counted only when both lunch scans exist.
   if (lunchOutM !== null && afternoonInM !== null) {
-    lunchBreakMinutes = Math.max(0, afternoonInM - lunchOutM);
+    lunchBreakMinutes = LUNCH_BREAK_MINUTES;
+  }
+
+  // Never count working hours unless ALL four scans are present. A forgotten
+  // lunch check-out (or any other missing scan) means the day is incomplete and
+  // must not contribute any worked time.
+  if (!isComplete) {
+    morningMinutes = 0;
+    afternoonMinutes = 0;
+    lunchBreakMinutes = 0;
   }
 
   const totalMinutes = morningMinutes + afternoonMinutes;

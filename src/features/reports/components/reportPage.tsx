@@ -518,7 +518,7 @@ export default function ReportPage({ snapshot }: { snapshot: AttendanceSnapshot 
         formatTime(record?.lunchOut),
         formatTime(record?.afternoonIn),
         formatTime(record?.endOut || record?.checkOut),
-        workingHours ? formatWorkingHours(workingHours.totalMinutes) : "-",
+        workingHours && workingHours.isComplete ? formatWorkingHours(workingHours.totalMinutes) : "-",
         STATUS_META[finalStatus]?.label || finalStatus,
       ]);
 
