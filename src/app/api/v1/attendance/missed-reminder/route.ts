@@ -321,8 +321,10 @@ async function runReminders() {
     }
   }
 
-  // Phase 4 — report unlinked employees to Admin/HR via the attendance bot's
-  // office chat (best-effort; never fails the run).
+  // Phase 4 — report unlinked employees to Admin/HR via the reminder bot's
+  // office chat (best-effort; never fails the run). This is the management view
+  // of every employee who forgot an event and could not be reached because they
+  // have not connected the reminder bot yet.
   if (unlinked.length > 0) {
     const uniqueNames = Array.from(new Set(unlinked));
     const lines = [
@@ -333,7 +335,7 @@ async function runReminders() {
       `These employees missed an attendance event but have not connected Telegram.`,
     ];
     try {
-      await sendTelegramMessage("attendance", lines.join("\n"), { silent: true });
+      await sendTelegramMessage("reminder", lines.join("\n"), { silent: true });
     } catch {
       // ignore — admin reporting is best-effort
     }

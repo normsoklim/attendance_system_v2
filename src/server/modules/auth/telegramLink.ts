@@ -21,9 +21,16 @@ import { prisma } from "@/server/database/prisma";
 /** Default deep-link token lifetime. */
 export const TELEGRAM_LINK_TTL_MINUTES = 10;
 
-/** The bot username the deep link points at (the attendance reminder bot). */
+/**
+ * The bot username the deep link points at (the dedicated reminder bot).
+ *
+ * The 1:1 check-in / check-out reminders are sent with the reminder bot
+ * (TELEGRAM_REMINDER_TOKEN), so the connection link must target THAT bot —
+ * pressing Start here is what lets Telegram deliver reminders to the employee.
+ */
 export function getTelegramReminderBotUsername(): string {
   return (
+    process.env.TELEGRAM_REMINDER_USERNAME ||
     process.env.TELEGRAM_ATTENDANCE_BOT_USERNAME ||
     process.env.NEXT_PUBLIC_TELEGRAM_BOT_USERNAME ||
     ""

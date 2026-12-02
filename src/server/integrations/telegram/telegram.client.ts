@@ -11,15 +11,21 @@ export type TelegramInlineButton = {
 export type TelegramInlineKeyboard = TelegramInlineButton[][];
 
 /**
- * The three notification bots. Each alert type is delivered by its own bot so
- * attendance / correction / permission traffic lands in a separate chat with a
- * separate token (no shared topic routing, no single point of failure).
+ * The notification bots. Each alert type is delivered by its own bot so
+ * attendance / correction / permission / reminder traffic lands in a separate
+ * chat with a separate token (no shared topic routing, no single point of
+ * failure).
  *
  *   attendance -> TELEGRAM_ATTENDANCE_BOT_TOKEN / TELEGRAM_ATTENDANCE_CHAT_ID
  *   correction -> TELEGRAM_CORRECTION_BOT_TOKEN / TELEGRAM_CORRECTION_CHAT_ID
  *   permission -> TELEGRAM_PERMISSION_BOT_TOKEN / TELEGRAM_PERMISSION_CHAT_ID
+ *   reminder   -> TELEGRAM_REMINDER_TOKEN   / TELEGRAM_REMINDER_CHAT_ID
+ *
+ * The `reminder` bot is the dedicated check-in / check-out reminder bot: the
+ * 1:1 "you forgot to check in / out" direct messages (text + QR) are sent with
+ * its token, and the account-connection deep link points at its username.
  */
-export type TelegramBot = "attendance" | "correction" | "permission";
+export type TelegramBot = "attendance" | "correction" | "permission" | "reminder";
 
 const BOT_ENV: Record<TelegramBot, { token: string; chatId: string }> = {
   attendance: {
@@ -33,6 +39,10 @@ const BOT_ENV: Record<TelegramBot, { token: string; chatId: string }> = {
   permission: {
     token: "TELEGRAM_PERMISSION_BOT_TOKEN",
     chatId: "TELEGRAM_PERMISSION_CHAT_ID",
+  },
+  reminder: {
+    token: "TELEGRAM_REMINDER_TOKEN",
+    chatId: "TELEGRAM_REMINDER_CHAT_ID",
   },
 };
 

@@ -87,10 +87,10 @@ async function handleStartMessage(message: TelegramMessage) {
   const match = /^\/start(?:@\w+)?\s+(\S+)/.exec(text);
   if (!match) {
     await sendTelegramDirectMessage(
-      "attendance",
+      "reminder",
       chatId,
-      "👋 Welcome to the FaceAttend reminder bot.\n\n" +
-        "To receive attendance reminders, open FaceAttend → Profile → Telegram " +
+      "👋 Welcome to the Attendance reminder bot.\n\n" +
+        "To receive attendance reminders, open Attendance → Profile → Telegram " +
         "Notifications and click “Connect Telegram”, then press Start on the link.",
     );
     return;
@@ -101,7 +101,7 @@ async function handleStartMessage(message: TelegramMessage) {
 
   if (!result.ok) {
     await sendTelegramDirectMessage(
-      "attendance",
+      "reminder",
       chatId,
       `⚠️ Could not connect: ${(result as { error: string }).error}\n\nPlease generate a new link in FaceAttend and try again.`,
     );
@@ -123,9 +123,9 @@ async function handleStartMessage(message: TelegramMessage) {
 
   const name = [from?.first_name, from?.last_name].filter(Boolean).join(" ") || "there";
   await sendTelegramDirectMessage(
-    "attendance",
+    "reminder",
     chatId,
-    `✅ Telegram connected!\n\nHi ${name}, your FaceAttend account is now linked. ` +
+    `✅ Telegram connected!\n\nHi ${name}, your Attendance account is now linked. ` +
       "You will receive private reminders here when you miss a check-in or check-out.",
   );
 }
@@ -251,7 +251,7 @@ async function handleCorrection(
  * webhook is reachable and to see whether each bot has a webhook registered.
  */
 export async function GET() {
-  const bots: TelegramBot[] = ["attendance", "correction", "permission"];
+  const bots: TelegramBot[] = ["attendance", "correction", "permission", "reminder"];
   const webhookInfo: Record<string, unknown> = {};
 
   await Promise.all(

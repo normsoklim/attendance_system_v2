@@ -100,7 +100,9 @@ export async function sendAttendanceReminderTelegram(params: {
     lines.push(``, `👉 <a href="${escapeHtml(appUrl)}">Open Attendance App</a>`);
   }
 
-  return sendTelegramDirectMessage("attendance", params.chatId, lines.join("\n"));
+  // Sent with the dedicated reminder bot (TELEGRAM_REMINDER_TOKEN), so the
+  // employee must have started a conversation with THAT bot.
+  return sendTelegramDirectMessage("reminder", params.chatId, lines.join("\n"));
 }
 
 /**
@@ -131,7 +133,9 @@ export async function sendAttendanceQrTelegram(params: {
     ...(appUrl ? [``, `👉 <a href="${escapeHtml(appUrl)}">Open Attendance App</a>`] : []),
   ].join("\n");
 
-  return sendTelegramDirectPhoto("attendance", params.chatId, params.qrPng, caption);
+  // Sent with the dedicated reminder bot (TELEGRAM_REMINDER_TOKEN), matching the
+  // text reminder above so both arrive from the same bot the employee connected.
+  return sendTelegramDirectPhoto("reminder", params.chatId, params.qrPng, caption);
 }
 
 /** Minimal HTML escaping for values interpolated into Telegram HTML messages. */

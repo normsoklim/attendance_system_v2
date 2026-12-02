@@ -43,3 +43,20 @@
  POST /api/v1/auth 429 in 13ms (next.js: 3ms, proxy.ts: 5ms, application-code: 5ms)
 {"level":40,"time":1796204115855,"pid":29388,"hostname":"MSI","event":"LOGIN_RATE_LIMITED","actorId":null,"ipAddress":"127.0.0.1","metadata":{"preset":"login"},"timestamp":"2026-12-02T09:35:15.855Z"}
  POST /api/v1/auth 429 in 13ms (next.js: 1768µs, proxy.ts: 6ms, application-code: 5ms)
+ GET /login 200 in 554ms (next.js: 487ms, proxy.ts: 3ms, application-code: 64ms)
+ POST /api/v1/auth 400 in 203ms (next.js: 190ms, proxy.ts: 6ms, application-code: 8ms)
+[attendance] POST received {
+  userId: 'x',
+  action: 'morningIn',
+  hasQrToken: false,
+  qrTokenPrefix: undefined,
+  emergencyKeyHolderMissing: false
+}
+[attendance] QR validation {
+  action: 'morningIn',
+  isEmergencyKeyHolderMorningIn: false,
+  isForeverToken: false,
+  isValidToken: false
+}
+ POST /api/v1/attendance 403 in 563ms (next.js: 552ms, proxy.ts: 3ms, application-code: 8ms)
+ GET /api/v1/intern-reports 401 in 187ms (next.js: 179ms, proxy.ts: 3ms, application-code: 4ms)
