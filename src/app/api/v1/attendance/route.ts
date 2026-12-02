@@ -13,6 +13,12 @@ import { MAX_ATTENDANCE_REASON_LENGTH, requiresAttendanceReason } from "@/server
 import { validateOfficeLocation } from "@/server/modules/attendance/utils/office-location";
 import { cookies } from "next/headers";
 import { SESSION_COOKIE_KEY } from "@/app/lib/session";
+import {
+  rateLimitAsync,
+  clientIpFromHeaders,
+  isWithinSizeLimit,
+  RATE_LIMIT_PRESETS,
+} from "@/server/security/rate-limit";
 
 export const dynamic = "force-dynamic";
 
@@ -431,6 +437,20 @@ export async function PATCH(request: Request) {
 
 export async function POST(request: Request) {
   try {
+    // Request size guard + per-IP rate limiting (anti-abuse / brute force).
+    if (!isWithinSizeLimit(request.headers, 16 * 1024)) {
+      return Response.json({ message: "Request body is too large." }, { status: 413 });
+    }
+    const ip = clientIpFromHeaders(request.headers);
+    const [limitCount, windowMs] = RATE_LIMIT_PRESETS.attendance;
+    const limit = await rateLimitAsync(`attendance:${ip}`, limitCount, windowMs);
+    if (limit.status === "denied") {
+      console.warn("[attendance] rate limit exceeded:", { ip });
+      return Response.json(
+        { message: "Too many attendance requests. Please wait a moment and try again." },
+        { status: 429, headers: { "Retry-After": String(limit.retryAfterSeconds) } }
+      );
+    }
     return await submitAttendanceRequest(request);
   } catch (error) {
     console.error("[attendance] POST failed:", error);

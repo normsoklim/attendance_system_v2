@@ -18,6 +18,7 @@ import { listCorrections } from "@/server/modules/attendance-corrections/correct
 import { WORK_RULES } from "@/server/modules/attendance/utils/attendanceData";
 import { sendPermissionTelegramAlert, sendPermissionReviewTelegramAlert } from "@/server/integrations/telegram";
 import type { LeaveType, PermissionStatus } from "@/shared/types";
+import { checkDocumentUpload } from "@/shared/security/file-signature";
 
 export const dynamic = "force-dynamic";
 
@@ -53,7 +54,13 @@ async function uploadDocument(file: File, staffId: string) {
   }
 
   const buffer = Buffer.from(await file.arrayBuffer());
-  const dataUri = `data:${file.type || "application/octet-stream"};base64,${buffer.toString("base64")}`;
+  // Validate the actual document content (magic bytes + size), not the
+  // browser-supplied filename/MIME type, before uploading.
+  const check = checkDocumentUpload(buffer, file.size);
+  if (check.status === "error") {
+    throw new Error(check.reason);
+  }
+  const dataUri = `data:${check.mime};base64,${buffer.toString("base64")}`;
   const result = await cloudinary.uploader.upload(dataUri, {
     folder: "permission-documents",
     public_id: `permission-${staffId}-${Date.now()}`,

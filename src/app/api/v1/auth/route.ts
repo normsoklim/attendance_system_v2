@@ -12,7 +12,13 @@ import { ERROR_MESSAGES, SUCCESS_MESSAGES } from "@/shared/constants";
 import { validatePhone, validateFullName, validateEmail, validatePassword, validateConfirmPassword, validateFields, cleanPhone } from "@/shared/validators";
 import { authActionSchema, validateOrRespond } from "@/shared/validators";
 import { sendOtpEmail, sendVerificationEmail } from "@/server/modules/auth/emailService";
-import { rateLimit, clientIpFromHeaders } from "@/server/security/rate-limit";
+import {
+  rateLimitAsync,
+  clientIpFromHeaders,
+  isWithinSizeLimit,
+  RATE_LIMIT_PRESETS,
+  type RateLimitPreset,
+} from "@/server/security/rate-limit";
 
 export const dynamic = "force-dynamic";
 
@@ -387,11 +393,25 @@ export async function POST(request: Request) {
 
   const action = body.action === "register" ? "register" : body.action === "login" ? "login" : (body.action as string);
 
+  // ── Request size guard (reject oversized JSON bodies early) ───────────────
+  if (!isWithinSizeLimit(request.headers, 16 * 1024)) {
+    return Response.json({ message: "Request body is too large." }, { status: 413 });
+  }
+
   // ── Rate limiting (anti brute-force / abuse) ──────────────────────────────
-  // Per-IP sliding window across all auth actions.
+  // Per-IP, per-action sliding window. Uses a distributed store when configured
+  // (see configureRateLimitStore), otherwise an in-memory fallback.
   const ip = clientIpFromHeaders(request.headers);
-  const limit = rateLimit(`auth:${ip}`, 30, 15 * 60 * 1000);
+  const preset: RateLimitPreset =
+    action === "login"
+      ? "login"
+      : action === "forgot-password" || action === "reset-password"
+        ? "passwordReset"
+        : "verify";
+  const [limitCount, windowMs] = RATE_LIMIT_PRESETS[preset];
+  const limit = await rateLimitAsync(`auth:${preset}:${ip}`, limitCount, windowMs);
   if (limit.status === "denied") {
+    console.warn("[auth] rate limit exceeded:", { preset, ip });
     return Response.json(
       { message: "Too many attempts. Please wait a few minutes and try again." },
       { status: 429, headers: { "Retry-After": String(limit.retryAfterSeconds) } }

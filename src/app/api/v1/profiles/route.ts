@@ -6,6 +6,7 @@ import { prisma } from "@/server/database/prisma";
 import { v2 as cloudinary } from "cloudinary";
 import type { EmployeeType, EmploymentStatus, UserProfile, UserRole } from "@/shared/types";
 import { prismaRoleToClient, getRoleLabel } from "@/server/security/rbac";
+import { checkImageUpload } from "@/shared/security/file-signature";
 
 export const dynamic = "force-dynamic";
 
@@ -111,8 +112,13 @@ export async function PATCH(request: NextRequest) {
     if (photoFile && photoFile.size > 0) {
       try {
         const buffer  = Buffer.from(await photoFile.arrayBuffer());
+        // Validate the actual image content (magic bytes + size) before upload.
+        const check = checkImageUpload(buffer, photoFile.size);
+        if (check.status === "error") {
+          return NextResponse.json({ message: check.reason }, { status: 400 });
+        }
         const base64  = buffer.toString("base64");
-        const dataUri = `data:${photoFile.type};base64,${base64}`;
+        const dataUri = `data:${check.mime};base64,${base64}`;
         const result  = await cloudinary.uploader.upload(dataUri, {
           folder:    "user-profiles",
           public_id: `user-${userId}`,
