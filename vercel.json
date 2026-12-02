@@ -1,0 +1,45 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "crons": [
+    {
+      "path": "/api/v1/attendance/missed-reminder",
+      "schedule": "0 2 * * 1-5"
+    },
+    {
+      "path": "/api/v1/attendance/missed-reminder",
+      "schedule": "15 2 * * 1-5"
+    },
+    {
+      "path": "/api/v1/attendance/missed-reminder",
+      "schedule": "0 5 * * 1-5"
+    },
+    {
+      "path": "/api/v1/attendance/missed-reminder",
+      "schedule": "15 5 * * 1-5"
+    },
+    {
+      "path": "/api/v1/attendance/missed-reminder",
+      "schedule": "0 6 * * 1-5"
+    },
+    {
+      "path": "/api/v1/attendance/missed-reminder",
+      "schedule": "30 6 * * 1-5"
+    },
+    {
+      "path": "/api/v1/attendance/missed-reminder",
+      "schedule": "0 10 * * 1-5"
+    },
+    {
+      "path": "/api/v1/attendance/missed-reminder",
+      "schedule": "30 10 * * 1-5"
+    },
+    {
+      "path": "/api/v1/attendance/missed-reminder",
+      "schedule": "0 11 * * 1-5"
+    },
+    {
+      "path": "/api/v1/attendance/missed-reminder",
+      "schedule": "30 11 * * 1-5"
+    }
+  ]
+}
