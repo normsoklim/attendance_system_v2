@@ -403,6 +403,9 @@ export async function POST(request: Request) {
   // Per-IP, per-action sliding window. Uses a distributed store when configured
   // (see configureRateLimitStore), otherwise an in-memory fallback.
   const ip = clientIpFromHeaders(request.headers);
+  // Capture the client device (User-Agent) so security alerts can report which
+  // device triggered the event (parsed into device/OS/browser downstream).
+  const userAgent = request.headers.get("user-agent") ?? undefined;
   const preset: RateLimitPreset =
     action === "login"
       ? "login"
@@ -412,7 +415,7 @@ export async function POST(request: Request) {
   const [limitCount, windowMs] = RATE_LIMIT_PRESETS[preset];
   const limit = await rateLimitAsync(`auth:${preset}:${ip}`, limitCount, windowMs);
   if (limit.status === "denied") {
-    logSecurityEvent("LOGIN_RATE_LIMITED", { actorId: null, ipAddress: ip, metadata: { preset } }, { alert: true, priority: "high" });
+    logSecurityEvent("LOGIN_RATE_LIMITED", { actorId: null, ipAddress: ip, userAgent, metadata: { preset } }, { alert: true, priority: "high" });
     return Response.json(
       { message: "Too many attempts. Please wait a few minutes and try again." },
       { status: 429, headers: { "Retry-After": String(limit.retryAfterSeconds) } }
@@ -548,7 +551,7 @@ export async function POST(request: Request) {
     console.log("[auth] Password check:", { passwordMatch, dbRole: getUserRoleName(existingUser) });
 
     if (!passwordMatch) {
-      logSecurityEvent("LOGIN_FAILED", { actorId: existingUser.id, ipAddress: ip, metadata: { reason: "bad_password" } });
+      logSecurityEvent("LOGIN_FAILED", { actorId: existingUser.id, ipAddress: ip, userAgent, metadata: { reason: "bad_password" } }, { alert: true, priority: "high" });
       // Generic message to avoid revealing whether the account exists.
       return Response.json(
         { message: "Invalid credentials. Please try again." },
@@ -593,7 +596,7 @@ export async function POST(request: Request) {
     // Honour "Remember me" by persisting the cookie for 30 days.
     await setSessionCookie(sessionUser, body.remember === true);
 
-    logSecurityEvent("LOGIN_SUCCESS", { actorId: sessionUser.id, ipAddress: ip });
+    logSecurityEvent("LOGIN_SUCCESS", { actorId: sessionUser.id, ipAddress: ip, userAgent });
     return Response.json({ user: sessionUser });
   }
 

@@ -9,6 +9,7 @@
 import "server-only";
 import { logger } from "./logger";
 import { sendSecurityAlert } from "./alert";
+import { parseDeviceInfo } from "@/server/security/device-info";
 
 export type SecurityEventName =
   | "LOGIN_SUCCESS"
@@ -76,6 +77,18 @@ export function logSecurityEvent(
     ...(redact(fields) as Record<string, unknown>),
     timestamp: new Date().toISOString(),
   };
+
+  // Enrich with structured device info derived from the User-Agent so every
+  // security event (and its alert) records WHICH device triggered it. The raw
+  // userAgent is already in the record; `device` is the parsed, safe summary.
+  if (typeof record.userAgent === "string" && record.userAgent) {
+    const info = parseDeviceInfo(record.userAgent);
+    record.device = {
+      type: info.deviceType,
+      os: info.os,
+      browser: info.browser,
+    };
+  }
 
   // Security events are always captured at "warn" so they stand out.
   logger.warn(record);
