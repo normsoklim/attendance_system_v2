@@ -338,7 +338,7 @@ export default function AttendanceCorrectionPage({
       { icon: "🌙", label: t("corr.endOut"), value: ownRecord?.endOut || ownRecord?.checkOut },
     ];
     return (
-      <div className="att-card">
+      <div className="att-card corr-request-card">
         <div className="att-card-header">
           <h2 className="att-card-title">
             <FilePenLine size={18} />
@@ -346,37 +346,39 @@ export default function AttendanceCorrectionPage({
           </h2>
         </div>
         <form className="correction-form" onSubmit={submitCorrectionRequest}>
-          <div className="field">
-            <label htmlFor="correction-kind">{t("corr.kind")}</label>
-            <select
-              id="correction-kind"
-              value={correctionKind}
-              onChange={(e) => {
-                const nextKind = e.target.value === "event" ? "event" : "time";
-                setCorrectionKind(nextKind);
-              }}
-            >
-              <option value="time">{t("corr.kindTime")}</option>
-              <option value="event">{t("corr.kindEvent")}</option>
-            </select>
-          </div>
-          <div className="field">
-            <label htmlFor="correction-date">{t("corr.date")}</label>
-            <input id="correction-date" type="date" value={correctionDate} onChange={(e) => setCorrectionDate(e.target.value)} />
-          </div>
-          <div className="correction-recorded-times" style={{ padding: "0.6rem 0.75rem", border: "1px solid var(--line)", borderRadius: 10, background: "var(--surface-2)" }}>
-            <div style={{ fontSize: "0.8rem", fontWeight: 600, marginBottom: "0.35rem", opacity: 0.8 }}>
-              {t("corr.originalTimes")}
+          <div className="corr-form-row">
+            <div className="field">
+              <label htmlFor="correction-kind">{t("corr.kind")}</label>
+              <select
+                id="correction-kind"
+                value={correctionKind}
+                onChange={(e) => {
+                  const nextKind = e.target.value === "event" ? "event" : "time";
+                  setCorrectionKind(nextKind);
+                }}
+              >
+                <option value="time">{t("corr.kindTime")}</option>
+                <option value="event">{t("corr.kindEvent")}</option>
+              </select>
             </div>
+            <div className="field">
+              <label htmlFor="correction-date">{t("corr.date")}</label>
+              <input id="correction-date" type="date" value={correctionDate} onChange={(e) => setCorrectionDate(e.target.value)} />
+            </div>
+          </div>
+          <div className="corr-recorded">
+            <div className="corr-recorded-head">{t("corr.originalTimes")}</div>
             {ownRecord ? (
-              recordedTimes.map((row) => (
-                <div key={row.label} style={{ display: "flex", justifyContent: "space-between", gap: 12, padding: "2px 0", fontSize: "0.85rem" }}>
-                  <span>{row.icon} {row.label}</span>
-                  <b>{formatRecordedTime(row.value)}</b>
-                </div>
-              ))
+              <div className="corr-recorded-grid">
+                {recordedTimes.map((row) => (
+                  <div className="corr-recorded-item" key={row.label}>
+                    <span className="corr-recorded-label">{row.icon} {row.label}</span>
+                    <b className="corr-recorded-value">{formatRecordedTime(row.value)}</b>
+                  </div>
+                ))}
+              </div>
             ) : (
-              <p className="muted" style={{ margin: 0, fontSize: "0.82rem" }}>{t("corr.noRecord")}</p>
+              <p className="muted corr-recorded-empty">{t("corr.noRecord")}</p>
             )}
           </div>
           {correctionKind === "event" && (
@@ -424,7 +426,7 @@ export default function AttendanceCorrectionPage({
             </div>
           )}
           {correctionKind === "time" && (
-            <>
+            <div className="corr-time-grid">
               <div className="field">
                 <label htmlFor="correction-morning-in">{t("corr.morningIn")}</label>
                 <input
@@ -461,7 +463,7 @@ export default function AttendanceCorrectionPage({
                   onChange={(e) => setCorrectionEndOut(e.target.value)}
                 />
               </div>
-            </>
+            </div>
           )}
           <div className="field correction-reason">
             <label htmlFor="correction-reason">{t("corr.reason")}</label>

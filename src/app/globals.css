@@ -11903,6 +11903,47 @@ body,
   transition: border-color var(--transition-fast), box-shadow var(--transition-fast);
 }
 
+/* Grouped date rows — balanced 2-column layout */
+.perm-form .perm-form-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.75rem;
+}
+
+.perm-form .perm-form-row--wide {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+}
+
+/* Auto-calculated dates — read-only panel */
+.perm-form .perm-readonly {
+  padding: 0.75rem 0.85rem;
+  border: 1px solid var(--line-light);
+  border-radius: var(--radius-md);
+  background: var(--surface-2);
+}
+
+.perm-form .perm-readonly-head {
+  margin-bottom: 0.55rem;
+  color: var(--muted);
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.perm-form .perm-readonly input[readonly] {
+  background: var(--surface);
+  color: var(--ink-soft);
+  cursor: not-allowed;
+}
+
+@media (max-width: 640px) {
+  .perm-form .perm-form-row,
+  .perm-form .perm-form-row--wide {
+    grid-template-columns: 1fr;
+  }
+}
+
 /* Upload dropzone */
 .perm-upload {
   border: 2px dashed var(--line);
@@ -12049,8 +12090,11 @@ body,
   font-size: 0.74rem;
 }
 
-/* Request form — modern spacing & controls */
+/* Request form — modern spacing & controls.
+   Single column so each grouped section (top row, recorded times,
+   time grid, reason) stacks full width; inner grids own their columns. */
 .corr-page .correction-form {
+  grid-template-columns: 1fr;
   gap: 0.85rem;
 }
 
@@ -12074,6 +12118,78 @@ body,
   margin-top: 0.15rem;
   border-radius: var(--radius-md);
   font-weight: 600;
+}
+
+/* Request form — top row (kind + date) */
+.corr-page .corr-form-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.85rem;
+}
+
+/* Request form — "fix attendance time" 2×2 grid */
+.corr-page .corr-time-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.85rem;
+}
+
+/* Request form — original recorded times panel */
+.corr-page .corr-recorded {
+  padding: 0.75rem 0.85rem;
+  border: 1px solid var(--line-light);
+  border-radius: var(--radius-md);
+  background: var(--surface-2);
+}
+
+.corr-page .corr-recorded-head {
+  margin-bottom: 0.55rem;
+  color: var(--muted);
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.corr-page .corr-recorded-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.4rem 0.85rem;
+}
+
+.corr-page .corr-recorded-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  min-width: 0;
+  font-size: 0.85rem;
+}
+
+.corr-page .corr-recorded-label {
+  color: var(--ink-soft);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.corr-page .corr-recorded-value {
+  flex-shrink: 0;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.corr-page .corr-recorded-empty {
+  margin: 0;
+  font-size: 0.82rem;
+}
+
+@media (max-width: 640px) {
+  .corr-page .corr-form-row,
+  .corr-page .corr-time-grid,
+  .corr-page .corr-recorded-grid {
+    grid-template-columns: 1fr;
+  }
 }
 
 /* Own history chips */
@@ -13786,4 +13902,35 @@ body,
   .dept-icon-btn:hover {
     transform: none;
   }
+}
+
+/* ───────────── Google Address Autocomplete (profile) ───────────── */
+.google-address-field {
+  position: relative;
+}
+
+.google-address-hint {
+  position: absolute;
+  right: 0.7rem;
+  bottom: -1.15rem;
+  color: var(--muted-light);
+  font-size: 0.62rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  pointer-events: none;
+}
+
+.google-address-hint--error {
+  position: static;
+  display: block;
+  margin-top: 0.35rem;
+  color: var(--danger);
+  font-size: 0.68rem;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+/* Keep Google's autocomplete dropdown above surrounding cards */
+.pac-container {
+  z-index: 1000 !important;
 }

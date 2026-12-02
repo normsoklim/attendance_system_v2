@@ -529,8 +529,8 @@ export default function PermissionPage({
             placeholder="name@example.com"
           />
         </div>
-        <div className="form-row">
-          <div className="field" style={{ flex: "1" }}>
+        <div className="perm-form-row perm-form-row--wide">
+          <div className="field">
             <label htmlFor="perm-days">{t("perm.days")}</label>
             <select id="perm-days" value={days} onChange={(e) => setDays(Number(e.target.value))}>
               {DAY_OPTIONS.map((d) => (
@@ -538,35 +538,36 @@ export default function PermissionPage({
               ))}
             </select>
           </div>
-          <div className="field" style={{ flex: "2" }}>
+          <div className="field">
             <label htmlFor="perm-from-date">{t("perm.fromDate")}</label>
             <input id="perm-from-date" type="date" value={fromDate} onChange={(e) => setFromDate(e.target.value)} />
           </div>
         </div>
-        <div className="form-row">
-          <div className="field" style={{ flex: "1" }}>
-            <label htmlFor="perm-to-date">{t("perm.toDate")}</label>
-            <input
-              id="perm-to-date"
-              type="date"
-              value={toDate}
-              min={fromDate}
-              readOnly
-              title={t("perm.autoCalculated")}
-              style={{ background: "var(--surface-2)", cursor: "not-allowed" }}
-            />
-          </div>
-          <div className="field" style={{ flex: "1" }}>
-            <label htmlFor="perm-return-date">{t("perm.returnDateField")}</label>
-            <input
-              id="perm-return-date"
-              type="date"
-              value={returnDate}
-              min={toDate || fromDate}
-              readOnly
-              title={t("perm.autoCalculated")}
-              style={{ background: "var(--surface-2)", cursor: "not-allowed" }}
-            />
+        <div className="perm-readonly">
+          <div className="perm-readonly-head">{t("perm.autoCalculated")}</div>
+          <div className="perm-form-row">
+            <div className="field">
+              <label htmlFor="perm-to-date">{t("perm.toDate")}</label>
+              <input
+                id="perm-to-date"
+                type="date"
+                value={toDate}
+                min={fromDate}
+                readOnly
+                title={t("perm.autoCalculated")}
+              />
+            </div>
+            <div className="field">
+              <label htmlFor="perm-return-date">{t("perm.returnDateField")}</label>
+              <input
+                id="perm-return-date"
+                type="date"
+                value={returnDate}
+                min={toDate || fromDate}
+                readOnly
+                title={t("perm.autoCalculated")}
+              />
+            </div>
           </div>
         </div>
         {isHalfDay && (
