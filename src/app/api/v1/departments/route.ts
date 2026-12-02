@@ -14,8 +14,47 @@ import { NextResponse } from "next/server";
 import { RoleName } from "@prisma/client";
 import { prisma } from "@/server/database/prisma";
 import { getAuthenticatedUser } from "@/server/modules/auth/sessionUser";
+import { cached, invalidateTag } from "@/server/lib/cache";
 
 export const dynamic = "force-dynamic";
+
+/**
+ * Departments change rarely and are read on nearly every dashboard page (filter
+ * dropdowns, profile forms). Cache the list for a short window and bust it on
+ * every mutation so reads avoid a repeated Prisma round-trip.
+ */
+const DEPARTMENTS_CACHE_KEY = "departments:list";
+const DEPARTMENTS_CACHE_TAGS = ["departments"];
+const DEPARTMENTS_CACHE_TTL_MS = 60_000;
+
+type DepartmentListItem = {
+  id: string;
+  name: string;
+  description: string | null;
+  sortOrder: number;
+  memberCount: number;
+};
+
+async function loadDepartments(): Promise<DepartmentListItem[]> {
+  const departments = await prisma.department.findMany({
+    select: {
+      id: true,
+      name: true,
+      description: true,
+      sortOrder: true,
+      _count: { select: { users: true } },
+    },
+    orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
+  });
+
+  return departments.map((dept) => ({
+    id: dept.id,
+    name: dept.name,
+    description: dept.description,
+    sortOrder: dept.sortOrder,
+    memberCount: dept._count.users,
+  }));
+}
 
 function canManageDepartments(role: RoleName | null): boolean {
   return role === RoleName.SUPER_ADMIN || role === RoleName.HR;
@@ -33,26 +72,13 @@ function normalizeSortOrder(value: unknown): number | null {
  */
 export async function GET() {
   try {
-    const departments = await prisma.department.findMany({
-      select: {
-        id: true,
-        name: true,
-        description: true,
-        sortOrder: true,
-        _count: { select: { users: true } },
-      },
-      orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
-    });
+    const departments = await cached(
+      DEPARTMENTS_CACHE_KEY,
+      { ttl: DEPARTMENTS_CACHE_TTL_MS, tags: DEPARTMENTS_CACHE_TAGS },
+      loadDepartments,
+    );
 
-    return NextResponse.json({
-      departments: departments.map((dept) => ({
-        id: dept.id,
-        name: dept.name,
-        description: dept.description,
-        sortOrder: dept.sortOrder,
-        memberCount: dept._count.users,
-      })),
-    });
+    return NextResponse.json({ departments });
   } catch (error) {
     console.error("[departments] Failed to load departments:", error);
     return NextResponse.json({ error: "Failed to load departments" }, { status: 500 });
@@ -107,6 +133,9 @@ export async function POST(request: Request) {
         sortOrder,
       },
     });
+
+    // The cached list is now stale.
+    invalidateTag(DEPARTMENTS_CACHE_TAGS[0]);
 
     return NextResponse.json({ department }, { status: 201 });
   } catch (error) {
@@ -185,6 +214,9 @@ export async function PATCH(request: Request) {
       data,
     });
 
+    // The cached list is now stale.
+    invalidateTag(DEPARTMENTS_CACHE_TAGS[0]);
+
     return NextResponse.json({ department });
   } catch (error) {
     console.error("[departments] PATCH failed:", error);
@@ -224,6 +256,9 @@ export async function DELETE(request: Request) {
     }
 
     await prisma.department.delete({ where: { id } });
+
+    // The cached list is now stale.
+    invalidateTag(DEPARTMENTS_CACHE_TAGS[0]);
 
     return NextResponse.json({ success: true });
   } catch (error) {

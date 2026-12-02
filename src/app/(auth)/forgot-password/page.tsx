@@ -412,6 +412,28 @@ export default function ForgotPasswordPage() {
             </div>
           )}
         </form>
+
+        {step !== "success" && (
+          <div style={{ marginTop: "1.25rem", textAlign: "center" }}>
+            <button
+              type="button"
+              onClick={() => router.replace("/login")}
+              style={{
+                background: "none",
+                border: "none",
+                color: "var(--muted)",
+                cursor: "pointer",
+                fontSize: "0.85rem",
+                display: "inline-flex",
+                alignItems: "center",
+                gap: "0.25rem",
+                padding: "0.25rem",
+              }}
+            >
+              <ArrowLeft size={16} /> Back to Login
+            </button>
+          </div>
+        )}
       </section>
     </main>
   );
