@@ -5087,19 +5087,96 @@ button.stat-card {
   position: relative;
   display: flex;
   align-items: center;
+  gap: 0.5rem;
+  min-height: 2.85rem;
+  padding: 0 0.7rem 0 0.85rem;
+  border: 1.5px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
+  transition: border-color var(--transition-fast), box-shadow var(--transition-fast),
+    background var(--transition-fast);
 }
 
-.history-people-search svg {
-  position: absolute;
-  left: 0.85rem;
-  color: var(--muted);
+.history-people-search:hover {
+  border-color: var(--muted-light);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.05);
+}
+
+.history-people-search:focus-within {
+  border-color: var(--company);
+  background: #ffffff;
+  box-shadow: 0 0 0 4px var(--company-glow), 0 4px 12px rgba(0, 0, 0, 0.06);
+}
+
+.history-people-search .history-people-search-icon {
+  flex-shrink: 0;
+  color: var(--muted-light);
   pointer-events: none;
+  transition: color var(--transition-fast);
+}
+
+.history-people-search:focus-within .history-people-search-icon {
+  color: var(--company);
 }
 
 .history-people-search input {
+  flex: 1;
   width: 100%;
   min-width: 0;
-  padding-left: 2.4rem;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-size: 0.88rem;
+  font-weight: 500;
+}
+
+.history-people-search input::placeholder {
+  color: var(--muted-light);
+  font-weight: 400;
+}
+
+.history-people-search input::-webkit-search-cancel-button,
+.history-people-search input::-webkit-search-decoration {
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.history-people-search-clear {
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  width: 1.6rem;
+  height: 1.6rem;
+  padding: 0;
+  border: none;
+  border-radius: 8px;
+  background: var(--surface-2);
+  color: var(--muted);
+  cursor: pointer;
+  transition: background var(--transition-fast), color var(--transition-fast);
+}
+
+.history-people-search-clear:hover {
+  background: var(--surface-3);
+  color: var(--ink);
+}
+
+.history-people-search-clear:focus-visible {
+  outline: 2px solid var(--company);
+  outline-offset: 2px;
+}
+
+:root[data-theme="dark"] .history-people-search {
+  background: var(--surface);
+  border-color: var(--line);
+}
+
+:root[data-theme="dark"] .history-people-search:focus-within {
+  background: var(--surface);
+  border-color: var(--company);
 }
 
 .history-people-nav {

@@ -731,16 +731,26 @@ export default function AttendanceHistoryPage({
                 </button>
               </div>
             </div>
-            <div className="history-people-search">
-              <Search size={16} />
+            <div className={`history-people-search${userSearch ? " has-value" : ""}`}>
+              <Search size={16} className="history-people-search-icon" />
               <input
-                className="field input"
                 type="search"
                 placeholder={t("hist.searchPlaceholder")}
                 value={userSearch}
                 onChange={(event) => setUserSearch(event.target.value)}
                 aria-label={t("hist.searchPlaceholder")}
               />
+              {userSearch && (
+                <button
+                  type="button"
+                  className="history-people-search-clear"
+                  onClick={() => setUserSearch("")}
+                  aria-label="Clear search"
+                  title="Clear search"
+                >
+                  <X size={14} />
+                </button>
+              )}
             </div>
             <div className="attendance-history-people-grid" ref={peopleTrackRef}>
               {visibleStaff.map((staff) => {
