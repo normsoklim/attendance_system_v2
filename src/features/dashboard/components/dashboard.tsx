@@ -146,7 +146,7 @@ const STATUS_META: Record<string, { labelKey: TranslationKey; color: string; bg:
   absent: { labelKey: "dash.absent", color: "#b91c1c", bg: "#fee2e2" },
   permission: { labelKey: "dash.permission", color: "#6d28d9", bg: "#ede9fe" },
   pending: { labelKey: "dash.pending", color: "#475569", bg: "#f1f5f9" },
-  "joined event": { labelKey: "dash.joinedEvent", color: "#0369a1", bg: "#e0f2fe" },
+  joined_event: { labelKey: "dash.joinedEvent", color: "#0369a1", bg: "#e0f2fe" },
 };
 
 const STATUS_ICONS: Record<string, React.ElementType> = {
@@ -156,7 +156,7 @@ const STATUS_ICONS: Record<string, React.ElementType> = {
   absent: UserX,
   permission: FileText,
   pending: AlertTriangle,
-  "joined event": Users,
+  joined_event: Users,
 };
 
 /*──────────────────────────────────────────────────────────────*/
@@ -170,6 +170,7 @@ function StatCard({
   sub,
   tone,
   progress,
+  onClick,
 }: {
   icon: React.ElementType;
   label: string;
@@ -177,9 +178,25 @@ function StatCard({
   sub: string;
   tone: "present" | "late" | "absent" | "rate";
   progress?: number;
+  onClick?: () => void;
 }) {
   return (
-    <article className={`stat-card stat-${tone}`}>
+    <article
+      className={`stat-card stat-${tone}`}
+      onClick={onClick}
+      role={onClick ? "button" : undefined}
+      tabIndex={onClick ? 0 : undefined}
+      onKeyDown={
+        onClick
+          ? (event) => {
+              if (event.key === "Enter" || event.key === " ") {
+                event.preventDefault();
+                onClick();
+              }
+            }
+          : undefined
+      }
+    >
       <div className="stat-head">
         <span className="stat-label">{label}</span>
         <span className="stat-icon">
@@ -267,6 +284,7 @@ export default function Dashboard({ snapshot }: { snapshot: AttendanceSnapshot }
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [exportMenuOpen, setExportMenuOpen] = useState(false);
+  const [selectedStat, setSelectedStat] = useState<"present" | "late" | "absent" | "rate" | null>(null);
   const ROWS_PER_PAGE = 10;
 
   const isToday = selectedDate === todayIso();
@@ -447,8 +465,11 @@ export default function Dashboard({ snapshot }: { snapshot: AttendanceSnapshot }
       // Only treat the day as absent when there is no check-in AND the record is
       // not an in-progress "incomplete" day. An incomplete record means the
       // employee has already started their day (e.g. morning check-in done), so
-      // it must never be overridden to "absent".
-      if (!record?.checkIn && record?.status !== "incomplete") {
+      // it must never be overridden to "absent". A "joined event" / half-day
+      // record is an excused working day and must likewise never become absent.
+      const isExcusedStatus =
+        record?.status === "joined_event" || record?.status === "half_day";
+      if (!record?.checkIn && record?.status !== "incomplete" && !isExcusedStatus) {
         if (hasPermission) {
           finalStatus = "permission";
           noteText = "Approved Leave";
@@ -477,11 +498,12 @@ export default function Dashboard({ snapshot }: { snapshot: AttendanceSnapshot }
   const counts = {
     // "incomplete" (checked in, day still in progress) counts as present so a
     // staff member who checked in is not left out of the present/attended total.
-    present: staffCalculatedRows.filter((row) => row.finalStatus === "present" || row.finalStatus === "joined event" || row.finalStatus === "incomplete").length,
+    present: staffCalculatedRows.filter((row) => row.finalStatus === "present" || row.finalStatus === "joined_event" || row.finalStatus === "incomplete").length,
     late: staffCalculatedRows.filter((row) => row.finalStatus === "late").length,
     early: staffCalculatedRows.filter((row) => row.finalStatus === "early").length,
     absent: staffCalculatedRows.filter((row) => row.finalStatus === "absent").length,
     permission: staffCalculatedRows.filter((row) => row.finalStatus === "permission").length,
+    joined_event: staffCalculatedRows.filter((row) => row.finalStatus === "joined_event").length,
     none: staffCalculatedRows.filter((row) => row.finalStatus === "-").length,
   };
 
@@ -501,6 +523,7 @@ export default function Dashboard({ snapshot }: { snapshot: AttendanceSnapshot }
     { name: t("dash.present"), value: counts.present, color: "#059669" },
     { name: t("dash.absent"), value: counts.absent, color: "#dc2626" },
     { name: t("dash.late"), value: counts.late, color: "#d97706" },
+    { name: t("dash.joinedEvent"), value: counts.joined_event, color: "#0369a1" },
   ].filter((item) => item.value > 0);
 
   // Attendance Trend: last 7 days
@@ -517,6 +540,7 @@ export default function Dashboard({ snapshot }: { snapshot: AttendanceSnapshot }
         (record) => record.status === "late" || record.note?.startsWith("Late") || record.note?.startsWith("in-Late")
       ).length;
       const absentCount = dateRecords.filter((record) => record.status === "absent").length;
+      const joinedEventCount = dateRecords.filter((record) => record.status === "joined_event").length;
 
       return {
         date: date.slice(5),
@@ -524,6 +548,7 @@ export default function Dashboard({ snapshot }: { snapshot: AttendanceSnapshot }
         Late: lateCount,
         Absent: absentCount,
         Permission: approvedPermissions.length,
+        "Joined Event": joinedEventCount,
       };
     });
   }, [selectedDate, snapshot.permissions, snapshot.records]);
@@ -533,6 +558,7 @@ export default function Dashboard({ snapshot }: { snapshot: AttendanceSnapshot }
     { key: "Late", labelKey: "dash.late", color: "#d97706" },
     { key: "Absent", labelKey: "dash.absent", color: "#dc2626" },
     { key: "Permission", labelKey: "dash.permission", color: "#7c3aed" },
+    { key: "Joined Event", labelKey: "dash.joinedEvent", color: "#0369a1" },
   ];
 
   // Attendance Distribution: percentage of Present, Absent, Late, On Leave
@@ -541,6 +567,7 @@ export default function Dashboard({ snapshot }: { snapshot: AttendanceSnapshot }
     { name: t("dash.absent"), value: counts.absent, color: "#dc2626" },
     { name: t("dash.late"), value: counts.late, color: "#d97706" },
     { name: t("dash.permission"), value: counts.permission, color: "#7c3aed" },
+    { name: t("dash.joinedEvent"), value: counts.joined_event, color: "#0369a1" },
   ].filter((item) => item.value > 0);
 
   /*──────────────────────────────────────────*/
@@ -550,7 +577,7 @@ export default function Dashboard({ snapshot }: { snapshot: AttendanceSnapshot }
   const visibleStaffRows = useMemo(() => {
     return staffCalculatedRows.filter(({ finalStatus, record }) => {
       if (filterStatus === "present") {
-        return ["present", "joined event", "incomplete"].includes(finalStatus);
+        return ["present", "joined_event", "incomplete"].includes(finalStatus);
       }
       if (filterStatus === "late") {
         return finalStatus === "late";
@@ -563,6 +590,9 @@ export default function Dashboard({ snapshot }: { snapshot: AttendanceSnapshot }
       }
       if (filterStatus === "permission") {
         return finalStatus === "permission";
+      }
+      if (filterStatus === "joined_event") {
+        return finalStatus === "joined_event";
       }
       if (filterStatus === "none") {
         return finalStatus === "-";
@@ -578,6 +608,38 @@ export default function Dashboard({ snapshot }: { snapshot: AttendanceSnapshot }
   }, [visibleStaffRows, currentPage]);
 
   const totalPages = Math.max(1, Math.ceil(visibleStaffRows.length / ROWS_PER_PAGE));
+
+  /*──────────────────────────────────────────*/
+  //  Stat card drill-down (click a card to see its users)
+  /*──────────────────────────────────────────*/
+
+  const statDetailRows = useMemo(() => {
+    if (!selectedStat) return [];
+    if (selectedStat === "present") {
+      return staffCalculatedRows.filter((row) =>
+        ["present", "joined_event", "incomplete"].includes(row.finalStatus)
+      );
+    }
+    if (selectedStat === "late") {
+      return staffCalculatedRows.filter((row) => row.finalStatus === "late");
+    }
+    if (selectedStat === "absent") {
+      return staffCalculatedRows.filter((row) => row.finalStatus === "absent");
+    }
+    // rate → everyone who checked in (present, late, early, joined event, incomplete)
+    return staffCalculatedRows.filter((row) =>
+      ["present", "joined_event", "incomplete", "late", "early"].includes(row.finalStatus)
+    );
+  }, [selectedStat, staffCalculatedRows]);
+
+  const selectedStatLabel =
+    selectedStat === "present"
+      ? t("dash.present")
+      : selectedStat === "late"
+        ? t("dash.late")
+        : selectedStat === "absent"
+          ? t("dash.absent")
+          : t("dash.statRate");
 
   /*──────────────────────────────────────────*/
   //  Render
@@ -635,6 +697,7 @@ export default function Dashboard({ snapshot }: { snapshot: AttendanceSnapshot }
           value={counts.present}
           sub={`${counts.present} ${t("dash.of")} ${totalStaff} ${t("dash.staffPresent")}`}
           tone="present"
+          onClick={() => setSelectedStat("present")}
         />
         <StatCard
           icon={Clock3}
@@ -642,6 +705,7 @@ export default function Dashboard({ snapshot }: { snapshot: AttendanceSnapshot }
           value={counts.late}
           sub={counts.late > 0 ? t("dash.lateSubChecked") : t("dash.lateSubNone")}
           tone="late"
+          onClick={() => setSelectedStat("late")}
         />
         <StatCard
           icon={AlertTriangle}
@@ -649,6 +713,7 @@ export default function Dashboard({ snapshot }: { snapshot: AttendanceSnapshot }
           value={counts.absent}
           sub={counts.absent > 0 ? t("dash.absentSubSome") : t("dash.absentSubNone")}
           tone="absent"
+          onClick={() => setSelectedStat("absent")}
         />
         <StatCard
           icon={TrendingUp}
@@ -657,6 +722,7 @@ export default function Dashboard({ snapshot }: { snapshot: AttendanceSnapshot }
           sub={`${checkedIn} ${t("dash.of")} ${expectedEmployees} ${t("dash.expected")}`}
           tone="rate"
           progress={attendanceRate}
+          onClick={() => setSelectedStat("rate")}
         />
       </div>
 
@@ -862,7 +928,9 @@ export default function Dashboard({ snapshot }: { snapshot: AttendanceSnapshot }
                       ? counts.early
                       : chip.key === "permission"
                         ? counts.permission
-                        : counts.none;
+                        : chip.key === "joined_event"
+                          ? counts.joined_event
+                          : counts.none;
           const active = filterStatus === chip.key;
           return (
             <button
@@ -1143,6 +1211,72 @@ export default function Dashboard({ snapshot }: { snapshot: AttendanceSnapshot }
         )}
       </div>
 
+      {selectedStat && (
+        <div className="stat-detail-modal" role="dialog" aria-modal="true" aria-label={selectedStatLabel}>
+          <button
+            className="stat-detail-backdrop"
+            type="button"
+            onClick={() => setSelectedStat(null)}
+            aria-label="Close"
+          />
+          <div className="stat-detail-dialog">
+            <div className="stat-detail-head">
+              <div className="stat-detail-head-copy">
+                <p className="stat-detail-eyebrow">{t("dash.details")}</p>
+                <h2 className="stat-detail-title">{selectedStatLabel}</h2>
+                <p className="stat-detail-sub">
+                  {statDetailRows.length} {t("dash.of")} {totalStaff} {t("dash.staff")} ·{" "}
+                  {formatLongDate(selectedDate)}
+                </p>
+              </div>
+              <button
+                className="stat-detail-close"
+                type="button"
+                onClick={() => setSelectedStat(null)}
+                aria-label="Close"
+              >
+                <X size={20} />
+              </button>
+            </div>
+            <div className="stat-detail-body">
+              {statDetailRows.length === 0 ? (
+                <p className="stat-detail-empty">{t("dash.noData")}</p>
+              ) : (
+                <ul className="stat-detail-list">
+                  {statDetailRows.map(({ staff, record, finalStatus }) => (
+                    <li key={staff.id} className="stat-detail-item">
+                      {staff.photoUrl ? (
+                        <Image
+                          className="avatar-photo"
+                          src={staff.photoUrl}
+                          alt={staff.name}
+                          width={40}
+                          height={40}
+                        />
+                      ) : (
+                        <span className="avatar">{getStaffInitials(staff.name)}</span>
+                      )}
+                      <div className="stat-detail-item-meta">
+                        <p className="item-title">{staff.name}</p>
+                        <p className="muted staff-line-dept">{staff.department}</p>
+                      </div>
+                      <div className="stat-detail-item-side">
+                        <span className={`pill ${finalStatus !== "-" ? statusClass(finalStatus) : "pending"}`}>
+                          {statusLabel(finalStatus)}
+                        </span>
+                        <span className="stat-detail-item-time">
+                          {formatTime(record?.morningIn || record?.checkIn)}
+                        </span>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
       {profileImage && (
         <div className="profile-image-modal" role="dialog" aria-modal="true" aria-label="Profile image">
           <button className="profile-image-backdrop" type="button" onClick={() => setProfileImage(null)} aria-label="Close profile image" />
@@ -1181,5 +1315,6 @@ const FILTER_CHIPS: { key: string | null; labelKey: TranslationKey; color: strin
   { key: "absent", labelKey: "dash.absent", color: "#b91c1c" },
   { key: "early", labelKey: "dash.earlyOut", color: "#1d4ed8" },
   { key: "permission", labelKey: "dash.permission", color: "#6d28d9" },
+  { key: "joined_event", labelKey: "dash.joinedEvent", color: "#0369a1" },
   { key: "none", labelKey: "dash.pending", color: "#475569" },
 ];

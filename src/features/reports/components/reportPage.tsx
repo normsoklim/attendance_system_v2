@@ -98,7 +98,7 @@ const STATUS_META: Record<string, { label: string; color: string; bg: string }> 
   absent: { label: "Absent", color: "#b91c1c", bg: "#fee2e2" },
   permission: { label: "On Leave", color: "#6d28d9", bg: "#ede9fe" },
   pending: { label: "No Check-In", color: "#475569", bg: "#f1f5f9" },
-  "joined event": { label: "Joined Event", color: "#0369a1", bg: "#e0f2fe" },
+  joined_event: { label: "Joined Event", color: "#0369a1", bg: "#e0f2fe" },
 };
 
 /*──────────────────────────────────────────────────────────────*/
@@ -290,7 +290,12 @@ export default function ReportPage({ snapshot }: { snapshot: AttendanceSnapshot 
       let finalStatus = record?.status || "-";
       let noteText = record?.note || "No scan yet";
 
-      if (!record?.checkIn) {
+      // A "joined event" / half-day record is an excused working day (no check-in
+      // required) and must never be overridden to "absent".
+      const isExcusedStatus =
+        record?.status === "joined_event" || record?.status === "half_day";
+
+      if (!record?.checkIn && !isExcusedStatus) {
         if (hasPermission) {
           finalStatus = "permission";
           noteText = "Approved Leave";
@@ -305,7 +310,7 @@ export default function ReportPage({ snapshot }: { snapshot: AttendanceSnapshot 
       return { staff, record, finalStatus, noteText, workingHours };
     });
 
-    const present = staffRows.filter((r) => r.finalStatus === "present" || r.finalStatus === "joined event").length;
+    const present = staffRows.filter((r) => r.finalStatus === "present" || r.finalStatus === "joined_event").length;
     const late = staffRows.filter((r) => r.finalStatus === "late").length;
     const absent = staffRows.filter((r) => r.finalStatus === "absent").length;
     const permission = staffRows.filter((r) => r.finalStatus === "permission").length;
@@ -350,7 +355,10 @@ export default function ReportPage({ snapshot }: { snapshot: AttendanceSnapshot 
         );
 
         let finalStatus = record?.status || "-";
-        if (!record?.checkIn) {
+        // Joined-event / half-day days are excused working days, never absent.
+        const isExcusedStatus =
+          record?.status === "joined_event" || record?.status === "half_day";
+        if (!record?.checkIn && !isExcusedStatus) {
           if (hasPermission) {
             finalStatus = "permission";
           } else if (shouldCountAbsenceForDate(staff, snapshot.records, dateStr)) {
@@ -363,7 +371,7 @@ export default function ReportPage({ snapshot }: { snapshot: AttendanceSnapshot 
         return { staff, record, finalStatus, workingHours };
       });
 
-      const present = staffRows.filter((r) => r.finalStatus === "present" || r.finalStatus === "joined event").length;
+      const present = staffRows.filter((r) => r.finalStatus === "present" || r.finalStatus === "joined_event").length;
       const late = staffRows.filter((r) => r.finalStatus === "late").length;
       const absent = staffRows.filter((r) => r.finalStatus === "absent").length;
       const permission = staffRows.filter((r) => r.finalStatus === "permission").length;
@@ -422,7 +430,13 @@ export default function ReportPage({ snapshot }: { snapshot: AttendanceSnapshot 
       let totalWorkingMinutes = 0;
 
       const presentDates = new Set<string>();
+      // Joined-event / half-day days are excused working days (no check-in) and
+      // must never be counted as absent.
+      const excusedDates = new Set<string>();
       staffRecords.forEach((r) => {
+        if (r.status === "joined_event" || r.status === "half_day") {
+          excusedDates.add(r.date);
+        }
         if (r.checkIn) {
           presentDates.add(r.date);
           if (r.status === "late" || r.note?.startsWith("Late") || r.note?.startsWith("in-Late")) {
@@ -438,6 +452,7 @@ export default function ReportPage({ snapshot }: { snapshot: AttendanceSnapshot 
         const dateStr = `${year}-${String(month).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
         if (isWeekend(dateStr)) continue;
         if (presentDates.has(dateStr)) continue;
+        if (excusedDates.has(dateStr)) continue;
         const hadApprovedLeave = approvedPermissions.some(
           (p) => dateStr >= p.fromDate && dateStr <= (p.toDate || p.fromDate)
         );

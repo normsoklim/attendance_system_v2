@@ -271,6 +271,21 @@ html[data-theme="dark"],
   border-color: rgba(242, 107, 107, 0.35);
 }
 
+:root[data-theme="dark"] .stat-chip.stat-joined {
+  background: rgba(8, 145, 178, 0.16);
+  border-color: rgba(56, 189, 248, 0.35);
+}
+
+:root[data-theme="dark"] .stat-chip.stat-permission {
+  background: rgba(37, 99, 235, 0.16);
+  border-color: rgba(96, 165, 250, 0.35);
+}
+
+:root[data-theme="dark"] .stat-chip.stat-incomplete {
+  background: rgba(217, 119, 6, 0.16);
+  border-color: rgba(240, 169, 58, 0.35);
+}
+
 :root[data-theme="dark"] .btn.secondary:hover:not(:disabled) {
   background: var(--surface-2);
   border-color: var(--line);
@@ -6501,14 +6516,16 @@ button.stat-card {
 .today-list-stats {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 0.5rem;
+  gap: 0.45rem;
 }
 
 .stat-chip {
-  display: flex;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-rows: auto auto;
+  column-gap: 0.45rem;
   align-items: center;
-  gap: 0.4rem;
-  padding: 0.55rem 0.7rem;
+  padding: 0.6rem 0.7rem;
   border-radius: 12px;
   background: var(--surface-2);
   border: 1px solid var(--line-light);
@@ -6522,6 +6539,7 @@ button.stat-card {
 }
 
 .stat-chip .stat-dot {
+  grid-row: 1 / span 2;
   width: 8px;
   height: 8px;
   border-radius: 50%;
@@ -6555,20 +6573,112 @@ button.stat-card {
   background: var(--danger);
 }
 
+.stat-chip.stat-joined {
+  background: #f0f9ff;
+  border-color: #bae6fd;
+}
+
+.stat-chip.stat-joined .stat-dot {
+  background: #0891b2;
+}
+
+.stat-chip.stat-permission {
+  background: #eff6ff;
+  border-color: #bfdbfe;
+}
+
+.stat-chip.stat-permission .stat-dot {
+  background: #2563eb;
+}
+
+.stat-chip.stat-incomplete {
+  background: #fffbeb;
+  border-color: #fde68a;
+}
+
+.stat-chip.stat-incomplete .stat-dot {
+  background: #d97706;
+}
+
 .stat-chip .stat-value {
-  font-size: 1.05rem;
+  font-size: 1.1rem;
   font-weight: 800;
-  line-height: 1;
+  line-height: 1.1;
   letter-spacing: -0.02em;
   color: var(--ink);
+  font-variant-numeric: tabular-nums;
 }
 
 .stat-chip .stat-label {
-  font-size: 0.62rem;
+  font-size: 0.58rem;
   font-weight: 700;
   text-transform: uppercase;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.05em;
   color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Chips are clickable filters */
+button.stat-chip {
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+button.stat-chip:hover {
+  box-shadow: 0 3px 8px rgba(0, 0, 0, 0.06);
+  transform: translateY(-1px);
+}
+
+.stat-chip.is-active {
+  box-shadow: 0 0 0 2px var(--company) inset, 0 3px 8px rgba(0, 0, 0, 0.06);
+  border-color: var(--company);
+}
+
+.stat-chip:focus-visible {
+  outline: 2px solid var(--company);
+  outline-offset: 2px;
+}
+
+/* Active-filter summary bar */
+.today-list-filterbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.5rem 0.65rem;
+  border-radius: 10px;
+  background: var(--company-subtle);
+  border: 1px solid var(--line-light);
+}
+
+.today-list-filterbar-text {
+  font-size: 0.76rem;
+  font-weight: 700;
+  color: var(--company-dark);
+}
+
+.today-list-filterbar-clear {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.25rem 0.6rem;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 0.72rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background var(--transition-fast), color var(--transition-fast), border-color var(--transition-fast);
+}
+
+.today-list-filterbar-clear:hover {
+  background: var(--soft);
+  border-color: #a8d5bd;
+  color: var(--company);
 }
 
 .today-list {
@@ -6619,6 +6729,14 @@ button.stat-card {
 
 .today-list-item.day-off::before {
   background: var(--muted-light);
+}
+
+.today-list-item.joined-event::before {
+  background: #0891b2;
+}
+
+.today-list-item.incomplete::before {
+  background: var(--warning);
 }
 
 .today-list-item:hover {
@@ -6871,11 +6989,12 @@ button.stat-card {
 
 @media (max-width: 640px) {
   .today-list-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 0.4rem;
   }
 
   .stat-chip {
-    padding: 0.5rem 0.55rem;
+    padding: 0.55rem 0.6rem;
   }
 
   .today-item-timeline {
@@ -9985,6 +10104,18 @@ body,
 :root[data-theme="dark"] .stat-chip.stat-absent {
   background: rgba(220, 38, 38, 0.16) !important;
   border-color: rgba(242, 107, 107, 0.35) !important;
+}
+:root[data-theme="dark"] .stat-chip.stat-joined {
+  background: rgba(8, 145, 178, 0.16) !important;
+  border-color: rgba(56, 189, 248, 0.35) !important;
+}
+:root[data-theme="dark"] .stat-chip.stat-permission {
+  background: rgba(37, 99, 235, 0.16) !important;
+  border-color: rgba(96, 165, 250, 0.35) !important;
+}
+:root[data-theme="dark"] .stat-chip.stat-incomplete {
+  background: rgba(217, 119, 6, 0.16) !important;
+  border-color: rgba(240, 169, 58, 0.35) !important;
 }
 
 /* Timeline filled slots */

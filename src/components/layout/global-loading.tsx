@@ -17,14 +17,32 @@ export default function GlobalLoading({
 
   return (
     <div className="system-loader-inline" aria-busy="true">
-      <Image
-        className="system-loader-mark compact"
-        src="/loading-logo.png"
-        alt=""
-        width={68}
-        height={68}
-        priority
-      />
+      <div className="system-loader-logo-row">
+        <Image
+          className="system-loader-mark compact"
+          src="/loading-logo.png"
+          alt=""
+          width={68}
+          height={68}
+          priority
+        />
+        <Image
+          className="system-loader-mark compact"
+          src="/loading-logo.png"
+          alt=""
+          width={68}
+          height={68}
+          priority
+        />
+        <Image
+          className="system-loader-mark compact"
+          src="/loading-logo.png"
+          alt=""
+          width={68}
+          height={68}
+          priority
+        />
+      </div>
       <p className="system-loader-sub">{message ?? t("shell.loading")}</p>
     </div>
   );

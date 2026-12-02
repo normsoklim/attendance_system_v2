@@ -178,7 +178,7 @@ async function scanQrFromImageFile(file: File): Promise<string | null> {
 }
 
 function statusClass(status: string) {
-  return status.replace(/\s+/g, "-");
+  return status.replace(/[\s_]+/g, "-");
 }
 
 export default function AttendancePage({
@@ -242,6 +242,9 @@ export default function AttendancePage({
   const [scannerStatus, setScannerStatus] = useState(t("att.pointCamera"));
   const [locationChecking, setLocationChecking] = useState(false);
   const [dismissedScanKey, setDismissedScanKey] = useState("");
+  // When set, the Today list only shows staff whose status matches this chip.
+  // Clicking the active chip again (or "All") clears the filter.
+  const [statusFilter, setStatusFilter] = useState<string | null>(null);
 
   const autoSubmittedRef = useRef<string>("");
   const videoRef = useRef<HTMLVideoElement>(null);
@@ -308,22 +311,46 @@ export default function AttendancePage({
     : snapshot.staff.filter((s) => s.id === userStaffId);
 
   const todayStatusCounts = useMemo(() => {
-    const counts = { present: 0, late: 0, absent: 0, permission: 0, dayOff: 0 };
+    const counts = { present: 0, late: 0, absent: 0, permission: 0, dayOff: 0, joinedEvent: 0, incomplete: 0 };
     for (const staff of visibleStaff) {
       const record = snapshot.records.find((r) => r.staffId === staff.id && r.date === todayStr);
       const status = isDayOff ? "day off" : (record?.status || "absent");
       if (status === "day off") counts.dayOff += 1;
       // "incomplete" means the employee has started their day (e.g. morning
-      // check-in done, not yet checked out) — they are NOT absent. Count them as
-      // present so a checked-in staff member is never bucketed into "absent".
-      else if (status === "present" || status === "incomplete") counts.present += 1;
+      // check-in done, not yet checked out) — they are NOT absent, so they get
+      // their own bucket instead of being lumped into "absent".
+      else if (status === "incomplete") counts.incomplete += 1;
+      else if (status === "present") counts.present += 1;
       else if (status === "late") counts.late += 1;
       else if (status === "on_leave") counts.permission += 1;
+      // A "Join Event" / official-work day is its own bucket so it is counted
+      // (and shown) instead of being silently ignored.
+      else if (status === "joined_event") counts.joinedEvent += 1;
       else if (status === "absent") counts.absent += 1;
       // Any other non-absent status is ignored rather than treated as absent.
     }
     return counts;
   }, [visibleStaff, snapshot.records, todayStr, isDayOff]);
+
+  // Resolve a staff member's current-day status (shared by the chips + list).
+  const getStaffTodayStatus = useCallback(
+    (id: string) => {
+      const record = snapshot.records.find((r) => r.staffId === id && r.date === todayStr);
+      return isDayOff ? "day off" : (record?.status || "absent");
+    },
+    [snapshot.records, todayStr, isDayOff],
+  );
+
+  // The list the user actually sees — narrowed to the selected status chip.
+  const filteredStaff = useMemo(
+    () => (statusFilter ? visibleStaff.filter((s) => getStaffTodayStatus(s.id) === statusFilter) : visibleStaff),
+    [visibleStaff, statusFilter, getStaffTodayStatus],
+  );
+
+  // Toggle a status filter on/off when its chip is clicked.
+  const toggleStatusFilter = useCallback((status: string) => {
+    setStatusFilter((current) => (current === status ? null : status));
+  }, []);
 
   const updateScannerStatus = useCallback((message: string) => {
     if (scannerStatusRef.current === message) return;
@@ -1460,31 +1487,88 @@ export default function AttendancePage({
             </div>
 
             <div className="today-list-stats">
-              <div className="stat-chip stat-present">
+              <button
+                type="button"
+                className={`stat-chip stat-present ${statusFilter === "present" ? "is-active" : ""}`}
+                onClick={() => toggleStatusFilter("present")}
+                aria-pressed={statusFilter === "present"}
+              >
                 <span className="stat-dot" />
                 <span className="stat-value">{todayStatusCounts.present}</span>
                 <span className="stat-label">{t("att.present")}</span>
-              </div>
-              <div className="stat-chip stat-late">
+              </button>
+              <button
+                type="button"
+                className={`stat-chip stat-late ${statusFilter === "late" ? "is-active" : ""}`}
+                onClick={() => toggleStatusFilter("late")}
+                aria-pressed={statusFilter === "late"}
+              >
                 <span className="stat-dot" />
                 <span className="stat-value">{todayStatusCounts.late}</span>
                 <span className="stat-label">{t("att.late")}</span>
-              </div>
-              <div className="stat-chip stat-absent">
+              </button>
+              <button
+                type="button"
+                className={`stat-chip stat-absent ${statusFilter === "absent" ? "is-active" : ""}`}
+                onClick={() => toggleStatusFilter("absent")}
+                aria-pressed={statusFilter === "absent"}
+              >
                 <span className="stat-dot" />
                 <span className="stat-value">{todayStatusCounts.absent}</span>
                 <span className="stat-label">{t("att.absent")}</span>
-              </div>
+              </button>
+              <button
+                type="button"
+                className={`stat-chip stat-joined ${statusFilter === "joined_event" ? "is-active" : ""}`}
+                onClick={() => toggleStatusFilter("joined_event")}
+                aria-pressed={statusFilter === "joined_event"}
+              >
+                <span className="stat-dot" />
+                <span className="stat-value">{todayStatusCounts.joinedEvent}</span>
+                <span className="stat-label">{t("att.joinedEvent")}</span>
+              </button>
+              <button
+                type="button"
+                className={`stat-chip stat-permission ${statusFilter === "on_leave" ? "is-active" : ""}`}
+                onClick={() => toggleStatusFilter("on_leave")}
+                aria-pressed={statusFilter === "on_leave"}
+              >
+                <span className="stat-dot" />
+                <span className="stat-value">{todayStatusCounts.permission}</span>
+                <span className="stat-label">{t("dash.permission")}</span>
+              </button>
+              <button
+                type="button"
+                className={`stat-chip stat-incomplete ${statusFilter === "incomplete" ? "is-active" : ""}`}
+                onClick={() => toggleStatusFilter("incomplete")}
+                aria-pressed={statusFilter === "incomplete"}
+              >
+                <span className="stat-dot" />
+                <span className="stat-value">{todayStatusCounts.incomplete}</span>
+                <span className="stat-label">{t("att.incomplete")}</span>
+              </button>
             </div>
 
-            {visibleStaff.length === 0 ? (
+            {statusFilter && (
+              <div className="today-list-filterbar">
+                <span className="today-list-filterbar-text">
+                  {filteredStaff.length} {t("att.staff")}
+                </span>
+                <button type="button" className="today-list-filterbar-clear" onClick={() => setStatusFilter(null)}>
+                  <X size={13} />
+                  {t("att.clearFilter")}
+                </button>
+              </div>
+            )}
+
+            {filteredStaff.length === 0 ? (
               <div className="today-list-empty">
                 <Users size={32} />
                 <p>{t("att.noStaff")}</p>
               </div>
             ) : (
               <div className="today-list">
-                {visibleStaff.map((staff) => {
+                {filteredStaff.map((staff) => {
                   const record = snapshot.records.find((r) => r.staffId === staff.id && r.date === todayStr);
                   const status = isDayOff ? "day off" : (record?.status || "absent");
                   const timeline: { label: string; time?: string; timing: "early" | "normal" | "late" | null }[] = [
@@ -1524,6 +1608,8 @@ export default function AttendancePage({
                             : status === "absent" ? t("att.absent")
                             : status === "on_leave" ? t("dash.permission")
                             : status === "day off" ? t("att.dayOff")
+                            : status === "joined_event" ? t("att.joinedEvent")
+                            : status === "incomplete" ? t("att.incomplete")
                             : status}
                         </span>
                       </div>
