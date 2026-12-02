@@ -4,7 +4,15 @@ import { SpeedInsights } from "@vercel/speed-insights/next";
 import "./globals.css";
 import Providers from "./providers";
 
+// Base URL used to build absolute URLs for Open Graph / Twitter card images.
+// Must be an absolute URL (with protocol) so social crawlers can resolve it.
+const appUrl = process.env.NEXT_PUBLIC_APP_URL || "https://attendancesystemv2.vercel.app";
+
+// Relative path to the image used for social previews (lives in /public).
+const ogImage = "/Law_Firm_Logo.png";
+
 export const metadata: Metadata = {
+  metadataBase: new URL(appUrl),
   title: "ANN Attendance",
   description: "Staff attendance tracking for ANN & Associates Law Firm.",
   applicationName: "ANN Attendance",
@@ -17,6 +25,27 @@ export const metadata: Metadata = {
   icons: {
     icon: "/loading-logo.png",
     apple: "/loading-logo.png",
+  },
+  openGraph: {
+    type: "website",
+    siteName: "ANN Attendance",
+    title: "ANN Attendance",
+    description: "Staff attendance tracking for ANN & Associates Law Firm.",
+    url: appUrl,
+    images: [
+      {
+        url: ogImage,
+        width: 1200,
+        height: 630,
+        alt: "ANN Attendance",
+      },
+    ],
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: "ANN Attendance",
+    description: "Staff attendance tracking for ANN & Associates Law Firm.",
+    images: [ogImage],
   },
 };
 
