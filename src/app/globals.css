@@ -13904,33 +13904,3 @@ body,
   }
 }
 
-/* ───────────── Google Address Autocomplete (profile) ───────────── */
-.google-address-field {
-  position: relative;
-}
-
-.google-address-hint {
-  position: absolute;
-  right: 0.7rem;
-  bottom: -1.15rem;
-  color: var(--muted-light);
-  font-size: 0.62rem;
-  font-weight: 600;
-  letter-spacing: 0.02em;
-  pointer-events: none;
-}
-
-.google-address-hint--error {
-  position: static;
-  display: block;
-  margin-top: 0.35rem;
-  color: var(--danger);
-  font-size: 0.68rem;
-  font-weight: 600;
-  line-height: 1.4;
-}
-
-/* Keep Google's autocomplete dropdown above surrounding cards */
-.pac-container {
-  z-index: 1000 !important;
-}

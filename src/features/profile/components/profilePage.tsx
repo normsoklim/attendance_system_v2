@@ -9,7 +9,6 @@ import type { EmployeeType, EmploymentStatus, SessionUser, UserProfile } from "@
 import { getRoleLabel } from "@/app/lib/rbac";
 import { useLanguage } from "@/app/lib/language-context";
 import TelegramConnectCard from "./TelegramConnectCard";
-import GoogleAddressInput from "./GoogleAddressInput";
 import { formatDateDisplay } from "@/lib/format/dates";
 
 const WORK_ROLE_OPTIONS = [
@@ -376,12 +375,7 @@ export default function ProfilePage({
 
             <div className="field">
               <label htmlFor="profile-address">{t("profile.address")}</label>
-              <GoogleAddressInput
-                id="profile-address"
-                value={profile.address || ""}
-                onChange={(value) => updateField("address", value)}
-                placeholder={t("profile.addressPlaceholder")}
-              />
+              <input id="profile-address" value={profile.address || ""} onChange={(event) => updateField("address", event.target.value)} />
             </div>
 
             <div className="field">
