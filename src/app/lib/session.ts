@@ -47,7 +47,9 @@ export function writeStoredSession(user: SessionUser, remember = isRemembered())
     window.localStorage.setItem(SESSION_KEY, stored);
     window.localStorage.setItem(REMEMBER_KEY, remember ? "1" : "0");
     const maxAge = remember ? `; Max-Age=${SESSION_TTL_SECONDS}` : "";
-    document.cookie = `${SESSION_COOKIE_KEY}=${encodeURIComponent(stored)}${maxAge}; Path=/; SameSite=Lax`;
+    // Only send the cookie over HTTPS in production.
+    const secure = process.env.NODE_ENV === "production" ? "; Secure" : "";
+    document.cookie = `${SESSION_COOKIE_KEY}=${encodeURIComponent(stored)}${maxAge}; Path=/; SameSite=Lax${secure}`;
   }
 }
 
@@ -62,7 +64,8 @@ export function clearStoredSession(): void {
     window.localStorage.removeItem(SESSION_KEY);
     window.localStorage.removeItem(SNAPSHOT_CACHE_KEY);
     window.localStorage.removeItem(REMEMBER_KEY);
-    document.cookie = `${SESSION_COOKIE_KEY}=; Max-Age=0; Path=/; SameSite=Lax`;
+    const secure = process.env.NODE_ENV === "production" ? "; Secure" : "";
+    document.cookie = `${SESSION_COOKIE_KEY}=; Max-Age=0; Path=/; SameSite=Lax${secure}`;
   }
 }
 

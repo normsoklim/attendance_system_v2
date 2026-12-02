@@ -61,6 +61,8 @@ function buildSessionRedirect(
     ...(remember ? { maxAge: SESSION_TTL_SECONDS } : {}),
     path: "/",
     sameSite: "lax",
+    // Only send the session cookie over HTTPS in production.
+    secure: process.env.NODE_ENV === "production",
   });
   return response;
 }

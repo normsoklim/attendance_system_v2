@@ -12,6 +12,7 @@ import { ERROR_MESSAGES, SUCCESS_MESSAGES } from "@/shared/constants";
 import { validatePhone, validateFullName, validateEmail, validatePassword, validateConfirmPassword, validateFields, cleanPhone } from "@/shared/validators";
 import { authActionSchema, validateOrRespond } from "@/shared/validators";
 import { sendOtpEmail, sendVerificationEmail } from "@/server/modules/auth/emailService";
+import { rateLimit, clientIpFromHeaders } from "@/server/security/rate-limit";
 
 export const dynamic = "force-dynamic";
 
@@ -51,6 +52,8 @@ async function setSessionCookie(user: SessionUser, remember = false): Promise<vo
     ...(remember ? { maxAge: SESSION_TTL_SECONDS } : {}),
     path: "/",
     sameSite: "lax",
+    // Only send the session cookie over HTTPS in production.
+    secure: process.env.NODE_ENV === "production",
   });
 }
 
@@ -384,6 +387,17 @@ export async function POST(request: Request) {
 
   const action = body.action === "register" ? "register" : body.action === "login" ? "login" : (body.action as string);
 
+  // ── Rate limiting (anti brute-force / abuse) ──────────────────────────────
+  // Per-IP sliding window across all auth actions.
+  const ip = clientIpFromHeaders(request.headers);
+  const limit = rateLimit(`auth:${ip}`, 30, 15 * 60 * 1000);
+  if (limit.status === "denied") {
+    return Response.json(
+      { message: "Too many attempts. Please wait a few minutes and try again." },
+      { status: 429, headers: { "Retry-After": String(limit.retryAfterSeconds) } }
+    );
+  }
+
   // ── Forgot Password ─────────────────────────────────────────────────────────
   if (action === "forgot-password") {
     return handleForgotPassword(body);
@@ -499,9 +513,10 @@ export async function POST(request: Request) {
   }
 
   if (action === "login" && !existingUser) {
+    // Generic message to avoid revealing whether an account exists.
     return Response.json(
-      { message: "Account not found. Please register first, then login." },
-      { status: 404 }
+      { message: "Invalid credentials. Please try again." },
+      { status: 401 }
     );
   }
 
@@ -512,8 +527,9 @@ export async function POST(request: Request) {
     console.log("[auth] Password check:", { passwordMatch, dbRole: getUserRoleName(existingUser) });
 
     if (!passwordMatch) {
+      // Generic message to avoid revealing whether the account exists.
       return Response.json(
-        { message: "Incorrect password. Please try again." },
+        { message: "Invalid credentials. Please try again." },
         { status: 401 }
       );
     }

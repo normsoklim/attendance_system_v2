@@ -42,8 +42,9 @@ const cspEnforce = process.env.CSP_ENFORCE === "1";
 const cspDirectives = [
   "default-src 'self'",
   // Next.js bootstrap + MediaPipe/face-api need inline + eval in dev; the
-  // Telegram login widget loads from oauth.telegram.org.
-  "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://oauth.telegram.org",
+  // Telegram login widget loads from oauth.telegram.org; Vercel Speed Insights
+  // loads its script from va.vercel-scripts.com.
+  "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://oauth.telegram.org https://va.vercel-scripts.com",
   // The app uses inline style attributes extensively + Google Fonts.
   "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
   "font-src 'self' https://fonts.gstatic.com data:",
