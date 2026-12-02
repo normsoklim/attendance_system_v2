@@ -11,6 +11,7 @@ import { dialog } from "@/components/common/dialog-manager";
 import { useLanguage } from "@/app/lib/language-context";
 import type { TranslationKey } from "@/app/lib/i18n/translations";
 import { formatDateDisplay, formatDateTimeDisplay } from "@/lib/format/dates";
+import { isSafeHttpUrl, escapeAttribute } from "@/shared/security/safe-url";
 
 const DAY_OPTIONS = [0.5, 1, 1.5, 2, 3, 4, 5];
 
@@ -280,6 +281,17 @@ export default function PermissionPage({
   }
 
   function openDocument(url: string) {
+    // Never render an untrusted URL. Only http(s) documents are allowed.
+    if (!isSafeHttpUrl(url)) {
+      void dialog.show({
+        icon: "error",
+        title: t("perm.hospitalDocument"),
+        text: t("perm.invalidDocumentUrl"),
+        confirmButtonColor: "#086444",
+      });
+      return;
+    }
+
     if (isImageFile(url)) {
       void dialog.show({
         title: t("perm.hospitalDocument"),
@@ -291,10 +303,13 @@ export default function PermissionPage({
       return;
     }
 
+    // Escape the URL for the double-quoted HTML attribute context before it is
+    // injected via dangerouslySetInnerHTML in ResultDialog.
+    const safeSrc = escapeAttribute(url);
     void dialog
       .show({
         title: t("perm.hospitalDocument"),
-        html: `<iframe src="${url}" style="width:100%;height:70vh;border:0;border-radius:10px"></iframe>`,
+        html: `<iframe src="${safeSrc}" style="width:100%;height:70vh;border:0;border-radius:10px"></iframe>`,
         width: "min(94vw, 900px)",
         showCancelButton: true,
         confirmButtonText: t("perm.openNewTab"),

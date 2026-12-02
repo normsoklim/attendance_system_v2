@@ -50,7 +50,10 @@ export function downloadExcel(filename: string, sheetName: string, rows: ExportR
     "<head><meta charset='utf-8'><style>table{border-collapse:collapse}td,th{border:1px solid #ccc;padding:4px 8px}</style></head>",
     "<body>",
     `<table>`,
-    rows.map((row) => `<tr>${row.map((cell) => `<td>${cell}</td>`).join("")}</tr>`).join(""),
+    // Escape every cell so untrusted values cannot inject HTML/JS into the
+    // spreadsheet document (defence-in-depth; the file is downloaded, not shown
+    // in the app, but Excel will render the HTML table).
+    rows.map((row) => `<tr>${row.map((cell) => `<td>${escapeHtml(cell)}</td>`).join("")}</tr>`).join(""),
     "</table>",
     "</body>",
     "</html>",
@@ -91,7 +94,7 @@ export function printTableAsPdf({
     <html>
     <head>
       <meta charset="utf-8" />
-      <title>${title}</title>
+      <title>${escapeHtml(title)}</title>
       <style>
         @page { size: A4; margin: 1cm; }
         body { font-family: Arial, sans-serif; font-size: 12px; color: #333; }
@@ -104,17 +107,17 @@ export function printTableAsPdf({
       </style>
     </head>
     <body>
-      <h1>${title}</h1>
-      <h2>${subtitle}</h2>
+      <h1>${escapeHtml(title)}</h1>
+      <h2>${escapeHtml(subtitle)}</h2>
       <table>
         <thead>
-          <tr>${headers.map((h) => `<th>${h}</th>`).join("")}</tr>
+          <tr>${headers.map((h) => `<th>${escapeHtml(h)}</th>`).join("")}</tr>
         </thead>
         <tbody>
           ${rows
             .map(
               (row) =>
-                `<tr>${row.map((cell) => `<td>${cell}</td>`).join("")}</tr>`
+                `<tr>${row.map((cell) => `<td>${escapeHtml(cell)}</td>`).join("")}</tr>`
             )
             .join("")}
         </tbody>

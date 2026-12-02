@@ -4,6 +4,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Send, CheckCircle2, AlertTriangle, Loader2, Unplug } from "lucide-react";
 import { formatDateDisplay } from "@/lib/format/dates";
+import { isSafeDeepLink } from "@/shared/security/safe-url";
 
 type ConnectionStatus = {
   connected: boolean;
@@ -180,7 +181,7 @@ export default function TelegramConnectCard() {
         </div>
       )}
 
-      {deepLink ? (
+      {isSafeDeepLink(deepLink) ? (
         <div style={{ display: "grid", gap: "0.5rem" }}>
           <p style={{ margin: 0, fontSize: "0.9rem" }}>
             1. Open this link in Telegram and press <b>Start</b>:

@@ -14,6 +14,7 @@ import { LEAVE_TYPE_LABELS } from "@/shared/types";
 import { useLanguage } from "@/app/lib/language-context";
 import type { TranslationKey } from "@/app/lib/i18n/translations";
 import { formatDateDisplay } from "@/lib/format/dates";
+import { isSafeHttpUrl } from "@/shared/security/safe-url";
 
 function leaveTypeLabel(lt?: string, t?: (key: TranslationKey) => string): string {
   if (!lt) return "";
@@ -334,7 +335,7 @@ function ActivityDetailBody({ item }: { item: ActivityItem }) {
         <DetailRow label="activity.createdAt" value={formatDateTime(permission.createdAt)} />
         <DetailRow label="activity.reviewedBy" value={permission.reviewedBy || ""} />
         <DetailRow label="activity.reviewedAt" value={formatDateTime(permission.reviewedAt)} />
-        {permission.documentUrl && (
+        {isSafeHttpUrl(permission.documentUrl) && (
           <div className="activity-detail-row activity-detail-row--wide">
             <span className="activity-detail-label">{t("activity.document")}</span>
             <a

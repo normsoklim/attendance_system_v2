@@ -74,15 +74,20 @@ export default function LoginPage({
   }, []);
 
   // Surface any error returned by the Telegram / Google login callback redirect.
+  // Only predefined error codes are mapped to messages — arbitrary URL values
+  // are never reflected into the page (prevents Reflected XSS).
   useEffect(() => {
     try {
       const params = new URLSearchParams(window.location.search);
-      const telegramError = params.get("telegramError");
-      const googleError = params.get("googleError");
-      if (telegramError) {
-        setMessage(telegramError);
-      } else if (googleError) {
-        setMessage(googleError);
+      const rawCode = params.get("telegramError") || params.get("googleError");
+      const ERROR_MESSAGES: Record<string, string> = {
+        invalid_credentials: "Invalid email or password.",
+        session_expired: "Your session has expired.",
+        unauthorized: "You are not authorized.",
+        email_not_verified: "Please verify your email before logging in.",
+      };
+      if (rawCode && ERROR_MESSAGES[rawCode]) {
+        setMessage(ERROR_MESSAGES[rawCode]);
       }
     } catch {
       // Ignore malformed URL.
