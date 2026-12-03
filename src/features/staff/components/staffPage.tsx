@@ -1380,7 +1380,8 @@ export default function StaffPage() {
           })}
         </div>
           ) : (
-            <div className="card" style={{ padding: 0, overflow: "hidden" }}>
+            <>
+            <div className="card staff-desktop-table" style={{ padding: 0, overflow: "hidden" }}>
               <div className="table-wrap">
                 <table className="data-table" style={{ minWidth: "1200px" }}>
                   {staffTableHeader}
@@ -1492,6 +1493,97 @@ export default function StaffPage() {
                 </table>
               </div>
             </div>
+
+            {/* Mobile card list — replaces the wide table on phones */}
+            <div className="staff-mobile-list">
+              {paginatedStaffRows.map(({ staff, stats }) => (
+                <article className="staff-mobile-card" key={staff.id}>
+                  <div className="staff-mobile-head">
+                    <div
+                      className="staff-line"
+                      style={{ cursor: "pointer" }}
+                      onClick={() => setDetailStaff(staff)}
+                      title={t("staff.viewDetails")}
+                      role="button"
+                    >
+                      {staff.photoUrl ? (
+                        <Image
+                          src={staff.photoUrl}
+                          alt={staff.name}
+                          width={44}
+                          height={44}
+                          style={{ width: 44, height: 44, borderRadius: 10, objectFit: "cover", flexShrink: 0 }}
+                        />
+                      ) : (
+                        <span className="avatar">{getStaffInitials(staff.name)}</span>
+                      )}
+                      <div style={{ minWidth: 0 }}>
+                        <p className="item-title" style={{ margin: 0 }}>{staff.name}</p>
+                        <p className="muted" style={{ margin: "2px 0 0", fontSize: "0.75rem" }}>{staff.department || "-"}</p>
+                      </div>
+                    </div>
+                    <span className={`pill ${statusPillClass(staff.employmentStatus)}`} style={{ display: "inline-flex", alignItems: "center", gap: "0.3rem", flexShrink: 0 }}>
+                      <span style={{ width: 7, height: 7, borderRadius: "50%", background: statusColor(staff.employmentStatus), display: "inline-block" }} />
+                      {t(EMPLOYMENT_STATUSES.find((s) => s.value === normalizeEmploymentStatus(staff.employmentStatus))?.labelKey ?? "staff.statusActive")}
+                    </span>
+                  </div>
+
+                  <div className="staff-mobile-meta">
+                    <div><span className="staff-mobile-label">{t("staff.thRole")}</span><span className="staff-mobile-value">{staffRoleText(staff, t)}</span></div>
+                    <div><span className="staff-mobile-label">{t("staff.thJoined")}</span><span className="staff-mobile-value">{formatDateDisplay(stats.joinDate)}</span></div>
+                    <div><span className="staff-mobile-label">{t("staff.startDate")}</span><span className="staff-mobile-value">{formatDateDisplay(staff.startDate)}</span></div>
+                    <div><span className="staff-mobile-label">{t("staff.endDate")}</span><span className="staff-mobile-value">{formatDateDisplay(staff.endDate)}</span></div>
+                  </div>
+
+                  <div className="staff-mobile-stats">
+                    {ATTENDANCE_STATUS_OPTIONS.map((o) => (
+                      <div key={o.value} className="staff-mobile-stat">
+                        <span className={`pill ${o.pill}`}>{attendanceCount(stats, o.value)}</span>
+                        <span className="staff-mobile-label">{t(o.labelKey)}</span>
+                      </div>
+                    ))}
+                    <div className="staff-mobile-stat">
+                      <span style={{ color: stats.remaining === 0 ? "var(--academy)" : "var(--law)", fontWeight: 700 }} title={permissionBreakdownText(staff, t)}>
+                        {stats.remaining}/{stats.allowance.total}
+                      </span>
+                      <span className="staff-mobile-label">{t("staff.thPermission")}</span>
+                    </div>
+                  </div>
+
+                  <div className="staff-mobile-actions">
+                    <button
+                      onClick={() => setEditingStaff(staff)}
+                      className="staff-mobile-action"
+                      style={{ background: "var(--warning)" }}
+                      title={t("staff.editRoleStatus")}
+                      aria-label={`${t("staff.editRoleStatus")} ${staff.name}`}
+                    >
+                      <Edit2 size={16} />
+                    </button>
+                    <button
+                      onClick={() => void sendQrToTelegram(staff)}
+                      disabled={sendingQrId === staff.id}
+                      className="staff-mobile-action"
+                      style={{ background: staff.telegramConnected ? "#0088cc" : staff.email ? "#0891b2" : "#9ca3af", opacity: sendingQrId === staff.id ? 0.6 : 1 }}
+                      title={staff.telegramConnected || staff.email ? t("staff.sendQr") : t("staff.sendQrNoChannel")}
+                      aria-label={`${t("staff.sendQr")} ${staff.name}`}
+                    >
+                      <Send size={16} />
+                    </button>
+                    <button
+                      onClick={() => handleDeleteStaff(staff)}
+                      className="staff-mobile-action"
+                      style={{ background: "#dc2626" }}
+                      title={t("staff.removeStaff")}
+                      aria-label={`${t("staff.removeStaff")} ${staff.name}`}
+                    >
+                      <Trash2 size={16} />
+                    </button>
+                  </div>
+                </article>
+              ))}
+            </div>
+            </>
           )}
 
           {staffTotalPages > 1 && (

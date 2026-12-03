@@ -461,8 +461,8 @@ export default function SuperAdminRolesPage({
         </div>
       </div>
 
-      {/* User list table (read-only display) */}
-      <div className="table-wrap">
+      {/* User list table (read-only display) — desktop */}
+      <div className="table-wrap um-desktop-table">
         <table className="data-table">
           <thead>
             <tr>
@@ -615,6 +615,94 @@ export default function SuperAdminRolesPage({
             )}
           </tbody>
         </table>
+      </div>
+
+      {/* User list — mobile card layout */}
+      <div className="um-mobile-list">
+        {paginatedUsers.map((user) => {
+          const isCurrentUser = user.id === currentUser!.id;
+          return (
+            <article
+              key={user.id}
+              className="um-mobile-card"
+              tabIndex={0}
+              onClick={() => openModal(user)}
+              onKeyDown={(event) => {
+                if (event.key === "Enter" || event.key === " ") {
+                  event.preventDefault();
+                  openModal(user);
+                }
+              }}
+              title={`${t("sroles.viewDetails")} ${user.name}`}
+            >
+              <div className="um-mobile-head">
+                <span className="avatar" style={{ width: "2.4rem", height: "2.4rem", fontSize: "0.85rem", flexShrink: 0 }}>
+                  {user.name.charAt(0).toUpperCase()}
+                </span>
+                <div className="um-mobile-head-copy">
+                  <p className="item-title" style={{ margin: 0 }}>{user.name}</p>
+                  <span
+                    className="pill"
+                    style={{
+                      marginTop: "0.25rem",
+                      background: "rgba(8, 100, 68, 0.1)",
+                      color: roleColor(user.role),
+                      border: `1px solid ${roleColor(user.role)}33`,
+                      fontSize: "0.68rem",
+                      padding: "0.2rem 0.6rem",
+                    }}
+                  >
+                    {translateRole(user.role, user.roleLabel || getRoleLabel(user.role), t)}
+                  </span>
+                  {isCurrentUser && (
+                    <span style={{ marginLeft: "0.4rem", fontSize: "0.68rem", fontWeight: 600, color: "var(--company)" }}>
+                      {t("sroles.you")}
+                    </span>
+                  )}
+                </div>
+              </div>
+
+              <div className="um-mobile-meta">
+                <div><span className="um-mobile-label">{t("sroles.thContact")}</span><span className="um-mobile-value">{user.email || "-"}</span><span className="um-mobile-sub">{user.phone || "-"}</span></div>
+                <div><span className="um-mobile-label">{t("sroles.thDeptPos")}</span><span className="um-mobile-value">{user.department}</span><span className="um-mobile-sub">{user.position || "-"}</span></div>
+              </div>
+
+              <div className="um-mobile-actions">
+                <button
+                  type="button"
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    openModal(user);
+                  }}
+                  title={t("sroles.viewDetails")}
+                  aria-label={`${t("sroles.viewDetails")} ${user.name}`}
+                >
+                  <UserCog size={16} />
+                </button>
+                {DELETABLE_ROLES.includes(user.role) && !isCurrentUser && (
+                  <button
+                    type="button"
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      handleDeleteUser(user);
+                    }}
+                    disabled={deletingId === user.id}
+                    title={t("sroles.deleteUser")}
+                    aria-label={`${t("sroles.deleteUser")} ${user.name}`}
+                    style={{ color: "var(--danger)", opacity: deletingId === user.id ? 0.6 : 1 }}
+                  >
+                    <Trash2 size={16} />
+                  </button>
+                )}
+              </div>
+            </article>
+          );
+        })}
+        {visibleUsers.length === 0 && (
+          <div className="card" style={{ textAlign: "center", padding: "2rem", color: "var(--muted)" }}>
+            {loading ? <GlobalLoading loading message={t("sroles.loading")} /> : t("sroles.noUsers")}
+          </div>
+        )}
       </div>
 
       {/* Pagination */}

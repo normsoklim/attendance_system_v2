@@ -5201,10 +5201,10 @@ button.stat-card {
 }
 
 .history-mobile-times {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.8rem;
-  margin: 0.45rem 0;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.4rem;
+  margin: 0.55rem 0;
   color: var(--muted);
   font-size: 0.82rem;
 }
@@ -5212,7 +5212,17 @@ button.stat-card {
 .history-mobile-times span {
   display: inline-flex;
   align-items: center;
-  gap: 0.25rem;
+  gap: 0.3rem;
+  min-width: 0;
+  padding: 0.4rem 0.55rem;
+  border-radius: 10px;
+  background: var(--surface-2);
+  overflow-wrap: anywhere;
+}
+
+.history-mobile-times span svg {
+  flex-shrink: 0;
+  color: var(--company);
 }
 
 /* â”€â”€â”€ Attendance History Â· User directory (Super Admin) â”€â”€â”€ */
@@ -10816,6 +10826,264 @@ body,
 }
 
 
+/* ───────────── Staff list · responsive card layout ─────────────
+   On desktop the list view shows the wide 1200px table. On phones
+   (<= 768px) that table is replaced by a stacked card per staff
+   member so nothing has to scroll horizontally. */
+.staff-mobile-list {
+  display: none;
+}
+
+@media (max-width: 768px) {
+  /* Hide the wide desktop table, show the mobile cards instead. */
+  .staff-desktop-table {
+    display: none !important;
+  }
+
+  .staff-mobile-list {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 0.75rem;
+  }
+
+  .staff-mobile-card {
+    display: grid;
+    gap: 0.75rem;
+    padding: 0.9rem 1rem;
+    border: 1px solid var(--line-light);
+    border-radius: 14px;
+    background: var(--surface);
+    box-shadow: var(--shadow-sm);
+  }
+
+  .staff-mobile-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 0.65rem;
+  }
+
+  .staff-mobile-head .staff-line {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .staff-mobile-head .item-title {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  /* Role / joined / start / end — 2-column key/value grid. */
+  .staff-mobile-meta {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.45rem;
+  }
+
+  .staff-mobile-meta > div {
+    display: grid;
+    gap: 0.1rem;
+    padding: 0.5rem 0.6rem;
+    border-radius: 10px;
+    background: var(--surface-2);
+    min-width: 0;
+  }
+
+  .staff-mobile-label {
+    color: var(--muted);
+    font-size: 0.62rem;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+  }
+
+  .staff-mobile-value {
+    color: var(--ink);
+    font-size: 0.85rem;
+    font-weight: 600;
+    overflow-wrap: anywhere;
+  }
+
+  /* Attendance counts — wrap into a tidy multi-column strip. */
+  .staff-mobile-stats {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0.45rem;
+  }
+
+  .staff-mobile-stat {
+    display: grid;
+    justify-items: center;
+    gap: 0.25rem;
+    padding: 0.5rem 0.35rem;
+    border-radius: 10px;
+    background: var(--surface-2);
+    font-weight: 700;
+  }
+
+  /* Row actions — large thumb-friendly buttons. */
+  .staff-mobile-actions {
+    display: flex;
+    gap: 0.5rem;
+  }
+
+  .staff-mobile-action {
+    flex: 1;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 2.75rem;
+    color: #fff;
+    border: none;
+    border-radius: 10px;
+    cursor: pointer;
+    transition: transform var(--transition-fast), filter var(--transition-fast);
+  }
+
+  .staff-mobile-action:active:not(:disabled) {
+    transform: scale(0.98);
+  }
+
+  .staff-mobile-action:disabled {
+    cursor: wait;
+  }
+}
+
+@media (max-width: 360px) {
+  .staff-mobile-meta {
+    grid-template-columns: 1fr;
+  }
+
+  .staff-mobile-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+
+/* ───────────── User Management · responsive card layout ─────────────
+   The user list is a wide read-only table. On phones (<= 768px) it is
+   replaced by one card per user so nothing scrolls horizontally. */
+.um-mobile-list {
+  display: none;
+}
+
+@media (max-width: 768px) {
+  .um-desktop-table {
+    display: none !important;
+  }
+
+  .um-mobile-list {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 0.75rem;
+  }
+
+  .um-mobile-card {
+    display: grid;
+    gap: 0.75rem;
+    padding: 0.9rem 1rem;
+    border: 1px solid var(--line-light);
+    border-radius: 14px;
+    background: var(--surface);
+    box-shadow: var(--shadow-sm);
+    cursor: pointer;
+    transition: box-shadow var(--transition-base), border-color var(--transition-base);
+  }
+
+  .um-mobile-card:hover {
+    border-color: var(--line);
+    box-shadow: var(--shadow-md);
+  }
+
+  .um-mobile-card:focus-visible {
+    outline: 2px solid var(--company);
+    outline-offset: 2px;
+  }
+
+  .um-mobile-head {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.7rem;
+    min-width: 0;
+  }
+
+  .um-mobile-head-copy {
+    min-width: 0;
+    flex: 1;
+  }
+
+  .um-mobile-head-copy .item-title {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .um-mobile-meta {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.45rem;
+  }
+
+  .um-mobile-meta > div {
+    display: grid;
+    gap: 0.1rem;
+    padding: 0.5rem 0.6rem;
+    border-radius: 10px;
+    background: var(--surface-2);
+    min-width: 0;
+  }
+
+  .um-mobile-label {
+    color: var(--muted);
+    font-size: 0.62rem;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+  }
+
+  .um-mobile-value {
+    color: var(--ink);
+    font-size: 0.85rem;
+    font-weight: 600;
+    overflow-wrap: anywhere;
+  }
+
+  .um-mobile-sub {
+    color: var(--muted);
+    font-size: 0.75rem;
+    overflow-wrap: anywhere;
+  }
+
+  .um-mobile-actions {
+    display: flex;
+    gap: 0.5rem;
+  }
+
+  .um-mobile-actions button {
+    flex: 1;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 2.75rem;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: var(--surface);
+    color: var(--company);
+    cursor: pointer;
+    transition: transform var(--transition-fast), background var(--transition-fast);
+  }
+
+  .um-mobile-actions button:active:not(:disabled) {
+    transform: scale(0.98);
+  }
+}
+
+@media (max-width: 360px) {
+  .um-mobile-meta {
+    grid-template-columns: 1fr;
+  }
+}
+
+
 /* ───────────── Result Dialog (SweetAlert2 replacement) ───────────── */
 
 .result-dialog-overlay {
@@ -13944,8 +14212,14 @@ body,
 .dept-mobile-top {
   display: flex;
   align-items: flex-start;
-  gap: 0.65rem;
+  gap: 0.7rem;
   min-width: 0;
+}
+
+.dept-mobile-top .dept-avatar {
+  width: 2.6rem;
+  height: 2.6rem;
+  border-radius: 12px;
 }
 
 .dept-mobile-head {
@@ -13955,7 +14229,7 @@ body,
 
 .dept-mobile-name {
   margin: 0;
-  font-size: 0.95rem;
+  font-size: 0.98rem;
   font-weight: 700;
   color: var(--ink);
   letter-spacing: -0.01em;
@@ -13977,6 +14251,13 @@ body,
   flex-wrap: wrap;
 }
 
+/* Meta chips sit on a soft surface for consistency with the other
+   responsive card lists (staff / user management). */
+.dept-mobile-meta > .dept-order-badge,
+.dept-mobile-meta > .dept-member-pill {
+  box-shadow: 0 0 0 1px var(--line-light);
+}
+
 .dept-mobile-actions {
   display: flex;
   gap: 0.5rem;
@@ -13984,9 +14265,9 @@ body,
 
 .dept-mobile-actions .dept-btn {
   flex: 1;
-  min-height: 2.5rem;
-  padding: 0.6rem 0.9rem;
-  font-size: 0.82rem;
+  min-height: 2.75rem;
+  padding: 0.65rem 0.9rem;
+  font-size: 0.84rem;
 }
 
 @media (max-width: 768px) {
@@ -14064,6 +14345,38 @@ body,
   .dept-search {
     flex: 1 1 100%;
     max-width: none;
+  }
+}
+
+/* ───────────── Profile page · small-phone polish ─────────────
+   The profile layout is already responsive (hero stacks, detail grid
+   collapses at <= 768px). On very narrow phones we tighten the detail
+   cards and keep the hero actions full-width and thumb-friendly. */
+@media (max-width: 480px) {
+  .profile-page .profile-detail-grid {
+    grid-template-columns: 1fr;
+    gap: 0.5rem;
+  }
+
+  .profile-page .profile-detail-item {
+    padding: 0.7rem 0.75rem;
+  }
+
+  .profile-page .profile-hero {
+    gap: 0.75rem;
+  }
+
+  .profile-page .profile-hero-actions {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .profile-page .profile-hero-actions .btn {
+    width: 100%;
+  }
+
+  .profile-page .profile-status-pill {
+    justify-content: center;
   }
 }
 
