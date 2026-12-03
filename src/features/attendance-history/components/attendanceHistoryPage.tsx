@@ -213,6 +213,49 @@ function getRecordStatus(record: AttendanceRecord | undefined, permission: Permi
   return record?.status || "absent";
 }
 
+// Modern, card-style tooltip for the attendance history chart.
+type ChartTooltipEntry = { name?: string | number; value?: number | string; color?: string; dataKey?: string | number };
+const TOOLTIP_STATUS_COLORS: Record<string, string> = {
+  present: "#0ea472",
+  late: "#f59e0b",
+  absent: "#f05252",
+  permission: "#8b5cf6",
+};
+function ChartTooltip({ active, payload, label }: { active?: boolean; payload?: ChartTooltipEntry[]; label?: string | number }) {
+  if (!active || !payload || payload.length === 0) return null;
+  const total = payload.reduce((sum, entry) => sum + (Number(entry.value) || 0), 0);
+  return (
+    <div className="history-chart-tooltip">
+      {label !== undefined && <p className="history-chart-tooltip-label">{label}</p>}
+      <div className="history-chart-tooltip-rows">
+        {payload.map((entry) => {
+          const nameKey = String(entry.name ?? "").toLowerCase();
+          const color =
+            TOOLTIP_STATUS_COLORS[nameKey] ??
+            (nameKey.includes("present") ? TOOLTIP_STATUS_COLORS.present : "") ??
+            (nameKey.includes("late") ? TOOLTIP_STATUS_COLORS.late : "") ??
+            (nameKey.includes("absent") ? TOOLTIP_STATUS_COLORS.absent : "") ??
+            (nameKey.includes("permission") ? TOOLTIP_STATUS_COLORS.permission : "") ??
+            "var(--muted)";
+          return (
+            <div className="history-chart-tooltip-row" key={String(entry.dataKey ?? entry.name)}>
+              <span className="history-chart-tooltip-dot" style={{ background: color }} />
+              <span className="history-chart-tooltip-name">{entry.name}</span>
+              <span className="history-chart-tooltip-value">{entry.value}</span>
+            </div>
+          );
+        })}
+      </div>
+      {total > 0 && (
+        <div className="history-chart-tooltip-total">
+          <span>Total</span>
+          <span>{total}</span>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export default function AttendanceHistoryPage({
   snapshot,
   currentUser,
@@ -888,17 +931,47 @@ export default function AttendanceHistoryPage({
           </p>
 
           <div className="attendance-history-daily-chart">
-            <ResponsiveContainer width="100%" height={260}>
-              <BarChart data={chartData} margin={{ top: 8, right: 16, left: -12, bottom: 0 }}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#e5e7eb" />
-                <XAxis dataKey="label" tick={{ fontSize: 12 }} interval="preserveStartEnd" />
-                <YAxis allowDecimals={false} tick={{ fontSize: 12 }} />
-                <Tooltip />
-                <Legend />
-                <Bar dataKey="present" stackId="status" fill="#087f5b" name={t("hist.present")} maxBarSize={mode === "day" ? 64 : undefined} />
-                <Bar dataKey="late" stackId="status" fill="#d97706" name={t("hist.late")} maxBarSize={mode === "day" ? 64 : undefined} />
-                <Bar dataKey="absent" stackId="status" fill="#dc2626" name={t("hist.absent")} maxBarSize={mode === "day" ? 64 : undefined} />
-                <Bar dataKey="permission" stackId="status" fill="#7c3aed" name={t("hist.permission")} maxBarSize={mode === "day" ? 64 : undefined} />
+            <ResponsiveContainer width="100%" height={280}>
+              <BarChart data={chartData} margin={{ top: 12, right: 12, left: -8, bottom: 0 }} barCategoryGap="26%">
+                <defs>
+                  <linearGradient id="histFillPresent" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stopColor="#0ea472" />
+                    <stop offset="100%" stopColor="#086444" />
+                  </linearGradient>
+                  <linearGradient id="histFillLate" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stopColor="#f59e0b" />
+                    <stop offset="100%" stopColor="#d97706" />
+                  </linearGradient>
+                  <linearGradient id="histFillAbsent" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stopColor="#f05252" />
+                    <stop offset="100%" stopColor="#dc2626" />
+                  </linearGradient>
+                  <linearGradient id="histFillPermission" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stopColor="#8b5cf6" />
+                    <stop offset="100%" stopColor="#6d28d9" />
+                  </linearGradient>
+                </defs>
+                <CartesianGrid strokeDasharray="4 4" stroke="var(--line-light)" vertical={false} />
+                <XAxis
+                  dataKey="label"
+                  tickLine={false}
+                  axisLine={false}
+                  interval="preserveStartEnd"
+                  tick={{ fontSize: 12, fill: "var(--muted)" }}
+                />
+                <YAxis
+                  allowDecimals={false}
+                  tickLine={false}
+                  axisLine={false}
+                  width={40}
+                  tick={{ fontSize: 12, fill: "var(--muted)" }}
+                />
+                <Tooltip cursor={{ fill: "var(--company-subtle)", radius: 8 }} content={<ChartTooltip />} />
+                <Legend iconType="circle" iconSize={8} wrapperStyle={{ paddingTop: 10, fontSize: 12, color: "var(--muted)" }} />
+                <Bar dataKey="present" stackId="status" fill="url(#histFillPresent)" name={t("hist.present")} maxBarSize={mode === "day" ? 64 : 40} />
+                <Bar dataKey="late" stackId="status" fill="url(#histFillLate)" name={t("hist.late")} maxBarSize={mode === "day" ? 64 : 40} />
+                <Bar dataKey="absent" stackId="status" fill="url(#histFillAbsent)" name={t("hist.absent")} maxBarSize={mode === "day" ? 64 : 40} />
+                <Bar dataKey="permission" stackId="status" fill="url(#histFillPermission)" name={t("hist.permission")} radius={[4, 4, 0, 0]} maxBarSize={mode === "day" ? 64 : 40} />
               </BarChart>
             </ResponsiveContainer>
           </div>
@@ -1247,3 +1320,4 @@ export default function AttendanceHistoryPage({
     </section>
   );
 }
+
