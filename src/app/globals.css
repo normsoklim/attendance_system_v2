@@ -2700,8 +2700,15 @@ img.topbar-search-result-avatar {
   align-items: flex-start;
   margin-bottom: 1.5rem;
   border-radius: 0 0 20px 20px;
-  background: linear-gradient(135deg, #086444, #0a7d55);
-  box-shadow: 0 8px 24px rgba(8, 100, 68, 0.25), 0 2px 8px rgba(8, 100, 68, 0.15);
+  /* Unified brand header color — matches the attendance screen header */
+  background:
+    radial-gradient(120% 140% at 100% 0%, rgba(255, 255, 255, 0.14), transparent 52%),
+    radial-gradient(90% 120% at 0% 100%, rgba(0, 0, 0, 0.14), transparent 55%),
+    linear-gradient(135deg, #073b2b 0%, #086444 56%, #0a8a5a 100%);
+  box-shadow:
+    0 18px 40px -12px rgba(8, 100, 68, 0.42),
+    0 4px 12px rgba(8, 100, 68, 0.18),
+    inset 0 1px 0 rgba(255, 255, 255, 0.12);
   padding: 1.75rem 2rem;
   z-index: 10;
   overflow: hidden;
@@ -2728,6 +2735,25 @@ img.topbar-search-result-avatar {
   height: 150%;
   background: radial-gradient(circle, rgba(255,255,255,0.05), transparent 60%);
   pointer-events: none;
+}
+
+:root[data-theme="dark"] .page-header {
+  background:
+    radial-gradient(120% 140% at 100% 0%, rgba(31, 157, 107, 0.12), transparent 52%),
+    radial-gradient(90% 120% at 0% 100%, rgba(0, 0, 0, 0.25), transparent 55%),
+    linear-gradient(135deg, #073b2b 0%, #086444 56%, #0a8a5a 100%);
+  box-shadow:
+    0 18px 40px -12px rgba(8, 100, 68, 0.42),
+    0 4px 12px rgba(8, 100, 68, 0.18),
+    inset 0 1px 0 rgba(255, 255, 255, 0.06);
+}
+
+:root[data-theme="dark"] .page-header::before {
+  background: radial-gradient(circle, rgba(31, 157, 107, 0.06), transparent 60%);
+}
+
+:root[data-theme="dark"] .page-header::after {
+  background: radial-gradient(circle, rgba(31, 157, 107, 0.04), transparent 60%);
 }
 
 .eyebrow {
@@ -12344,6 +12370,17 @@ body,
   font-weight: 500;
 }
 
+/* Dark theme: the manager comment uses a dark green (--company-dark) text on a
+   translucent green (--soft) panel, which renders dark-on-dark and is unreadable.
+   Switch to the lighter company accent so the text keeps proper contrast. */
+:root[data-theme="dark"] .my-req-comment {
+  color: var(--company-light);
+}
+
+:root[data-theme="dark"] .my-req-comment-label {
+  color: var(--company-light);
+}
+
 /* Request list pagination (perm-page) */
 .perm-pagination {
   display: flex;
@@ -14515,5 +14552,543 @@ body,
   .dept-icon-btn:hover {
     transform: none;
   }
+}
+
+/* ══════════════════════════════════════════════════════════════════════
+   ATTENDANCE SCREEN · MODERN PROFESSIONAL REDESIGN
+   Scoped overrides that build on the existing tokens (light + dark).
+   Refines the header, cards, quick action buttons, status card, help
+   panel and — importantly — the check-in / check-out loading state.
+   ══════════════════════════════════════════════════════════════════════ */
+
+.attendance-page {
+  gap: 1.35rem;
+  animation: fadeInUp 0.45s var(--face-scan-ease, cubic-bezier(0.16, 1, 0.3, 1));
+}
+
+/* ── Header · deeper, layered gradient with a soft mesh + accent ring ── */
+.att-header {
+  border-radius: 22px;
+  padding: 1.6rem 1.9rem;
+  background:
+    radial-gradient(120% 140% at 100% 0%, rgba(255, 255, 255, 0.14), transparent 52%),
+    radial-gradient(90% 120% at 0% 100%, rgba(0, 0, 0, 0.14), transparent 55%),
+    linear-gradient(135deg, #073b2b 0%, #086444 56%, #0a8a5a 100%);
+  box-shadow:
+    0 18px 40px -12px rgba(8, 100, 68, 0.42),
+    0 4px 12px rgba(8, 100, 68, 0.18),
+    inset 0 1px 0 rgba(255, 255, 255, 0.12);
+}
+
+.att-header::before {
+  top: -60%;
+  right: -15%;
+  width: 55%;
+  height: 220%;
+  background: radial-gradient(circle, rgba(255, 255, 255, 0.12), transparent 62%);
+}
+
+.att-header::after {
+  content: "";
+  position: absolute;
+  left: -8%;
+  bottom: -40%;
+  width: 42%;
+  height: 180%;
+  background: radial-gradient(circle, rgba(255, 255, 255, 0.06), transparent 60%);
+  pointer-events: none;
+}
+
+.att-header-content {
+  gap: 0.3rem;
+}
+
+.att-header-badge {
+  font-size: 0.7rem;
+  letter-spacing: 0.14em;
+  color: rgba(255, 255, 255, 0.78);
+}
+
+.att-header-title {
+  font-size: 1.75rem;
+  font-weight: 800;
+  letter-spacing: -0.03em;
+}
+
+.att-header-sub {
+  color: rgba(255, 255, 255, 0.72);
+  font-size: 0.88rem;
+}
+
+.att-header-clock {
+  flex-direction: row;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.65rem 1rem;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.16);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14);
+}
+
+.clock-time {
+  font-size: 1.15rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.01em;
+}
+
+.clock-label {
+  font-size: 0.66rem;
+  color: rgba(255, 255, 255, 0.66);
+}
+
+/* ── Cards · softer radius, refined border + lift ── */
+.att-card {
+  border: 1px solid var(--line-light);
+  border-radius: 20px;
+  padding: 1.35rem;
+  box-shadow: var(--shadow-card);
+  transition: box-shadow var(--transition-base), border-color var(--transition-base),
+    transform var(--transition-base);
+}
+
+.att-card:hover {
+  border-color: var(--line);
+  box-shadow: var(--shadow-lg);
+  transform: translateY(-2px);
+}
+
+.att-card-header {
+  padding-bottom: 0.85rem;
+  margin-bottom: 1rem;
+  border-bottom: 1px solid var(--line-light);
+}
+
+.att-card-title {
+  font-size: 1.05rem;
+  letter-spacing: -0.015em;
+}
+
+.att-card-title svg {
+  box-sizing: content-box;
+  padding: 0.4rem;
+  border-radius: var(--radius-sm);
+  background: var(--company-subtle);
+  color: var(--company);
+}
+
+.att-card-note {
+  margin-top: 1.1rem;
+  padding-top: 0.85rem;
+  font-size: 0.76rem;
+}
+
+/* ── QR cards · cleaner frame + accent top bar ── */
+.qr-card {
+  border: 1px solid var(--line-light);
+  border-radius: 18px;
+  background:
+    radial-gradient(120% 90% at 100% 0%, var(--company-subtle), transparent 60%),
+    var(--surface);
+  box-shadow: var(--shadow-sm);
+}
+
+.qr-card-image {
+  border: 1px solid var(--line-light);
+  border-radius: 16px;
+  box-shadow: 0 6px 18px rgba(6, 37, 27, 0.08);
+}
+
+.qr-card-footer {
+  font-size: 0.7rem;
+}
+
+/* ── Status card · modern hero strip ── */
+.status-card {
+  position: relative;
+  overflow: hidden;
+  border: 1px solid var(--line-light);
+  border-radius: 18px;
+  background:
+    radial-gradient(120% 100% at 100% 0%, var(--company-subtle), transparent 58%),
+    var(--surface);
+  padding: 1.15rem 1.2rem;
+  box-shadow: var(--shadow-sm);
+}
+
+.status-card::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 4px;
+  background: linear-gradient(180deg, var(--company), var(--company-light));
+}
+
+.status-avatar {
+  width: 3rem;
+  height: 3rem;
+  border-radius: 16px;
+  font-size: 0.95rem;
+  box-shadow: 0 6px 16px var(--company-glow);
+}
+
+.status-name {
+  font-size: 1.02rem;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+
+.status-badge {
+  border-radius: 12px;
+  padding: 0.6rem 0.85rem;
+  font-weight: 600;
+}
+
+/* ── Quick action buttons · larger, glossier, tactile ── */
+.scanner-actions {
+  gap: 0.8rem;
+}
+
+.scanner-actions .btn {
+  flex: 1 1 auto;
+  min-height: 3rem;
+  padding: 0.75rem 1.25rem;
+  border-radius: 15px;
+  font-size: 0.92rem;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  position: relative;
+  overflow: hidden;
+}
+
+.scanner-actions .btn svg {
+  flex-shrink: 0;
+}
+
+/* Sheen sweep on hover */
+.scanner-actions .btn::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(120deg, transparent 30%, rgba(255, 255, 255, 0.28) 50%, transparent 70%);
+  transform: translateX(-120%);
+  transition: transform 0.6s var(--face-scan-ease, cubic-bezier(0.16, 1, 0.3, 1));
+  pointer-events: none;
+}
+
+.scanner-actions .btn:hover:not(:disabled)::after {
+  transform: translateX(120%);
+}
+
+.btn.quick-checkin {
+  background: linear-gradient(135deg, #047857 0%, #10b981 100%);
+  box-shadow: 0 10px 24px -6px rgba(5, 150, 105, 0.5);
+}
+
+.btn.quick-checkin:hover:not(:disabled) {
+  box-shadow: 0 16px 34px -8px rgba(5, 150, 105, 0.58);
+  transform: translateY(-2px);
+}
+
+.btn.quick-checkout {
+  background: linear-gradient(135deg, #dc2626 0%, #f26b6b 100%);
+  box-shadow: 0 10px 24px -6px rgba(220, 38, 38, 0.5);
+}
+
+.btn.quick-checkout:hover:not(:disabled) {
+  box-shadow: 0 16px 34px -8px rgba(220, 38, 38, 0.58);
+  transform: translateY(-2px);
+}
+
+.scanner-actions .btn:active:not(:disabled) {
+  transform: translateY(0) scale(0.99);
+}
+
+.scanner-actions .btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+  box-shadow: none;
+}
+
+/* Secondary (camera / face) buttons keep the soft surface look */
+.scanner-actions .btn:not(.quick-checkin):not(.quick-checkout) {
+  background: var(--surface);
+  color: var(--company);
+  border: 1.5px solid var(--line);
+  box-shadow: var(--shadow-sm);
+}
+
+.scanner-actions .btn:not(.quick-checkin):not(.quick-checkout):hover:not(:disabled) {
+  background: var(--soft);
+  border-color: #a8d5bd;
+  box-shadow: 0 8px 20px rgba(8, 100, 68, 0.1);
+}
+
+/* ── Help panel · crisper method cards ── */
+.att-help-card {
+  border-radius: 18px;
+  box-shadow: var(--shadow-sm);
+}
+
+.att-help-method {
+  border-radius: 14px;
+  transition: border-color var(--transition-fast), box-shadow var(--transition-fast),
+    transform var(--transition-fast);
+}
+
+.att-help-method:hover {
+  border-color: var(--line);
+  box-shadow: var(--shadow-sm);
+  transform: translateY(-1px);
+}
+
+/* ══════════════════════════════════════════════════════════════════════
+   REDESIGNED CHECK-IN / CHECK-OUT LOADING STATE
+   Turns the plain "Submitting…" row into a polished progress card with
+   a gradient ring spinner + indeterminate shimmer bar.
+   ══════════════════════════════════════════════════════════════════════ */
+.scan-status {
+  position: relative;
+  overflow: hidden;
+  gap: 0.9rem;
+  padding: 1rem 1.1rem;
+  border-radius: 16px;
+  background:
+    radial-gradient(120% 100% at 100% 0%, var(--company-subtle), transparent 60%),
+    var(--surface);
+  border: 1px solid var(--line-light);
+  box-shadow: var(--shadow-md);
+  animation: attStatusIn 0.32s var(--face-scan-ease, cubic-bezier(0.16, 1, 0.3, 1));
+}
+
+/* Indeterminate shimmer sweep across the whole card */
+.scan-status::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    100deg,
+    transparent 20%,
+    rgba(8, 100, 68, 0.06) 45%,
+    rgba(8, 100, 68, 0.1) 50%,
+    rgba(8, 100, 68, 0.06) 55%,
+    transparent 80%
+  );
+  background-size: 220% 100%;
+  animation: attStatusShimmer 1.5s ease-in-out infinite;
+  pointer-events: none;
+}
+
+/* Gradient ring spinner (replaces the flat bordered circle) */
+.scan-spinner {
+  position: relative;
+  width: 2.4rem;
+  height: 2.4rem;
+  border: none;
+  border-radius: 50%;
+  background: conic-gradient(
+    from 90deg,
+    transparent 0deg,
+    var(--company) 160deg,
+    var(--company-light) 300deg,
+    transparent 360deg
+  );
+  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 3.5px), #000 calc(100% - 3.5px));
+  mask: radial-gradient(farthest-side, transparent calc(100% - 3.5px), #000 calc(100% - 3.5px));
+  animation: spin 0.9s linear infinite;
+  flex-shrink: 0;
+}
+
+.scan-status > div:last-child {
+  position: relative;
+  z-index: 1;
+  min-width: 0;
+  flex: 1;
+}
+
+.scan-status-title {
+  font-size: 0.92rem;
+  font-weight: 700;
+  color: var(--ink);
+  letter-spacing: -0.01em;
+}
+
+.scan-status-sub {
+  margin-top: 0.15rem;
+  font-size: 0.78rem;
+  color: var(--muted);
+}
+
+/* Indeterminate progress bar pinned to the card bottom */
+.scan-status .scan-status-bar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 3px;
+  background: var(--surface-3);
+  overflow: hidden;
+}
+
+.scan-status .scan-status-bar > span {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 40%;
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--company), var(--company-light));
+  animation: attStatusBar 1.25s cubic-bezier(0.65, 0, 0.35, 1) infinite;
+}
+
+@keyframes attStatusIn {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes attStatusShimmer {
+  from { background-position: 220% 0; }
+  to { background-position: -220% 0; }
+}
+
+@keyframes attStatusBar {
+  0% { left: -40%; }
+  100% { left: 100%; }
+}
+
+/* ── Dark theme refinements for the redesign ── */
+:root[data-theme="dark"] .att-header {
+  background:
+    radial-gradient(120% 140% at 100% 0%, rgba(255, 255, 255, 0.08), transparent 52%),
+    linear-gradient(135deg, #0a2a20 0%, #0d3b2c 56%, #10513c 100%);
+  box-shadow: 0 18px 40px -12px rgba(0, 0, 0, 0.6), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+
+:root[data-theme="dark"] .att-card,
+:root[data-theme="dark"] .status-card,
+:root[data-theme="dark"] .qr-card,
+:root[data-theme="dark"] .att-help-card {
+  background-color: var(--surface) !important;
+  border-color: var(--line) !important;
+}
+
+:root[data-theme="dark"] .status-card,
+:root[data-theme="dark"] .qr-card {
+  background:
+    radial-gradient(120% 100% at 100% 0%, var(--company-subtle), transparent 58%),
+    var(--surface) !important;
+}
+
+:root[data-theme="dark"] .scanner-actions .btn:not(.quick-checkin):not(.quick-checkout) {
+  background: var(--surface) !important;
+  color: var(--company-light) !important;
+  border-color: var(--line) !important;
+}
+
+:root[data-theme="dark"] .scanner-actions .btn:not(.quick-checkin):not(.quick-checkout):hover:not(:disabled) {
+  background: var(--surface-2) !important;
+}
+
+:root[data-theme="dark"] .scan-status {
+  background:
+    radial-gradient(120% 100% at 100% 0%, var(--company-subtle), transparent 60%),
+    var(--surface) !important;
+  border-color: var(--line) !important;
+}
+
+:root[data-theme="dark"] .scan-status-title { color: var(--ink) !important; }
+:root[data-theme="dark"] .scan-status-sub { color: var(--muted) !important; }
+
+@media (max-width: 640px) {
+  .att-header {
+    padding: 1.25rem 1.35rem;
+    border-radius: 18px;
+  }
+
+  .att-header-title {
+    font-size: 1.35rem;
+  }
+
+  .att-card {
+    padding: 1.05rem;
+    border-radius: 16px;
+  }
+
+  .scanner-actions {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 0.6rem;
+  }
+
+  .scanner-actions .btn {
+    min-height: 3.1rem;
+    font-size: 0.9rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .attendance-page,
+  .scan-status {
+    animation: none;
+  }
+
+  .scan-status::after,
+  .scan-status .scan-status-bar > span {
+    animation: none;
+  }
+
+  .scanner-actions .btn::after {
+    display: none;
+  }
+
+  .att-card:hover,
+  .att-help-method:hover {
+    transform: none;
+  }
+}
+
+/* ── Today Attendance · highlight the signed-in user's own row ── */
+.today-list-item.is-me {
+  border-color: var(--company);
+  background:
+    radial-gradient(120% 100% at 100% 0%, var(--company-subtle), transparent 60%),
+    var(--surface);
+  box-shadow: 0 0 0 1px var(--company) inset, var(--shadow-sm);
+}
+
+.today-list-item.is-me::before {
+  width: 4px;
+  background: linear-gradient(180deg, var(--company), var(--company-light));
+}
+
+.today-list-you {
+  display: inline-flex;
+  align-items: center;
+  margin-left: 0.45rem;
+  padding: 0.05rem 0.45rem;
+  border-radius: 999px;
+  background: var(--company);
+  color: #ffffff;
+  font-size: 0.56rem;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  vertical-align: middle;
+  line-height: 1.5;
+}
+
+:root[data-theme="dark"] .today-list-item.is-me {
+  background:
+    radial-gradient(120% 100% at 100% 0%, var(--company-subtle), transparent 60%),
+    var(--surface) !important;
+  border-color: var(--company) !important;
+}
+
+:root[data-theme="dark"] .today-list-you {
+  background: var(--company) !important;
+  color: #06301f !important;
 }
 

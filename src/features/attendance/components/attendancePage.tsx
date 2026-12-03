@@ -1362,21 +1362,23 @@ export default function AttendancePage({
 
         {/* Scanning / Submitting Status - only show when action is still pending */}
         {locationChecking && hasScanned && !busy && (
-          <div className="scan-status">
+          <div className="scan-status" role="status" aria-live="polite">
             <div className="scan-spinner" />
             <div>
               <p className="scan-status-title">{t("att.verifyingLocation")}</p>
               <p className="scan-status-sub">{t("att.checkingInside")}</p>
             </div>
+            <div className="scan-status-bar"><span /></div>
           </div>
         )}
         {busy && (
-          <div className="scan-status">
+          <div className="scan-status" role="status" aria-live="polite">
             <div className="scan-spinner" />
             <div>
               <p className="scan-status-title">{t("att.submitting")}</p>
               <p className="scan-status-sub">{t("att.pleaseWait")}</p>
             </div>
+            <div className="scan-status-bar"><span /></div>
           </div>
         )}
       </div>
@@ -1486,6 +1488,10 @@ export default function AttendancePage({
               </div>
             </div>
 
+            {/* The 6 status summary chips are only useful for the all-staff
+                (privileged) view. Regular users just see their own current
+                status on their single row below. */}
+            {canViewAllStaff && (
             <div className="today-list-stats">
               <button
                 type="button"
@@ -1548,6 +1554,7 @@ export default function AttendancePage({
                 <span className="stat-label">{t("att.incomplete")}</span>
               </button>
             </div>
+            )}
 
             {statusFilter && (
               <div className="today-list-filterbar">
@@ -1582,37 +1589,41 @@ export default function AttendancePage({
                     normal: t("att.timingNormal"),
                     late: t("att.timingLate"),
                   };
+                  const isMe = !!userStaffId && staff.id === userStaffId;
                   return (
-                    <article key={staff.id} className={`today-list-item ${statusClass(status)}`}>
-                      <div className="today-item-top">
-                        <div className="staff-avatar-wrap">
-                          {staff.photoUrl ? (
-                            <Image
-                              src={staff.photoUrl}
-                              alt={staff.name}
-                              width={40}
-                              height={40}
-                              className="staff-avatar staff-avatar-photo"
-                            />
-                          ) : (
-                            <span className="staff-avatar avatar">{getStaffInitials(staff.name)}</span>
-                          )}
-                        </div>
-                        <div className="staff-info">
-                          <p className="staff-name">{staff.name}</p>
-                          <p className="staff-dept">{staff.department || t("att.staffFallback")}</p>
-                        </div>
-                        <span className={`status-pill ${statusClass(status)}`}>
-                          {status === "present" ? t("att.present")
-                            : status === "late" ? t("att.late")
-                            : status === "absent" ? t("att.absent")
-                            : status === "on_leave" ? t("dash.permission")
-                            : status === "day off" ? t("att.dayOff")
-                            : status === "joined_event" ? t("att.joinedEvent")
-                            : status === "incomplete" ? t("att.incomplete")
-                            : status}
-                        </span>
+                  <article key={staff.id} className={`today-list-item ${statusClass(status)}${isMe ? " is-me" : ""}`}>
+                    <div className="today-item-top">
+                      <div className="staff-avatar-wrap">
+                        {staff.photoUrl ? (
+                          <Image
+                            src={staff.photoUrl}
+                            alt={staff.name}
+                            width={40}
+                            height={40}
+                            className="staff-avatar staff-avatar-photo"
+                          />
+                        ) : (
+                          <span className="staff-avatar avatar">{getStaffInitials(staff.name)}</span>
+                        )}
                       </div>
+                      <div className="staff-info">
+                        <p className="staff-name">
+                          {staff.name}
+                          {isMe && <span className="today-list-you">{t("att.you")}</span>}
+                        </p>
+                        <p className="staff-dept">{staff.department || t("att.staffFallback")}</p>
+                      </div>
+                      <span className={`status-pill ${statusClass(status)}`}>
+                        {status === "present" ? t("att.present")
+                          : status === "late" ? t("att.late")
+                          : status === "absent" ? t("att.absent")
+                          : status === "on_leave" ? t("dash.permission")
+                          : status === "day off" ? t("att.dayOff")
+                          : status === "joined_event" ? t("att.joinedEvent")
+                          : status === "incomplete" ? t("att.incomplete")
+                          : status}
+                      </span>
+                    </div>
                       <div className="today-item-timeline">
                         {timeline.map((slot, i) => (
                           <div
