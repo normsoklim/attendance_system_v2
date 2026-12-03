@@ -9,8 +9,10 @@ import { prismaRoleToClient } from "@/server/security/rbac";
 
 // API routes run on the Node.js runtime by default.
 
+// The pending token embeds the 128-D face descriptor, so it is much longer than a
+// normal session id. Allow enough room for the signed descriptor payload.
 const completeSchema = z.object({
-  pendingToken: z.string().min(1).max(4096),
+  pendingToken: z.string().min(1).max(16384),
   action: z.enum(["LOGIN_ONLY", "LOGIN_WITH_ATTENDANCE"]),
 });
 
@@ -99,13 +101,17 @@ export async function POST(request: NextRequest) {
     let attendance: any = null;
 
     if (action === "LOGIN_WITH_ATTENDANCE") {
-      // Only employees record attendance
+      // Only employees record attendance. Keep this list in sync with
+      // EMPLOYEE_ROLES in face-attendance.service.ts so every eligible role
+      // records attendance instead of being silently skipped.
       const employeeRoles: RoleName[] = [
         RoleName.STAFF,
         RoleName.HR,
         RoleName.INTERNSHIP,
         RoleName.NOT_YET_ROLE,
         RoleName.SUPER_ADMIN,
+        RoleName.BOSS,
+        RoleName.ADMIN,
       ];
 
       if (employeeRoles.includes(roleName)) {

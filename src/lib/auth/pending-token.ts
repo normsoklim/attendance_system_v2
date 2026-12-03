@@ -91,18 +91,40 @@ export type PendingFaceResult = {
   descriptor: number[] | null;
 };
 
+/** A 128-D face descriptor is embedded in the token so it survives across instances. */
+const FACE_DESCRIPTOR_DIMENSIONS = 128;
+
+/** Validate an unknown value as a usable face descriptor, or return `null`. */
+function parseDescriptor(value: unknown): number[] | null {
+  if (
+    Array.isArray(value) &&
+    value.length === FACE_DESCRIPTOR_DIMENSIONS &&
+    value.every((entry) => typeof entry === "number" && Number.isFinite(entry))
+  ) {
+    return value as number[];
+  }
+
+  return null;
+}
+
 /**
  * Verifies and redeems a pending face-login token.
  *
- * Returns the embedded payload plus the stored face descriptor (if any) when the
- * token is valid, unexpired and not yet redeemed. The token is marked redeemed
- * before returning, so a second call with the same token fails. Returns `null`
- * for any invalid, expired or reused token.
+ * Returns the embedded payload plus the face descriptor (if any) when the token
+ * is valid, unexpired and not yet redeemed. The token is marked redeemed before
+ * returning, so a second call with the same token fails. Returns `null` for any
+ * invalid, expired or reused token.
+ *
+ * The descriptor is read from the signed JWT payload first. This is the reliable
+ * source because the token is self-contained and works across multiple server
+ * instances / serverless lambdas. The in-memory `pendingDescriptors` map is only
+ * used as a best-effort fallback for tokens issued by the same process.
  */
 export async function redeemPendingFaceToken(
   token: string,
 ): Promise<PendingFaceResult | null> {
   let userId: unknown;
+  let embeddedDescriptor: number[] | null = null;
 
   try {
     const { payload } = await jwtVerify(token, secretKey, {
@@ -110,6 +132,7 @@ export async function redeemPendingFaceToken(
     });
 
     userId = payload.userId;
+    embeddedDescriptor = parseDescriptor(payload.descriptor);
 
     // `jti` is set by the JWT layer only if provided; we rely on the whole
     // signed token string as the single-use key instead, which is always unique.
@@ -127,7 +150,10 @@ export async function redeemPendingFaceToken(
 
   store.redeemedIds.add(token);
 
-  const descriptor = store.pendingDescriptors.get(token) ?? null;
+  // Prefer the descriptor carried inside the signed token; fall back to the
+  // in-memory store only when the token predates embedding (same-process only).
+  const descriptor =
+    embeddedDescriptor ?? store.pendingDescriptors.get(token) ?? null;
   store.pendingDescriptors.delete(token);
 
   return { userId, descriptor };
