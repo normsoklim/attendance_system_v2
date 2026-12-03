@@ -4,7 +4,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import Image from "next/image";
+import GlobalLoading from "@/components/layout/global-loading";
 import {
   ShieldCheck,
   UserCog,
@@ -606,10 +606,7 @@ export default function SuperAdminRolesPage({
               <tr>
                 <td colSpan={6} style={{ textAlign: "center", padding: "2rem", color: "var(--muted)" }}>
                   {loading ? (
-                    <div className="system-loader-inline" aria-busy="true">
-                      <Image className="system-loader-mark compact" src="/loading-logo.png" alt="" width={68} height={68} />
-                      <p className="system-loader-sub">{t("sroles.loading")}</p>
-                    </div>
+                    <GlobalLoading loading message={t("sroles.loading")} />
                   ) : (
                     t("sroles.noUsers")
                   )}

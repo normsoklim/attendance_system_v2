@@ -613,68 +613,76 @@ table {
 
 .system-loader-inline {
   position: relative;
-  min-height: 18rem;
+  min-height: 20rem;
   display: grid;
   place-items: center;
   align-content: center;
-  gap: 1.1rem;
+  justify-items: center;
+  gap: 1.75rem;
   padding: 2.5rem 2rem;
   isolation: isolate;
+  animation: loaderFadeIn 0.4s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 /* Soft ambient glow behind the loader */
 .system-loader-inline::before {
   content: "";
   position: absolute;
-  top: 50%;
+  top: 42%;
   left: 50%;
-  width: 22rem;
-  height: 22rem;
-  max-width: 90vw;
-  transform: translate(-50%, -58%);
+  width: 24rem;
+  height: 24rem;
+  max-width: 92vw;
+  transform: translate(-50%, -50%);
   background: radial-gradient(
     circle,
     var(--company-glow) 0%,
-    transparent 68%
+    transparent 70%
   );
-  filter: blur(8px);
-  opacity: 0.9;
+  filter: blur(10px);
+  opacity: 0.85;
   z-index: -1;
   pointer-events: none;
-  animation: loaderAmbientPulse 3.2s ease-in-out infinite;
+  animation: loaderAmbientPulse 3.6s ease-in-out infinite;
 }
 
-/* Logo mark with an orbiting ring */
-.system-loader-mark {
+/* Centered visual stage that holds the logo + animated rings */
+.system-loader-visual {
   position: relative;
-  width: clamp(3.5rem, 6.5vw, 4.75rem);
-  height: clamp(3.5rem, 6.5vw, 4.75rem);
-  object-fit: contain;
-  transform-origin: center;
-  border-radius: 22px;
-  padding: 0.5rem;
-  background: var(--surface);
-  box-shadow:
-    0 0 0 1px var(--line-light),
-    0 12px 30px -8px var(--company-glow),
-    0 4px 12px rgba(0, 0, 0, 0.05);
-  animation: loaderLogoFloat 2.6s ease-in-out infinite;
-  will-change: transform;
-  z-index: 1;
+  width: clamp(8rem, 16vw, 9.5rem);
+  height: clamp(8rem, 16vw, 9.5rem);
+  display: grid;
+  place-items: center;
 }
 
-/* Orbiting ring around the logo */
-.system-loader-mark::after {
-  content: "";
+/* Soft breathing halo behind the mark */
+.system-loader-halo {
   position: absolute;
-  inset: -0.55rem;
-  border-radius: 26px;
-  padding: 2px;
+  inset: 0.35rem;
+  border-radius: 50%;
+  background: radial-gradient(
+    circle,
+    var(--company-glow) 0%,
+    transparent 72%
+  );
+  animation: loaderHaloPulse 3s ease-in-out infinite;
+}
+
+/* Crisp gradient spinner ring */
+.system-loader-ring {
+  position: absolute;
+  border-radius: 50%;
+  pointer-events: none;
+}
+
+.system-loader-ring--outer {
+  inset: 0;
+  padding: 3px;
   background: conic-gradient(
-    from 0deg,
+    from 90deg,
     transparent 0deg,
-    var(--company) 120deg,
-    var(--company-light) 200deg,
+    var(--company) 140deg,
+    var(--company-light) 240deg,
     transparent 360deg
   );
   -webkit-mask:
@@ -682,19 +690,66 @@ table {
     linear-gradient(#000 0 0);
   -webkit-mask-composite: xor;
   mask-composite: exclude;
-  animation: loaderRingSpin 1.8s linear infinite;
-  pointer-events: none;
+  animation: loaderRingSpin 1.35s linear infinite;
 }
 
-.system-loader-mark.compact {
-  width: 3.6rem;
-  height: 3.6rem;
-  border-radius: 18px;
-  padding: 0.45rem;
+.system-loader-ring--inner {
+  inset: 0.85rem;
+  padding: 2px;
+  background: conic-gradient(
+    from 270deg,
+    transparent 0deg,
+    var(--company-light) 160deg,
+    transparent 300deg
+  );
+  -webkit-mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  opacity: 0.7;
+  animation: loaderRingSpin 1.9s linear infinite reverse;
 }
 
-.system-loader-mark.compact::after {
-  border-radius: 22px;
+/* Logo mark resting at the center of the rings */
+.system-loader-mark {
+  position: relative;
+  width: clamp(3.6rem, 7vw, 4.4rem);
+  height: clamp(3.6rem, 7vw, 4.4rem);
+  display: grid;
+  place-items: center;
+  border-radius: 20px;
+  padding: 0.5rem;
+  background: var(--surface);
+  box-shadow:
+    0 0 0 1px var(--line-light),
+    0 14px 34px -10px var(--company-glow),
+    0 4px 12px rgba(0, 0, 0, 0.06);
+  animation: loaderLogoFloat 3s ease-in-out infinite;
+  will-change: transform;
+  z-index: 1;
+}
+
+.system-loader-mark img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+/* Small orbiting accent dot riding the outer ring */
+.system-loader-dot {
+  position: absolute;
+  top: -2px;
+  left: 50%;
+  width: 8px;
+  height: 8px;
+  margin-left: -4px;
+  border-radius: 50%;
+  background: var(--company-light);
+  box-shadow: 0 0 0 3px var(--company-glow);
+  transform-origin: 50% calc(clamp(8rem, 16vw, 9.5rem) / 2);
+  animation: loaderDotOrbit 1.35s linear infinite;
+  z-index: 2;
 }
 
 .system-error-mark {
@@ -711,20 +766,11 @@ table {
   box-shadow: 0 16px 38px rgba(220, 38, 38, 0.14);
 }
 
-.system-loader-logo-row {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: clamp(2.5rem, 8vw, 6.5rem);
-  width: min(100%, 34rem);
-}
-
-.system-loader-logo-row .system-loader-mark:nth-child(2) {
-  animation-delay: 0.12s;
-}
-
-.system-loader-logo-row .system-loader-mark:nth-child(3) {
-  animation-delay: 0.24s;
+/* Copy block — message + indeterminate progress bar */
+.system-loader-copy {
+  display: grid;
+  justify-items: center;
+  gap: 0.85rem;
 }
 
 .system-loader-title {
@@ -737,11 +783,32 @@ table {
 .system-loader-sub {
   margin: 0;
   color: var(--muted);
-  font-size: 0.9rem;
+  font-size: 0.92rem;
   font-weight: 600;
   letter-spacing: 0.01em;
   text-align: center;
-  animation: loaderTextFade 2.2s ease-in-out infinite;
+  animation: loaderTextFade 2.4s ease-in-out infinite;
+}
+
+/* Sleek indeterminate progress bar */
+.system-loader-bar {
+  position: relative;
+  width: 9.5rem;
+  height: 4px;
+  border-radius: 999px;
+  background: var(--surface-3);
+  overflow: hidden;
+}
+
+.system-loader-bar-fill {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 40%;
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--company), var(--company-light));
+  animation: loaderBarSlide 1.4s cubic-bezier(0.65, 0, 0.35, 1) infinite;
 }
 
 /* Gentle floating motion for the logo */
@@ -761,15 +828,56 @@ table {
   }
 }
 
+/* Accent dot orbiting the outer ring */
+@keyframes loaderDotOrbit {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
 /* Ambient glow breathing */
 @keyframes loaderAmbientPulse {
   0%, 100% {
     opacity: 0.55;
-    transform: translate(-50%, -58%) scale(0.92);
+    transform: translate(-50%, -50%) scale(0.92);
   }
   50% {
     opacity: 0.95;
-    transform: translate(-50%, -58%) scale(1.05);
+    transform: translate(-50%, -50%) scale(1.05);
+  }
+}
+
+/* Halo breathing */
+@keyframes loaderHaloPulse {
+  0%, 100% {
+    opacity: 0.6;
+    transform: scale(0.94);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.06);
+  }
+}
+
+/* Indeterminate progress bar sweep */
+@keyframes loaderBarSlide {
+  0% {
+    left: -40%;
+  }
+  100% {
+    left: 100%;
+  }
+}
+
+/* Container fade-in */
+@keyframes loaderFadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
   }
 }
 
@@ -785,9 +893,13 @@ table {
 
 @media (prefers-reduced-motion: reduce) {
   .system-loader-mark,
-  .system-loader-mark::after,
+  .system-loader-ring,
+  .system-loader-dot,
+  .system-loader-halo,
   .system-loader-inline::before,
-  .system-loader-sub {
+  .system-loader-bar-fill,
+  .system-loader-sub,
+  .system-loader-inline {
     animation: none;
   }
 }

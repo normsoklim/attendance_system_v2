@@ -16,6 +16,7 @@ import { useStaff } from "../hooks/use-staff";
 import { dialog } from "@/components/common/dialog-manager";
 import { Trash2, Edit2, X, LayoutGrid, List, Search, Send } from "lucide-react";
 import { formatDateDisplay } from "@/lib/format/dates";
+import GlobalLoading from "@/components/layout/global-loading";
 
 type Translate = (key: TranslationKey) => string;
 
@@ -964,6 +965,10 @@ export default function StaffPage() {
     }
   }
 
+  if (showLoader) {
+    return <GlobalLoading loading message={t("staff.loading")} />;
+  }
+
   return (
     <section>
       <header className="page-header">
@@ -1161,14 +1166,7 @@ export default function StaffPage() {
 
           {otherStaffRows.length === 0 ? (
             <div className="card">
-              {showLoader ? (
-                <div className="system-loader-inline" aria-busy="true">
-                  <Image className="system-loader-mark compact" src="/loading-logo.png" alt="" width={68} height={68} />
-                  <p className="system-loader-sub">{t("staff.loading")}</p>
-                </div>
-              ) : (
-                <p className="muted" style={{ margin: 0 }}>{t("staff.noMatch")}</p>
-              )}
+              <p className="muted" style={{ margin: 0 }}>{t("staff.noMatch")}</p>
             </div>
           ) : viewMode === "grid" ? (
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 340px), 1fr))", gap: "1rem" }}>

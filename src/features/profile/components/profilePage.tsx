@@ -10,6 +10,7 @@ import { getRoleLabel } from "@/app/lib/rbac";
 import { useLanguage } from "@/app/lib/language-context";
 import TelegramConnectCard from "./TelegramConnectCard";
 import { formatDateDisplay } from "@/lib/format/dates";
+import GlobalLoading from "@/components/layout/global-loading";
 
 const WORK_ROLE_OPTIONS = [
   { value: "Staff", labelKey: "staff.staffRole" },
@@ -144,12 +145,7 @@ export default function ProfilePage({
   }, [currentUser, defaultEmployeeType]);
 
   if (!hasInitialLoaded.current) {
-    return (
-      <div className="system-loader-inline" aria-busy="true">
-        <Image className="system-loader-mark compact" src="/loading-logo.png" alt="" width={68} height={68} />
-        <p className="system-loader-sub">{t("profile.loading")}</p>
-      </div>
-    );
+    return <GlobalLoading loading message={t("profile.loading")} />;
   }
 
   function updateField<K extends keyof UserProfile>(key: K, value: UserProfile[K]) {

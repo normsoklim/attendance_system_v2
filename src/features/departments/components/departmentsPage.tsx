@@ -4,7 +4,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import Image from "next/image";
+import GlobalLoading from "@/components/layout/global-loading";
 import { Building2, Pencil, Plus, Search, Trash2, Users, X, AlertTriangle } from "lucide-react";
 import { useLanguage } from "@/app/lib/language-context";
 import type { UserRole } from "@/shared/types";
@@ -222,10 +222,7 @@ export default function DepartmentsPage({ role }: { role: UserRole }) {
         </div>
 
         {loading ? (
-          <div className="system-loader-inline" aria-busy="true">
-            <Image className="system-loader-mark compact" src="/loading-logo.png" alt="" width={68} height={68} />
-            <p className="system-loader-sub">{t("dept.loading")}</p>
-          </div>
+          <GlobalLoading loading message={t("dept.loading")} />
         ) : loadError ? (
           <div className="dept-state" style={{ padding: "2.5rem 1rem" }}>
             <p className="alert-inline">{loadError}</p>

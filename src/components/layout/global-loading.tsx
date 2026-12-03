@@ -16,34 +16,33 @@ export default function GlobalLoading({
   if (!loading) return null;
 
   return (
-    <div className="system-loader-inline" aria-busy="true">
-      <div className="system-loader-logo-row">
-        <Image
-          className="system-loader-mark compact"
-          src="/loading-logo.png"
-          alt=""
-          width={68}
-          height={68}
-          priority
-        />
-        <Image
-          className="system-loader-mark compact"
-          src="/loading-logo.png"
-          alt=""
-          width={68}
-          height={68}
-          priority
-        />
-        <Image
-          className="system-loader-mark compact"
-          src="/loading-logo.png"
-          alt=""
-          width={68}
-          height={68}
-          priority
-        />
+    <div
+      className="system-loader-inline"
+      aria-busy="true"
+      role="status"
+      aria-live="polite"
+    >
+      <div className="system-loader-visual" aria-hidden="true">
+        <span className="system-loader-halo" />
+        <span className="system-loader-ring system-loader-ring--outer" />
+        <span className="system-loader-ring system-loader-ring--inner" />
+        <div className="system-loader-mark">
+          <Image
+            src="/loading-logo.png"
+            alt=""
+            width={76}
+            height={76}
+            priority
+          />
+        </div>
+        <span className="system-loader-dot" />
       </div>
-      <p className="system-loader-sub">{message ?? t("shell.loading")}</p>
+      <div className="system-loader-copy">
+        <p className="system-loader-sub">{message ?? t("shell.loading")}</p>
+        <span className="system-loader-bar">
+          <span className="system-loader-bar-fill" />
+        </span>
+      </div>
     </div>
   );
 }
