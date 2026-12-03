@@ -167,6 +167,8 @@ function ProfileEditModal({
   const [photoFile, setPhotoFile] = useState<File | null>(null);
   const [saving, setSaving] = useState(false);
   const [departments, setDepartments] = useState<{ id: string; name: string }[]>([]);
+  const [departmentsLoading, setDepartmentsLoading] = useState(true);
+  const [departmentsError, setDepartmentsError] = useState(false);
   const [form, setForm] = useState({
     email: staff.email || "",
     phone: staff.phone || "",
@@ -183,18 +185,37 @@ function ProfileEditModal({
 
   useEffect(() => {
     let active = true;
+    setDepartmentsLoading(true);
+    setDepartmentsError(false);
     fetch("/api/v1/departments", { credentials: "include", cache: "no-store" })
-      .then((res) => (res.ok ? res.json() : { departments: [] }))
+      .then(async (res) => {
+        if (!res.ok) throw new Error("Failed to load departments");
+        return res.json();
+      })
       .then((data) => {
-        if (active && Array.isArray(data.departments)) setDepartments(data.departments);
+        if (!active) return;
+        const list: { id: string; name: string }[] = Array.isArray(data.departments)
+          ? data.departments
+          : [];
+        setDepartments(list);
+        // Pre-select the current department. Prefer the stored id, but fall back
+        // to matching by name when the id is missing (stale/partial staff data).
+        setForm((prev) => {
+          if (prev.departmentId) return prev;
+          const match = list.find((d) => d.name === staff.department);
+          return match ? { ...prev, departmentId: match.id } : prev;
+        });
       })
       .catch(() => {
-        if (active) setDepartments([]);
+        if (active) setDepartmentsError(true);
+      })
+      .finally(() => {
+        if (active) setDepartmentsLoading(false);
       });
     return () => {
       active = false;
     };
-  }, []);
+  }, [staff.department]);
 
   function handlePhotoChange(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
@@ -259,12 +280,13 @@ function ProfileEditModal({
   }
 
   return (
-    <div style={{
+    <div className="staff-modal" style={{
       position: "fixed", inset: 0, zIndex: 200,
       display: "flex", alignItems: "center", justifyContent: "center",
       background: "rgba(0,0,0,0.4)", backdropFilter: "blur(4px)",
     }} onClick={onClose}>
       <div
+        className="staff-modal-card"
         style={{
           background: "var(--surface)", borderRadius: 20, padding: "1.5rem",
           width: "min(95vw, 480px)", maxHeight: "90vh", overflowY: "auto",
@@ -272,7 +294,7 @@ function ProfileEditModal({
         }}
         onClick={(e) => e.stopPropagation()}
       >
-        <h2 style={{ margin: "0 0 1rem", fontSize: "1.2rem", fontWeight: 700 }}>{t("staff.editProfile")}</h2>
+        <h2 style={{ margin: "0 0 1rem", fontSize: "1.2rem", fontWeight: 700 }}>{t("staff.signContract")}</h2>
 
         {/* Photo Upload */}
         {!restrictToCore && <div style={{ display: "flex", alignItems: "center", gap: "1rem", marginBottom: "1.25rem" }}>
@@ -413,12 +435,18 @@ function ProfileEditModal({
             <select
               value={form.departmentId}
               onChange={(e) => setForm({ ...form, departmentId: e.target.value })}
+              disabled={departmentsLoading}
             >
               <option value="">{t("staff.noDepartment")}</option>
               {departments.map((dept) => (
                 <option key={dept.id} value={dept.id}>{dept.name}</option>
               ))}
             </select>
+            {departmentsError && (
+              <p style={{ margin: "0.25rem 0 0", fontSize: "0.7rem", color: "var(--danger)" }}>
+                {t("staff.departmentLoadFailed")}
+              </p>
+            )}
           </div>
           {!restrictToCore && <div className="field">
             <label>{t("staff.address")}</label>
@@ -600,8 +628,9 @@ function StaffDetailModal({
   ];
 
   return (
-    <div style={{ position: "fixed", inset: 0, zIndex: 200, display: "flex", alignItems: "center", justifyContent: "center", background: "rgba(0,0,0,0.4)", backdropFilter: "blur(4px)" }} onClick={onClose}>
+    <div className="staff-modal" style={{ position: "fixed", inset: 0, zIndex: 200, display: "flex", alignItems: "center", justifyContent: "center", background: "rgba(0,0,0,0.4)", backdropFilter: "blur(4px)" }} onClick={onClose}>
       <div
+        className="staff-modal-card staff-detail-card"
         style={{ background: "var(--surface)", borderRadius: 20, padding: "1.25rem", width: "min(95vw, 560px)", maxHeight: "90vh", overflowY: "auto", boxShadow: "0 25px 50px -12px rgba(0,0,0,0.25)" }}
         onClick={(e) => e.stopPropagation()}
       >
@@ -989,7 +1018,7 @@ export default function StaffPage() {
   );
 
   return (
-    <section>
+    <section className="staff-page">
       <header className="page-header">
         <div>
           <p className="eyebrow">{t("staff.eyebrow")}</p>
@@ -1053,20 +1082,20 @@ export default function StaffPage() {
             </div>
 
             {/* Position / Role / Joined Info */}
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: "0.5rem" }}>
-              <div style={{ padding: "0.5rem 0.65rem", background: "var(--surface)", borderRadius: "10px", border: "1px solid var(--border)" }}>
+            <div className="staff-info-grid" style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: "0.5rem" }}>
+              <div className="staff-info-tile" style={{ padding: "0.5rem 0.65rem", background: "var(--surface)", borderRadius: "10px", border: "1px solid var(--border)" }}>
                 <p style={{ margin: 0, fontSize: "0.65rem", fontWeight: 700, color: "var(--muted)", textTransform: "uppercase", letterSpacing: "0.05em" }}>{t("staff.role")}</p>
                 <p style={{ margin: "2px 0 0", fontSize: "0.85rem", fontWeight: 600, color: "var(--ink)" }}>{staffRoleText(staff, t)}</p>
               </div>
-              <div style={{ padding: "0.5rem 0.65rem", background: "var(--surface)", borderRadius: "10px", border: "1px solid var(--border)" }}>
+              <div className="staff-info-tile" style={{ padding: "0.5rem 0.65rem", background: "var(--surface)", borderRadius: "10px", border: "1px solid var(--border)" }}>
                 <p style={{ margin: 0, fontSize: "0.65rem", fontWeight: 700, color: "var(--muted)", textTransform: "uppercase", letterSpacing: "0.05em" }}>{t("staff.joinedSince")}</p>
                 <p style={{ margin: "2px 0 0", fontSize: "0.85rem", fontWeight: 600, color: "var(--ink)" }}>{formatDateDisplay(stats.joinDate)}</p>
               </div>
-              <div style={{ padding: "0.5rem 0.65rem", background: "var(--surface)", borderRadius: "10px", border: "1px solid var(--border)" }}>
+              <div className="staff-info-tile" style={{ padding: "0.5rem 0.65rem", background: "var(--surface)", borderRadius: "10px", border: "1px solid var(--border)" }}>
                 <p style={{ margin: 0, fontSize: "0.65rem", fontWeight: 700, color: "var(--muted)", textTransform: "uppercase", letterSpacing: "0.05em" }}>{t("staff.startDate")}</p>
                 <p style={{ margin: "2px 0 0", fontSize: "0.85rem", fontWeight: 600, color: "var(--ink)" }}>{formatDateDisplay(staff.startDate)}</p>
               </div>
-              <div style={{ padding: "0.5rem 0.65rem", background: "var(--surface)", borderRadius: "10px", border: "1px solid var(--border)" }}>
+              <div className="staff-info-tile" style={{ padding: "0.5rem 0.65rem", background: "var(--surface)", borderRadius: "10px", border: "1px solid var(--border)" }}>
                 <p style={{ margin: 0, fontSize: "0.65rem", fontWeight: 700, color: "var(--muted)", textTransform: "uppercase", letterSpacing: "0.05em" }}>{t("staff.endDate")}</p>
                 <p style={{ margin: "2px 0 0", fontSize: "0.85rem", fontWeight: 600, color: "var(--ink)" }}>{formatDateDisplay(staff.endDate)}</p>
               </div>
@@ -1083,7 +1112,7 @@ export default function StaffPage() {
             )}
 
             {/* Attendance Stats Grid */}
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(6, 1fr)", gap: "0.4rem", textAlign: "center" }}>
+            <div className="staff-stat-grid" style={{ display: "grid", gridTemplateColumns: "repeat(6, 1fr)", gap: "0.4rem", textAlign: "center" }}>
               {[
                  { label: t("staff.present"), value: stats.present, color: "var(--law)" },
                  { label: t("staff.late"), value: stats.late, color: "var(--warning)" },
@@ -1092,7 +1121,7 @@ export default function StaffPage() {
                  { label: t("staff.joinEvent"), value: stats.joinEvent, color: "#0891b2" },
                  { label: t("staff.lateEarly"), value: stats.lateEarly, color: "#d97706" },
               ].map(({ label, value, color }) => (
-                <div key={label} style={{ padding: "0.5rem 0.25rem", background: "var(--surface)", borderRadius: "8px", border: "1px solid var(--border)" }}>
+                <div className="staff-stat-tile" key={label} style={{ padding: "0.5rem 0.25rem", background: "var(--surface)", borderRadius: "8px", border: "1px solid var(--border)" }}>
                   <p style={{ fontSize: "1.25rem", fontWeight: 700, color, margin: "2px 0" }}>{value}</p>
                   <p className="muted" style={{ fontSize: "0.7rem", margin: 0, lineHeight: 1.2 }}>{label}</p>
                 </div>
@@ -1100,7 +1129,7 @@ export default function StaffPage() {
             </div>
 
             {/* Permission Allowance Bar */}
-            <div style={{ padding: "0.75rem", background: "var(--surface)", borderRadius: "8px", border: "1px solid var(--border)" }}>
+            <div className="staff-perm" style={{ padding: "0.75rem", background: "var(--surface)", borderRadius: "8px", border: "1px solid var(--border)" }}>
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "0.4rem", gap: "0.5rem" }}>
                 <p style={{ fontWeight: 600, fontSize: "0.85rem", margin: 0 }}>{t("staff.permissionDays")}</p>
                 <span style={{ fontSize: "0.85rem", color: stats.remaining === 0 ? "var(--academy)" : "var(--law)", fontWeight: 700, whiteSpace: "nowrap" }}>
@@ -1281,23 +1310,23 @@ export default function StaffPage() {
 
                 {/* Role / Position / Joined Info */}
             <div className="staff-my-info-grid" style={{ display: "grid", gap: "0.5rem" }}>
-                  <div style={{ padding: "0.5rem 0.65rem", background: "var(--surface)", borderRadius: "10px", border: "1px solid var(--border)" }}>
+                  <div className="staff-info-tile" style={{ padding: "0.5rem 0.65rem", background: "var(--surface)", borderRadius: "10px", border: "1px solid var(--border)" }}>
                     <p style={{ margin: 0, fontSize: "0.65rem", fontWeight: 700, color: "var(--muted)", textTransform: "uppercase", letterSpacing: "0.05em" }}>{t("staff.role")}</p>
                     <p style={{ margin: "2px 0 0", fontSize: "0.85rem", fontWeight: 600, color: "var(--ink)" }}>{staffRoleText(staff, t)}</p>
                   </div>
-                  <div style={{ padding: "0.5rem 0.65rem", background: "var(--surface)", borderRadius: "10px", border: "1px solid var(--border)" }}>
+                  <div className="staff-info-tile" style={{ padding: "0.5rem 0.65rem", background: "var(--surface)", borderRadius: "10px", border: "1px solid var(--border)" }}>
                     <p style={{ margin: 0, fontSize: "0.65rem", fontWeight: 700, color: "var(--muted)", textTransform: "uppercase", letterSpacing: "0.05em" }}>{t("staff.joinedSince")}</p>
                     <p style={{ margin: "2px 0 0", fontSize: "0.85rem", fontWeight: 600, color: "var(--ink)" }}>{formatDateDisplay(stats.joinDate)}</p>
                   </div>
-                  <div style={{ padding: "0.5rem 0.65rem", background: "var(--surface)", borderRadius: "10px", border: "1px solid var(--border)" }}>
+                  <div className="staff-info-tile" style={{ padding: "0.5rem 0.65rem", background: "var(--surface)", borderRadius: "10px", border: "1px solid var(--border)" }}>
                     <p style={{ margin: 0, fontSize: "0.65rem", fontWeight: 700, color: "var(--muted)", textTransform: "uppercase", letterSpacing: "0.05em" }}>{t("staff.startDate")}</p>
                     <p style={{ margin: "2px 0 0", fontSize: "0.85rem", fontWeight: 600, color: "var(--ink)" }}>{formatDateDisplay(staff.startDate)}</p>
                   </div>
-                  <div style={{ padding: "0.5rem 0.65rem", background: "var(--surface)", borderRadius: "10px", border: "1px solid var(--border)" }}>
+                  <div className="staff-info-tile" style={{ padding: "0.5rem 0.65rem", background: "var(--surface)", borderRadius: "10px", border: "1px solid var(--border)" }}>
                     <p style={{ margin: 0, fontSize: "0.65rem", fontWeight: 700, color: "var(--muted)", textTransform: "uppercase", letterSpacing: "0.05em" }}>{t("staff.endDate")}</p>
                     <p style={{ margin: "2px 0 0", fontSize: "0.85rem", fontWeight: 600, color: "var(--ink)" }}>{formatDateDisplay(staff.endDate)}</p>
                   </div>
-                  <div style={{ padding: "0.5rem 0.65rem", background: "var(--surface)", borderRadius: "10px", border: "1px solid var(--border)" }}>
+                  <div className="staff-info-tile" style={{ padding: "0.5rem 0.65rem", background: "var(--surface)", borderRadius: "10px", border: "1px solid var(--border)" }}>
                     <p style={{ margin: 0, fontSize: "0.65rem", fontWeight: 700, color: "var(--muted)", textTransform: "uppercase", letterSpacing: "0.05em" }}>{t("staff.employmentStatusLabel")}</p>
                     <div style={{ display: "flex", alignItems: "center", gap: "0.35rem", marginTop: 2 }}>
                       <span style={{ width: 8, height: 8, borderRadius: "50%", background: statusColor(staff.employmentStatus), flexShrink: 0 }} />
@@ -1345,7 +1374,7 @@ export default function StaffPage() {
                     { label: t("staff.joinEvent"), value: stats.joinEvent, color: "#0891b2" },
                     { label: t("staff.lateEarly"), value: stats.lateEarly, color: "#d97706" },
                   ].map(({ label, value, color }) => (
-                    <div key={label} style={{ padding: "0.5rem 0.25rem", background: "var(--surface)", borderRadius: "8px", border: "1px solid var(--border)" }}>
+                    <div className="staff-stat-tile" key={label} style={{ padding: "0.5rem 0.25rem", background: "var(--surface)", borderRadius: "8px", border: "1px solid var(--border)" }}>
                       <p style={{ fontSize: "1.25rem", fontWeight: 700, color, margin: 0 }}>{value}</p>
                       <p className="muted" style={{ fontSize: "0.7rem", margin: "2px 0 0", lineHeight: 1.2 }}>{label}</p>
                     </div>
@@ -1353,7 +1382,7 @@ export default function StaffPage() {
                 </div>
 
                 {/* Permission Allowance Bar */}
-                <div style={{ padding: "0.75rem", background: "var(--surface)", borderRadius: "8px", border: "1px solid var(--border)" }}>
+                <div className="staff-perm" style={{ padding: "0.75rem", background: "var(--surface)", borderRadius: "8px", border: "1px solid var(--border)" }}>
                   <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "0.4rem", gap: "0.5rem" }}>
                     <p style={{ fontWeight: 600, fontSize: "0.85rem", margin: 0 }}>{t("staff.permissionDays")}</p>
                     <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>

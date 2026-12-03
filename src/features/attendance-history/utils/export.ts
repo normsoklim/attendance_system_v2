@@ -136,7 +136,237 @@ export function printTableAsPdf({
   printWindow.document.close();
 }
 
-// ─── Attendance reports (daily / weekly / monthly / yearly) ────────────────
+/**
+ * Branded, print-ready PDF for a generic table (used by the dashboard export).
+ * Mirrors the history screen's report PDF UI: green gradient header, meta cards,
+ * optional metric cards and a zebra table with a totals row.
+ */
+export function printStyledTablePdf({
+  filename,
+  kicker,
+  title,
+  subtitle,
+  meta = [],
+  metrics = [],
+  headers,
+  rows,
+  totals,
+  numericColumns = [],
+}: {
+  filename: string;
+  kicker: string;
+  title: string;
+  subtitle: string;
+  meta?: { label: string; value: string }[];
+  metrics?: { label: string; value: string | number }[];
+  headers: string[];
+  rows: ExportRow[];
+  totals?: ExportRow;
+  /** Column indexes rendered centered with a numeric badge. */
+  numericColumns?: number[];
+}): void {
+  const printWindow = window.open("about:blank", "_blank", "width=1024,height=768");
+  if (!printWindow) {
+    alert("Popup blocked by your browser. Please allow popups for this site and try exporting PDF again.");
+    return;
+  }
+
+  const isNumericCol = (index: number) => numericColumns.includes(index);
+
+  const bodyRows = rows
+    .map((row) => {
+      const cells = row
+        .map((cell, index) =>
+          isNumericCol(index)
+            ? `<td class="num"><span class="num-badge">${escapeHtml(cell)}</span></td>`
+            : `<td>${escapeHtml(cell)}</td>`
+        )
+        .join("");
+      return `<tr>${cells}</tr>`;
+    })
+    .join("");
+
+  const footRow = totals
+    ? `<tr class="total">${totals
+        .map((cell, index) =>
+          isNumericCol(index)
+            ? `<td class="num">${escapeHtml(cell)}</td>`
+            : `<td>${escapeHtml(cell)}</td>`
+        )
+        .join("")}</tr>`
+    : "";
+
+  const metaHtml = meta.length
+    ? `<div class="meta">${meta
+        .map(
+          (item) =>
+            `<div><strong>${escapeHtml(item.label)}</strong><span>${escapeHtml(item.value)}</span></div>`
+        )
+        .join("")}</div>`
+    : "";
+
+  const metricsHtml = metrics.length
+    ? `<div class="metrics">${metrics
+        .map(
+          (item) =>
+            `<div class="metric"><strong>${escapeHtml(item.value)}</strong><span>${escapeHtml(item.label)}</span></div>`
+        )
+        .join("")}</div>`
+    : "";
+
+  printWindow.document.write(`<!doctype html>
+    <html>
+      <head>
+        <meta charset="utf-8" />
+        <title>${escapeHtml(filename)}</title>
+        <style>
+          * { box-sizing: border-box; }
+          html, body { margin: 0; padding: 0; }
+          body {
+            font-family: "Inter", "Segoe UI", Arial, sans-serif;
+            color: #14211d;
+            font-size: 12px;
+            line-height: 1.5;
+            -webkit-print-color-adjust: exact;
+            print-color-adjust: exact;
+          }
+          .sheet { padding: 8px 10px 24px; }
+          .brand {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 16px;
+            padding: 18px 22px;
+            border-radius: 14px;
+            background: linear-gradient(135deg, #073b2b 0%, #086444 56%, #0a8a5a 100%);
+            color: #ffffff;
+          }
+          .brand-kicker {
+            font-size: 9px;
+            font-weight: 700;
+            letter-spacing: 0.16em;
+            text-transform: uppercase;
+            color: rgba(255, 255, 255, 0.7);
+            margin: 0 0 4px;
+          }
+          .brand-title { margin: 0; font-size: 19px; font-weight: 800; letter-spacing: -0.02em; line-height: 1.2; }
+          .brand-sub { margin: 4px 0 0; font-size: 11px; color: rgba(255, 255, 255, 0.72); }
+          .brand-mark {
+            flex-shrink: 0;
+            width: 40px;
+            height: 40px;
+            border-radius: 12px;
+            background: rgba(255, 255, 255, 0.15);
+            border: 1px solid rgba(255, 255, 255, 0.22);
+            display: grid;
+            place-items: center;
+            font-weight: 800;
+            font-size: 12px;
+          }
+          .meta { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin: 16px 0; }
+          .meta div { border: 1px solid #e2ebe7; background: #f6faf8; padding: 9px 11px; border-radius: 10px; }
+          .meta strong {
+            display: block;
+            font-size: 9px;
+            font-weight: 700;
+            letter-spacing: 0.06em;
+            text-transform: uppercase;
+            color: #6a7f76;
+            margin-bottom: 4px;
+          }
+          .meta span { font-size: 12px; font-weight: 700; color: #14211d; font-variant-numeric: tabular-nums; }
+          .metrics { display: grid; grid-template-columns: repeat(${Math.max(metrics.length, 1)}, 1fr); gap: 8px; margin: 14px 0 18px; }
+          .metric {
+            border: 1px solid #e2ebe7;
+            border-radius: 12px;
+            padding: 12px 8px;
+            text-align: center;
+            background: linear-gradient(180deg, #ffffff, #f4faf7);
+          }
+          .metric strong { display: block; font-size: 18px; color: #0b6b4f; font-variant-numeric: tabular-nums; }
+          .metric span { font-size: 10px; color: #6a7f76; font-weight: 600; }
+          .table-shell { border: 1px solid #e2ebe7; border-radius: 12px; overflow: hidden; }
+          table { width: 100%; border-collapse: collapse; font-size: 11px; }
+          thead { display: table-header-group; }
+          thead th {
+            background: #0b6b4f;
+            color: #ffffff;
+            font-weight: 700;
+            text-align: left;
+            padding: 9px 11px;
+            font-size: 10px;
+            letter-spacing: 0.03em;
+            text-transform: uppercase;
+          }
+          tbody td { padding: 8px 11px; border-top: 1px solid #eef3f1; vertical-align: top; }
+          tbody tr:nth-child(even) { background: #f7fbf9; }
+          td.num, th.num { text-align: center; }
+          .num-badge {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            min-width: 22px;
+            height: 22px;
+            padding: 0 6px;
+            border-radius: 6px;
+            background: #eef6f2;
+            color: #0b6b4f;
+            font-weight: 700;
+            font-size: 11px;
+            font-variant-numeric: tabular-nums;
+          }
+          tfoot tr.total td {
+            font-weight: 700;
+            background: #e6f0ec;
+            border-top: 1px solid #d3e4dc;
+            padding: 9px 11px;
+          }
+          .footer {
+            margin-top: 18px;
+            display: flex;
+            justify-content: space-between;
+            font-size: 9px;
+            color: #9aa8a2;
+            border-top: 1px solid #eef3f1;
+            padding-top: 8px;
+          }
+          @page { size: A4 landscape; margin: 12mm; }
+        </style>
+      </head>
+      <body>
+        <div class="sheet">
+          <div class="brand">
+            <div>
+              <p class="brand-kicker">${escapeHtml(kicker)}</p>
+              <h1 class="brand-title">${escapeHtml(title)}</h1>
+              <p class="brand-sub">${escapeHtml(subtitle)}</p>
+            </div>
+            <div class="brand-mark">QR</div>
+          </div>
+          ${metaHtml}
+          ${metricsHtml}
+          <div class="table-shell">
+            <table>
+              <thead><tr>${headers.map((header, index) => `<th class="${isNumericCol(index) ? "num" : ""}">${escapeHtml(header)}</th>`).join("")}</tr></thead>
+              <tbody>${bodyRows}</tbody>
+              ${totals ? `<tfoot>${footRow}</tfoot>` : ""}
+            </table>
+          </div>
+          <div class="footer">
+            <span>Generated by QR Code Attendance System</span>
+            <span>${escapeHtml(new Date().toLocaleString("en-GB"))}</span>
+          </div>
+        </div>
+        <script>
+          window.onload = () => {
+            window.print();
+            window.onafterprint = () => window.close();
+          };
+        </script>
+      </body>
+    </html>`);
+  printWindow.document.close();
+}
 
 export type ReportGranularity = "daily" | "weekly" | "monthly" | "yearly";
 export type ReportFormat = "excel" | "csv" | "pdf";
@@ -214,7 +444,7 @@ function reportTotalsCells(totals: ReportTotals): ExportRow {
   return ["TOTAL", "", "", totals.present, totals.late, totals.absent, totals.permission, totals.expected, `${totals.rate}%`, formatWorkingHours(totals.workingMinutes)];
 }
 
-/** Clean, spreadsheet-friendly CSV with title/meta header and a totals row. */
+/** Clean, spreadsheet-friendly CSV with a branded title/meta header and totals row. */
 export function downloadCsvReport({
   filename,
   meta,
@@ -227,16 +457,19 @@ export function downloadCsvReport({
   totals: ReportTotals;
 }) {
   const matrix: ExportRow[] = [
+    ["ATTENDANCE REPORT"],
     [meta.title],
-    ["Group by", meta.groupLabel],
-    ["Range", meta.rangeLabel],
-    ["Users", meta.usersLabel],
-    ["Generated", meta.generatedAt],
+    [`${meta.groupLabel} · ${meta.rangeLabel}`],
+    [],
+    ["Group by", meta.groupLabel, "", "Range", meta.rangeLabel],
+    ["Users", meta.usersLabel, "", "Generated", meta.generatedAt],
     [],
     [...REPORT_HEADERS],
     ...rows.map(reportRowCells),
     [],
     reportTotalsCells(totals),
+    [],
+    ["Generated by QR Code Attendance System", new Date().toLocaleString("en-GB")],
   ];
   downloadCsv(filename, matrix);
 }
@@ -268,23 +501,40 @@ export function downloadExcelReport({
 }) {
   const styles = `<Styles>
     <Style ss:ID="Default" ss:Name="Normal"><Alignment ss:Vertical="Center"/><Font ss:FontName="Arial" ss:Size="10"/></Style>
-    <Style ss:ID="sTitle"><Font ss:FontName="Arial" ss:Size="16" ss:Bold="1" ss:Color="#0B6B4F"/></Style>
-    <Style ss:ID="sMeta"><Font ss:FontName="Arial" ss:Size="9" ss:Italic="1" ss:Color="#607069"/></Style>
-    <Style ss:ID="sHeader"><Font ss:FontName="Arial" ss:Size="10" ss:Bold="1" ss:Color="#FFFFFF"/><Interior ss:Color="#0B6B4F" ss:Pattern="Solid"/><Alignment ss:Horizontal="Center" ss:Vertical="Center"/></Style>
-    <Style ss:ID="sText"><Alignment ss:Vertical="Center"/><Font ss:FontName="Arial" ss:Size="10"/></Style>
-    <Style ss:ID="sTextAlt"><Alignment ss:Vertical="Center"/><Font ss:FontName="Arial" ss:Size="10"/><Interior ss:Color="#F2F7F5" ss:Pattern="Solid"/></Style>
-    <Style ss:ID="sNum"><Alignment ss:Horizontal="Center" ss:Vertical="Center"/><Font ss:FontName="Arial" ss:Size="10"/></Style>
-    <Style ss:ID="sNumAlt"><Alignment ss:Horizontal="Center" ss:Vertical="Center"/><Font ss:FontName="Arial" ss:Size="10"/><Interior ss:Color="#F2F7F5" ss:Pattern="Solid"/></Style>
-    <Style ss:ID="sTotal"><Font ss:FontName="Arial" ss:Size="10" ss:Bold="1"/><Interior ss:Color="#E6F0EC" ss:Pattern="Solid"/><Alignment ss:Vertical="Center"/></Style>
-    <Style ss:ID="sTotalNum"><Font ss:FontName="Arial" ss:Size="10" ss:Bold="1"/><Interior ss:Color="#E6F0EC" ss:Pattern="Solid"/><Alignment ss:Horizontal="Center" ss:Vertical="Center"/></Style>
+    <Style ss:ID="sBanner"><Font ss:FontName="Arial" ss:Size="9" ss:Bold="1" ss:Color="#BFE9D8"/><Interior ss:Color="#073B2B" ss:Pattern="Solid"/><Alignment ss:Vertical="Center"/></Style>
+    <Style ss:ID="sTitle"><Font ss:FontName="Arial" ss:Size="18" ss:Bold="1" ss:Color="#FFFFFF"/><Interior ss:Color="#086444" ss:Pattern="Solid"/><Alignment ss:Vertical="Center"/></Style>
+    <Style ss:ID="sSub"><Font ss:FontName="Arial" ss:Size="10" ss:Color="#D7F0E6"/><Interior ss:Color="#086444" ss:Pattern="Solid"/><Alignment ss:Vertical="Center"/></Style>
+    <Style ss:ID="sMeta"><Font ss:FontName="Arial" ss:Size="9" ss:Color="#607069"/><Interior ss:Color="#F6FAF8" ss:Pattern="Solid"/></Style>
+    <Style ss:ID="sMetaVal"><Font ss:FontName="Arial" ss:Size="10" ss:Bold="1" ss:Color="#14211D"/><Interior ss:Color="#F6FAF8" ss:Pattern="Solid"/></Style>
+    <Style ss:ID="sHeader"><Font ss:FontName="Arial" ss:Size="10" ss:Bold="1" ss:Color="#FFFFFF"/><Interior ss:Color="#0B6B4F" ss:Pattern="Solid"/><Alignment ss:Horizontal="Center" ss:Vertical="Center" ss:WrapText="1"/><Borders><Border ss:Position="Bottom" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#073B2B"/></Borders></Style>
+    <Style ss:ID="sText"><Alignment ss:Vertical="Center"/><Font ss:FontName="Arial" ss:Size="10" ss:Color="#14211D"/><Borders><Border ss:Position="Bottom" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#EEF3F1"/></Borders></Style>
+    <Style ss:ID="sTextAlt"><Alignment ss:Vertical="Center"/><Font ss:FontName="Arial" ss:Size="10" ss:Color="#14211D"/><Interior ss:Color="#F7FBF9" ss:Pattern="Solid"/><Borders><Border ss:Position="Bottom" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#EEF3F1"/></Borders></Style>
+    <Style ss:ID="sNum"><Alignment ss:Horizontal="Center" ss:Vertical="Center"/><Font ss:FontName="Arial" ss:Size="10" ss:Bold="1" ss:Color="#0B6B4F"/><Borders><Border ss:Position="Bottom" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#EEF3F1"/></Borders></Style>
+    <Style ss:ID="sNumAlt"><Alignment ss:Horizontal="Center" ss:Vertical="Center"/><Font ss:FontName="Arial" ss:Size="10" ss:Bold="1" ss:Color="#0B6B4F"/><Interior ss:Color="#F7FBF9" ss:Pattern="Solid"/><Borders><Border ss:Position="Bottom" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#EEF3F1"/></Borders></Style>
+    <Style ss:ID="sTotal"><Font ss:FontName="Arial" ss:Size="10" ss:Bold="1" ss:Color="#14211D"/><Interior ss:Color="#E6F0EC" ss:Pattern="Solid"/><Alignment ss:Vertical="Center"/></Style>
+    <Style ss:ID="sTotalNum"><Font ss:FontName="Arial" ss:Size="10" ss:Bold="1" ss:Color="#0B6B4F"/><Interior ss:Color="#E6F0EC" ss:Pattern="Solid"/><Alignment ss:Horizontal="Center" ss:Vertical="Center"/></Style>
+    <Style ss:ID="sSpacer"><Font ss:FontName="Arial" ss:Size="4"/></Style>
+    <Style ss:ID="sFooter"><Font ss:FontName="Arial" ss:Size="8" ss:Italic="1" ss:Color="#9AA8A2"/></Style>
   </Styles>`;
 
   const dataRows: ExcelRowSpec[] = [
+    excelRow([excelCell("ATTENDANCE REPORT", "sBanner", 9)]),
     excelRow([excelCell(meta.title, "sTitle", 9)]),
-    excelRow([excelCell(`${meta.groupLabel} · ${meta.rangeLabel}`, "sMeta", 9)]),
-    excelRow([excelCell(`Users: ${meta.usersLabel}`, "sMeta", 9)]),
-    excelRow([excelCell(`Generated: ${meta.generatedAt}`, "sMeta", 9)]),
-    excelRow([excelCell("", "sMeta")]),
+    excelRow([excelCell(`${meta.groupLabel} · ${meta.rangeLabel}`, "sSub", 9)]),
+    excelRow([excelCell("", "sSpacer")]),
+    excelRow([
+      excelCell("GROUP BY", "sMeta"),
+      excelCell(meta.groupLabel, "sMetaVal", 3),
+      excelCell("RANGE", "sMeta"),
+      excelCell(meta.rangeLabel, "sMetaVal", 3),
+      excelCell("USERS", "sMeta"),
+      excelCell(meta.usersLabel, "sMetaVal", 1),
+    ]),
+    excelRow([
+      excelCell("GENERATED", "sMeta"),
+      excelCell(meta.generatedAt, "sMetaVal", 9),
+    ]),
+    excelRow([excelCell("", "sSpacer")]),
     excelRow(REPORT_HEADERS.map((header) => excelCell(header, "sHeader"))),
   ];
 
@@ -384,7 +634,13 @@ export function printReportPdf({
 
   const bodyRows = rows.map((row) => {
     const cells = reportRowCells(row);
-    return `<tr>${cells.map((cell, index) => `<td class="${index >= 3 ? "num" : ""}">${escapeHtml(cell)}</td>`).join("")}</tr>`;
+    return `<tr>${cells
+      .map((cell, index) =>
+        index >= 3
+          ? `<td class="num"><span class="num-badge">${escapeHtml(cell)}</span></td>`
+          : `<td>${escapeHtml(cell)}</td>`
+      )
+      .join("")}</tr>`;
   }).join("");
 
   const totalsCells = reportTotalsCells(totals);
@@ -411,41 +667,147 @@ export function printReportPdf({
         <title>${escapeHtml(filename)}</title>
         <style>
           * { box-sizing: border-box; }
-          body { font-family: Arial, sans-serif; color: #14211d; margin: 28px; }
-          h1 { margin: 0 0 4px; font-size: 22px; color: #0b6b4f; }
-          p { margin: 0; color: #607069; font-size: 12px; }
+          html, body { margin: 0; padding: 0; }
+          body {
+            font-family: "Inter", "Segoe UI", Arial, sans-serif;
+            color: #14211d;
+            font-size: 12px;
+            line-height: 1.5;
+            -webkit-print-color-adjust: exact;
+            print-color-adjust: exact;
+          }
+          .sheet { padding: 8px 10px 24px; }
+          .brand {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 16px;
+            padding: 18px 22px;
+            border-radius: 14px;
+            background: linear-gradient(135deg, #073b2b 0%, #086444 56%, #0a8a5a 100%);
+            color: #ffffff;
+          }
+          .brand-kicker {
+            font-size: 9px;
+            font-weight: 700;
+            letter-spacing: 0.16em;
+            text-transform: uppercase;
+            color: rgba(255, 255, 255, 0.7);
+            margin: 0 0 4px;
+          }
+          .brand-title { margin: 0; font-size: 19px; font-weight: 800; letter-spacing: -0.02em; line-height: 1.2; }
+          .brand-sub { margin: 4px 0 0; font-size: 11px; color: rgba(255, 255, 255, 0.72); }
+          .brand-mark {
+            flex-shrink: 0;
+            width: 40px;
+            height: 40px;
+            border-radius: 12px;
+            background: rgba(255, 255, 255, 0.15);
+            border: 1px solid rgba(255, 255, 255, 0.22);
+            display: grid;
+            place-items: center;
+            font-weight: 800;
+            font-size: 12px;
+          }
           .meta { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin: 16px 0; }
-          .meta div { border: 1px solid #d9e2df; padding: 8px; border-radius: 6px; }
-          .meta strong { display: block; font-size: 11px; color: #607069; margin-bottom: 3px; }
+          .meta div { border: 1px solid #e2ebe7; background: #f6faf8; padding: 9px 11px; border-radius: 10px; }
+          .meta strong {
+            display: block;
+            font-size: 9px;
+            font-weight: 700;
+            letter-spacing: 0.06em;
+            text-transform: uppercase;
+            color: #6a7f76;
+            margin-bottom: 4px;
+          }
+          .meta span { font-size: 12px; font-weight: 700; color: #14211d; font-variant-numeric: tabular-nums; }
           .metrics { display: grid; grid-template-columns: repeat(6, 1fr); gap: 8px; margin: 14px 0 18px; }
-          .metric { border: 1px solid #d9e2df; border-radius: 8px; padding: 10px; text-align: center; background: #f6faf8; }
-          .metric strong { display: block; font-size: 18px; color: #0b6b4f; }
-          .metric span { font-size: 11px; color: #607069; }
+          .metric {
+            border: 1px solid #e2ebe7;
+            border-radius: 12px;
+            padding: 12px 8px;
+            text-align: center;
+            background: linear-gradient(180deg, #ffffff, #f4faf7);
+          }
+          .metric strong { display: block; font-size: 18px; color: #0b6b4f; font-variant-numeric: tabular-nums; }
+          .metric span { font-size: 10px; color: #6a7f76; font-weight: 600; }
+          .table-shell { border: 1px solid #e2ebe7; border-radius: 12px; overflow: hidden; }
           table { width: 100%; border-collapse: collapse; font-size: 11px; }
           thead { display: table-header-group; }
-          th, td { border: 1px solid #d9e2df; padding: 7px; text-align: left; vertical-align: top; }
-          th { background: #0b6b4f; color: #fff; }
+          thead th {
+            background: #0b6b4f;
+            color: #ffffff;
+            font-weight: 700;
+            text-align: left;
+            padding: 9px 11px;
+            font-size: 10px;
+            letter-spacing: 0.03em;
+            text-transform: uppercase;
+          }
+          tbody td { padding: 8px 11px; border-top: 1px solid #eef3f1; vertical-align: top; }
+          tbody tr:nth-child(even) { background: #f7fbf9; }
           td.num, th.num { text-align: center; }
-          tbody tr:nth-child(even) { background: #f6faf8; }
-          tfoot tr.total { font-weight: 700; background: #e6f0ec; }
+          .num-badge {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            min-width: 22px;
+            height: 22px;
+            padding: 0 6px;
+            border-radius: 6px;
+            background: #eef6f2;
+            color: #0b6b4f;
+            font-weight: 700;
+            font-size: 11px;
+            font-variant-numeric: tabular-nums;
+          }
+          tfoot tr.total td {
+            font-weight: 700;
+            background: #e6f0ec;
+            border-top: 1px solid #d3e4dc;
+            padding: 9px 11px;
+          }
+          .footer {
+            margin-top: 18px;
+            display: flex;
+            justify-content: space-between;
+            font-size: 9px;
+            color: #9aa8a2;
+            border-top: 1px solid #eef3f1;
+            padding-top: 8px;
+          }
           @page { size: A4 landscape; margin: 12mm; }
         </style>
       </head>
       <body>
-        <h1>${escapeHtml(meta.title)}</h1>
-        <p>${escapeHtml(meta.groupLabel)} · ${escapeHtml(meta.rangeLabel)}</p>
-        <div class="meta">
-          <div><strong>Group by</strong>${escapeHtml(meta.groupLabel)}</div>
-          <div><strong>Range</strong>${escapeHtml(meta.rangeLabel)}</div>
-          <div><strong>Users</strong>${escapeHtml(meta.usersLabel)}</div>
-          <div><strong>Generated</strong>${escapeHtml(meta.generatedAt)}</div>
+        <div class="sheet">
+          <div class="brand">
+            <div>
+              <p class="brand-kicker">Attendance Report</p>
+              <h1 class="brand-title">${escapeHtml(meta.title)}</h1>
+              <p class="brand-sub">${escapeHtml(meta.groupLabel)} · ${escapeHtml(meta.rangeLabel)}</p>
+            </div>
+            <div class="brand-mark">QR</div>
+          </div>
+          <div class="meta">
+            <div><strong>Group by</strong><span>${escapeHtml(meta.groupLabel)}</span></div>
+            <div><strong>Range</strong><span>${escapeHtml(meta.rangeLabel)}</span></div>
+            <div><strong>Users</strong><span>${escapeHtml(meta.usersLabel)}</span></div>
+            <div><strong>Generated</strong><span>${escapeHtml(meta.generatedAt)}</span></div>
+          </div>
+          <div class="metrics">${summary}</div>
+          <div class="table-shell">
+            <table>
+              <thead><tr>${headers.map((header, index) => `<th class="${index >= 3 ? "num" : ""}">${escapeHtml(header)}</th>`).join("")}</tr></thead>
+              <tbody>${bodyRows}</tbody>
+              <tfoot>${footRow}</tfoot>
+            </table>
+          </div>
+          <div class="footer">
+            <span>Generated by QR Code Attendance System</span>
+            <span>${escapeHtml(new Date().toLocaleString("en-GB"))}</span>
+          </div>
         </div>
-        <div class="metrics">${summary}</div>
-        <table>
-          <thead><tr>${headers.map((header, index) => `<th class="${index >= 3 ? "num" : ""}">${escapeHtml(header)}</th>`).join("")}</tr></thead>
-          <tbody>${bodyRows}</tbody>
-          <tfoot>${footRow}</tfoot>
-        </table>
         <script>
           window.onload = () => {
             window.print();

@@ -234,6 +234,7 @@ const en = {
   "dash.missedCheckIn": "Forgot to check in",
   "dash.missedCheckOut": "Forgot to check out",
   "dash.missedDismiss": "Dismiss",
+  "dash.generated": "Generated",
 
   "att.badge": "Attendance",
   "att.title": "Attendance",
@@ -818,6 +819,8 @@ const en = {
   "staff.loading": "Loading staff",
   "staff.yourProfile": "Your Profile",
   "staff.editProfile": "Edit Profile",
+  "staff.signContract": "Sign Contract",
+  "staff.departmentLoadFailed": "Could not load departments.",
   "staff.role": "Role",
   "staff.position": "Position",
   "staff.joinedSince": "Joined Since",
@@ -1546,6 +1549,7 @@ const km: Record<keyof typeof en, string> = {
   "dash.missedCheckIn": "ភ្លេចចូល",
   "dash.missedCheckOut": "ភ្លេចចេញ",
   "dash.missedDismiss": "បិទ",
+  "dash.generated": "បានបង្កើត",
 
   "att.badge": "វត្តមាន",
   "att.title": "វត្តមាន",
@@ -2129,6 +2133,8 @@ const km: Record<keyof typeof en, string> = {
   "staff.loading": "កំពុងផ្ទុកបុគ្គលិក",
   "staff.yourProfile": "ប្រវត្តិរូបរបស់អ្នក",
   "staff.editProfile": "កែប្រវត្តិរូប",
+  "staff.signContract": "ចុះកិច្ចសន្យា",
+  "staff.departmentLoadFailed": "មិនអាចផ្ទុកផ្នែកបានទេ។",
   "staff.role": "តួនាទី",
   "staff.position": "មុខតំណែង",
   "staff.joinedSince": "ចូលធ្វើការតាំងពី",

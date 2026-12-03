@@ -19,7 +19,7 @@ import {
   TrendingUp,
 } from "lucide-react";
 import Image from "next/image";
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import {
   calculateWorkingHours,
   formatWorkingHours,
@@ -160,26 +160,120 @@ function printPdf(filename: string, title: string, subtitle: string, headers: st
           <title>${escapeHtml(filename)}</title>
           <style>
             * { box-sizing: border-box; }
-            body { font-family: Arial, sans-serif; color: #14211d; margin: 28px; }
-            h1 { margin: 0 0 6px; font-size: 22px; }
-            p { margin: 0; color: #607069; font-size: 12px; }
-            .meta { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 18px 0; }
-            .meta div { border: 1px solid #d9e2df; padding: 8px; border-radius: 6px; }
-            .meta strong { display: block; font-size: 11px; color: #607069; margin-bottom: 3px; }
+            html, body { margin: 0; padding: 0; }
+            body {
+              font-family: "Inter", "Segoe UI", Arial, sans-serif;
+              color: #14211d;
+              font-size: 12px;
+              line-height: 1.5;
+              -webkit-print-color-adjust: exact;
+              print-color-adjust: exact;
+            }
+            .sheet { padding: 8px 10px 24px; }
+            .brand {
+              display: flex;
+              align-items: center;
+              justify-content: space-between;
+              gap: 16px;
+              padding: 18px 22px;
+              border-radius: 14px;
+              background: linear-gradient(135deg, #073b2b 0%, #086444 56%, #0a8a5a 100%);
+              color: #ffffff;
+            }
+            .brand-copy { min-width: 0; }
+            .brand-kicker {
+              font-size: 9px;
+              font-weight: 700;
+              letter-spacing: 0.16em;
+              text-transform: uppercase;
+              color: rgba(255, 255, 255, 0.7);
+              margin: 0 0 4px;
+            }
+            .brand-title { margin: 0; font-size: 19px; font-weight: 800; letter-spacing: -0.02em; line-height: 1.2; }
+            .brand-sub { margin: 4px 0 0; font-size: 11px; color: rgba(255, 255, 255, 0.72); }
+            .brand-mark {
+              flex-shrink: 0;
+              width: 40px;
+              height: 40px;
+              border-radius: 12px;
+              background: rgba(255, 255, 255, 0.15);
+              border: 1px solid rgba(255, 255, 255, 0.22);
+              display: grid;
+              place-items: center;
+              font-weight: 800;
+              font-size: 12px;
+              letter-spacing: -0.02em;
+            }
+            .meta {
+              display: grid;
+              grid-template-columns: repeat(4, 1fr);
+              gap: 8px;
+              margin: 16px 0;
+            }
+            .meta div {
+              border: 1px solid #e2ebe7;
+              background: #f6faf8;
+              padding: 9px 11px;
+              border-radius: 10px;
+            }
+            .meta strong {
+              display: block;
+              font-size: 9px;
+              font-weight: 700;
+              letter-spacing: 0.06em;
+              text-transform: uppercase;
+              color: #6a7f76;
+              margin-bottom: 4px;
+            }
+            .meta span { font-size: 12px; font-weight: 700; color: #14211d; font-variant-numeric: tabular-nums; }
+            .table-shell { border: 1px solid #e2ebe7; border-radius: 12px; overflow: hidden; }
             table { width: 100%; border-collapse: collapse; font-size: 11px; }
-            th, td { border: 1px solid #d9e2df; padding: 7px; text-align: left; vertical-align: top; }
-            th { background: #eef5f2; color: #086444; }
+            thead th {
+              background: #0b6b4f;
+              color: #ffffff;
+              font-weight: 700;
+              text-align: left;
+              padding: 9px 11px;
+              font-size: 10px;
+              letter-spacing: 0.03em;
+              text-transform: uppercase;
+            }
+            tbody td { padding: 8px 11px; border-top: 1px solid #eef3f1; vertical-align: top; }
+            tbody tr:nth-child(even) { background: #f7fbf9; }
+            .footer {
+              margin-top: 18px;
+              display: flex;
+              justify-content: space-between;
+              font-size: 9px;
+              color: #9aa8a2;
+              border-top: 1px solid #eef3f1;
+              padding-top: 8px;
+            }
             @page { size: A4 landscape; margin: 12mm; }
           </style>
         </head>
         <body>
-          <h1>${escapeHtml(title)}</h1>
-          ${subtitle ? `<p>${escapeHtml(subtitle)}</p>` : ""}
-          <div class="meta">${metaHtml}</div>
-          <table>
-            <thead><tr>${headers.map((header) => `<th>${escapeHtml(header)}</th>`).join("")}</tr></thead>
-            <tbody>${bodyRows}</tbody>
-          </table>
+          <div class="sheet">
+            <div class="brand">
+              <div class="brand-copy">
+                <p class="brand-kicker">Attendance Report</p>
+                <h1 class="brand-title">${escapeHtml(title)}</h1>
+                ${subtitle ? `<p class="brand-sub">${escapeHtml(subtitle)}</p>` : ""}
+              </div>
+              <div class="brand-mark">QR</div>
+            </div>
+            <div class="meta">${metaHtml}</div>
+            <div class="table-shell">
+              <table>
+                <thead><tr>${headers.map((header) => `<th>${escapeHtml(header)}</th>`).join("")}</tr></thead>
+                <tbody>${bodyRows}</tbody>
+              </table>
+            </div>
+            <div class="footer">
+              <span>Generated by QR Code Attendance System</span>
+              <span>${escapeHtml(new Date().toLocaleString("en-GB"))}</span>
+            </div>
+          </div>
           <script>
             window.onload = () => {
               window.print();
@@ -242,8 +336,22 @@ export default function ReportPage({ snapshot }: { snapshot: AttendanceSnapshot 
   const [filterStatus, setFilterStatus] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
   const [departmentFilter, setDepartmentFilter] = useState<string | null>(null);
-  const [exportMenuOpen, setExportMenuOpen] = useState(false);
+  const [exportModalOpen, setExportModalOpen] = useState(false);
+  const [exportFormat, setExportFormat] = useState<"excel" | "csv" | "pdf">("excel");
   const [profileImage, setProfileImage] = useState<{ src: string; name: string; role: string } | null>(null);
+
+  // Close the export dialog on Escape for a keyboard-friendly, professional feel.
+  useEffect(() => {
+    if (!exportModalOpen) return;
+    function handleKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape") setExportModalOpen(false);
+    }
+    document.addEventListener("keydown", handleKeyDown);
+    return () => document.removeEventListener("keydown", handleKeyDown);
+  }, [exportModalOpen]);
+
+  const reportTypeLabel =
+    reportType === "daily" ? "Daily" : reportType === "weekly" ? "Weekly" : "Monthly";
 
   const departments = useMemo(() => {
     const deptSet = new Set(snapshot.staff.map((s) => s.department).filter(Boolean));
@@ -504,8 +612,16 @@ export default function ReportPage({ snapshot }: { snapshot: AttendanceSnapshot 
   //  Export Handlers
   /*──────────────────────────────────────────────────────────────*/
 
+  // Human-readable range label for the current report selection.
+  const reportRangeLabel =
+    reportType === "daily"
+      ? formatLongDate(selectedDate)
+      : reportType === "weekly"
+        ? `${weeklyReport.weekStart} to ${weeklyReport.weekEnd}`
+        : monthLabel;
+
   function handleExport(format: "csv" | "pdf" | "excel") {
-    setExportMenuOpen(false);
+    setExportModalOpen(false);
     const companyName = "QR Code Attendance System";
 
     if (reportType === "daily") {
@@ -780,22 +896,9 @@ export default function ReportPage({ snapshot }: { snapshot: AttendanceSnapshot 
             />
           </div>
           <div className="report-export-menu">
-            <button className="btn secondary report-export-btn" onClick={() => setExportMenuOpen((open) => !open)}>
+            <button type="button" className="btn secondary report-export-btn" onClick={() => setExportModalOpen(true)}>
               <Download size={16} /> Export <ChevronDown size={16} />
             </button>
-            {exportMenuOpen && (
-              <div className="report-export-options">
-                <button type="button" onClick={() => handleExport("excel")}>
-                  <FileSpreadsheet size={15} /> Excel (.xlsx)
-                </button>
-                <button type="button" onClick={() => handleExport("pdf")}>
-                  <FileText size={15} /> PDF (.pdf)
-                </button>
-                <button type="button" onClick={() => handleExport("csv")}>
-                  <Download size={15} /> CSV
-                </button>
-              </div>
-            )}
           </div>
         </div>
       </div>
@@ -1052,6 +1155,67 @@ export default function ReportPage({ snapshot }: { snapshot: AttendanceSnapshot 
             <div className="profile-image-details">
               <p className="profile-image-name">{profileImage.name}</p>
               <p className="profile-image-role">{profileImage.role}</p>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {exportModalOpen && (
+        <div className="report-export-modal" role="dialog" aria-modal="true" aria-label="Export attendance report">
+          <button type="button" className="report-export-backdrop" aria-label="Close export dialog" onClick={() => setExportModalOpen(false)} />
+          <div className="report-export-dialog">
+            <div className="report-export-head">
+              <span className="report-export-head-icon" aria-hidden="true"><Download size={20} /></span>
+              <div className="report-export-head-copy">
+                <h2 className="report-export-title">Export {reportTypeLabel} Report</h2>
+                <p className="muted report-export-range">{reportRangeLabel}</p>
+              </div>
+              <button type="button" className="report-export-close" onClick={() => setExportModalOpen(false)} aria-label="Close">
+                <X size={18} />
+              </button>
+            </div>
+
+            <div className="report-export-field">
+              <span className="report-export-label">File format</span>
+              <div className="report-export-formats" role="group" aria-label="File format">
+                {([
+                  { key: "excel" as const, label: "Excel", hint: ".xlsx", icon: FileSpreadsheet },
+                  { key: "csv" as const, label: "CSV", hint: ".csv", icon: FileText },
+                  { key: "pdf" as const, label: "PDF", hint: ".pdf", icon: FileText },
+                ]).map(({ key, label, hint, icon: Icon }) => (
+                  <button
+                    key={key}
+                    type="button"
+                    className={`report-export-format${exportFormat === key ? " active" : ""}`}
+                    onClick={() => setExportFormat(key)}
+                  >
+                    <Icon size={18} />
+                    <span className="report-export-format-label">{label}</span>
+                    <span className="report-export-format-hint">{hint}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="report-export-preview">
+              <div className="report-export-preview-item">
+                <span className="report-export-preview-value">{reportTypeLabel}</span>
+                <span className="report-export-preview-label">Report</span>
+              </div>
+              <div className="report-export-preview-item">
+                <span className="report-export-preview-value">
+                  {exportFormat === "excel" ? "XLS" : exportFormat.toUpperCase()}
+                </span>
+                <span className="report-export-preview-label">Format</span>
+              </div>
+            </div>
+
+            <div className="report-export-actions">
+              <button type="button" className="btn secondary" onClick={() => setExportModalOpen(false)}>Cancel</button>
+              <button type="button" className="btn primary" onClick={() => handleExport(exportFormat)}>
+                <Download size={16} />
+                Download {exportFormat === "excel" ? "Excel" : exportFormat.toUpperCase()}
+              </button>
             </div>
           </div>
         </div>

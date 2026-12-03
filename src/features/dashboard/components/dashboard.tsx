@@ -60,7 +60,7 @@ import type { TranslationKey } from "@/app/lib/i18n/translations";
 import {
   downloadCsv,
   downloadExcel,
-  printTableAsPdf,
+  printStyledTablePdf,
   type ExportRow,
 } from "@/features/attendance-history/utils/export";
 import { formatDateDisplay } from "@/lib/format/dates";
@@ -365,12 +365,51 @@ export default function Dashboard({ snapshot }: { snapshot: AttendanceSnapshot }
   }
 
   function exportDashboardPdf() {
-    printTableAsPdf({
+    const generatedAt = new Intl.DateTimeFormat("en-US", {
+      timeZone: "Asia/Phnom_Penh",
+      dateStyle: "medium",
+      timeStyle: "short",
+    }).format(new Date());
+
+    // Totals row: sum the numeric working-hour column, label the rest.
+    const totalWorkingMinutes = visibleStaffRows.reduce(
+      (sum, { workingHours }) => sum + (workingHours?.isComplete ? workingHours.totalMinutes : 0),
+      0
+    );
+    const totalsRow: ExportRow = [
+      "TOTAL",
+      "",
+      "",
+      "",
+      "",
+      "",
+      formatWorkingHours(totalWorkingMinutes),
+      `${visibleStaffRows.length} ${t("dash.staff")}`,
+    ];
+
+    printStyledTablePdf({
       filename: `attendance-dashboard-${selectedDate}.pdf`,
+      kicker: t("dash.eyebrow"),
       title: t("dash.title"),
       subtitle: `${formatLongDate(selectedDate)} · ${visibleStaffRows.length} ${t("dash.staff")}`,
+      meta: [
+        { label: t("dash.date"), value: formatLongDate(selectedDate) },
+        { label: t("dash.department"), value: departmentFilter || t("dash.allDepartments") },
+        { label: t("dash.staff"), value: String(visibleStaffRows.length) },
+        { label: t("dash.generated"), value: generatedAt },
+      ],
+      metrics: [
+        { label: t("dash.present"), value: counts.present },
+        { label: t("dash.late"), value: counts.late },
+        { label: t("dash.absent"), value: counts.absent },
+        { label: t("dash.permission"), value: counts.permission },
+        { label: t("dash.statRate"), value: `${attendanceRate}%` },
+        { label: t("dash.workingHours"), value: formatWorkingHours(totalWorkingMinutes) },
+      ],
       headers: exportHeaders,
       rows: buildExportRows(),
+      totals: totalsRow,
+      numericColumns: [6],
     });
   }
 

@@ -3279,6 +3279,303 @@ button.stat-card {
   color: var(--company);
 }
 
+/* ── Report export modal (dashboard / reports screen) ── */
+.report-export-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 600;
+  display: grid;
+  place-items: center;
+  padding: 1rem;
+}
+
+.report-export-backdrop {
+  position: absolute;
+  inset: 0;
+  border: 0;
+  background: rgba(5, 20, 16, 0.55);
+  backdrop-filter: blur(3px);
+  -webkit-backdrop-filter: blur(3px);
+  cursor: default;
+  animation: faceScanBackdropIn 0.2s ease;
+}
+
+.report-export-dialog {
+  position: relative;
+  width: min(32rem, 100%);
+  max-height: calc(100vh - 2rem);
+  overflow-y: auto;
+  display: grid;
+  gap: 1.1rem;
+  padding: 1.5rem;
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  background:
+    radial-gradient(120% 80% at 100% 0%, var(--company-subtle), transparent 55%),
+    var(--surface);
+  box-shadow:
+    0 40px 90px -20px rgba(6, 37, 27, 0.4),
+    0 12px 32px -8px rgba(6, 37, 27, 0.14);
+  animation: faceScanDialogIn 0.32s var(--face-scan-ease, cubic-bezier(0.16, 1, 0.3, 1));
+}
+
+.report-export-head {
+  display: flex;
+  align-items: center;
+  gap: 0.85rem;
+  padding-bottom: 1.1rem;
+  border-bottom: 1px solid var(--line-light);
+}
+
+.report-export-head-icon {
+  width: 46px;
+  height: 46px;
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  border-radius: 14px;
+  background: linear-gradient(135deg, var(--company) 0%, var(--company-light) 100%);
+  color: #ffffff;
+  box-shadow: 0 6px 16px rgba(8, 100, 68, 0.28);
+}
+
+.report-export-head-copy {
+  flex: 1;
+  min-width: 0;
+}
+
+.report-export-title {
+  margin: 0;
+  font-size: 1.15rem;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  line-height: 1.25;
+  color: var(--ink);
+}
+
+.report-export-range {
+  margin: 0.15rem 0 0;
+  font-size: 0.8rem;
+}
+
+.report-export-close {
+  flex-shrink: 0;
+  display: inline-grid;
+  place-items: center;
+  width: 2.4rem;
+  height: 2.4rem;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--muted);
+  cursor: pointer;
+  transition: border-color var(--transition-fast), color var(--transition-fast), background var(--transition-fast);
+}
+
+.report-export-close:hover {
+  border-color: var(--company);
+  color: var(--company);
+  background: var(--surface-2);
+}
+
+.report-export-field {
+  display: grid;
+  gap: 0.5rem;
+}
+
+.report-export-label {
+  font-size: 0.7rem;
+  font-weight: 700;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+
+.report-export-formats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.6rem;
+}
+
+.report-export-format {
+  display: grid;
+  justify-items: center;
+  gap: 0.15rem;
+  padding: 0.85rem 0.5rem;
+  border: 1.5px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface);
+  color: var(--muted);
+  cursor: pointer;
+  transition: border-color var(--transition-fast), background var(--transition-fast),
+    color var(--transition-fast), box-shadow var(--transition-fast), transform var(--transition-fast);
+}
+
+.report-export-format svg {
+  color: var(--muted-light);
+  transition: color var(--transition-fast);
+}
+
+.report-export-format-label {
+  font-size: 0.9rem;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.report-export-format-hint {
+  font-size: 0.66rem;
+  font-weight: 600;
+  color: var(--muted-light);
+}
+
+.report-export-format:hover {
+  border-color: #a8d5bd;
+  background: #f0faf4;
+  transform: translateY(-1px);
+}
+
+.report-export-format.active {
+  border-color: var(--company);
+  background: var(--company-subtle);
+  box-shadow: 0 0 0 1px var(--company) inset;
+}
+
+.report-export-format.active svg {
+  color: var(--company);
+}
+
+.report-export-preview {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.6rem;
+  padding: 0.85rem;
+  border: 1px solid var(--line-light);
+  border-radius: 16px;
+  background:
+    radial-gradient(120% 90% at 100% 0%, var(--company-subtle), transparent 60%),
+    var(--surface-2);
+}
+
+.report-export-preview-item {
+  display: grid;
+  justify-items: center;
+  gap: 0.15rem;
+  padding: 0.55rem 0.4rem;
+  border-radius: 12px;
+  background: var(--surface);
+  border: 1px solid var(--line-light);
+  text-align: center;
+}
+
+.report-export-preview-value {
+  font-size: 1.1rem;
+  font-weight: 800;
+  color: var(--company);
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+}
+
+.report-export-preview-label {
+  font-size: 0.62rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--muted);
+}
+
+.report-export-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.6rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--line-light);
+}
+
+.report-export-actions .btn {
+  min-height: 2.8rem;
+  padding: 0.7rem 1.35rem;
+  border-radius: 13px;
+  font-weight: 700;
+}
+
+.report-export-actions .btn.primary {
+  background: linear-gradient(135deg, var(--company) 0%, var(--company-light) 100%);
+  color: #fff;
+  border-color: transparent;
+  box-shadow: 0 8px 22px rgba(8, 100, 68, 0.28);
+}
+
+.report-export-actions .btn.primary:hover:not(:disabled) {
+  transform: translateY(-1px);
+  box-shadow: 0 12px 30px rgba(8, 100, 68, 0.34);
+  filter: brightness(1.06);
+}
+
+:root[data-theme="dark"] .report-export-dialog {
+  background:
+    radial-gradient(120% 80% at 100% 0%, var(--company-subtle), transparent 55%),
+    var(--surface) !important;
+  border-color: var(--line) !important;
+}
+
+:root[data-theme="dark"] .report-export-preview {
+  background:
+    radial-gradient(120% 90% at 100% 0%, var(--company-subtle), transparent 60%),
+    var(--surface-2) !important;
+  border-color: var(--line) !important;
+}
+
+:root[data-theme="dark"] .report-export-preview-item {
+  background: var(--surface) !important;
+  border-color: var(--line-light) !important;
+}
+
+:root[data-theme="dark"] .report-export-preview-value {
+  color: var(--company-light) !important;
+}
+
+:root[data-theme="dark"] .report-export-format {
+  background: var(--surface) !important;
+  border-color: var(--line) !important;
+}
+
+:root[data-theme="dark"] .report-export-format:hover {
+  background: var(--surface-2) !important;
+  border-color: var(--line) !important;
+}
+
+:root[data-theme="dark"] .report-export-format.active {
+  background: var(--company-subtle) !important;
+  border-color: var(--company) !important;
+}
+
+@media (max-width: 640px) {
+  .report-export-modal {
+    align-items: flex-end;
+    padding: 0;
+  }
+
+  .report-export-dialog {
+    width: 100%;
+    max-height: 92vh;
+    max-height: 92dvh;
+    border-radius: 22px 22px 0 0;
+    padding: 1.1rem 1rem calc(1.1rem + env(safe-area-inset-bottom));
+    animation: faceScanSheetIn 0.32s cubic-bezier(0.16, 1, 0.3, 1);
+  }
+
+  .report-export-actions {
+    flex-direction: column-reverse;
+    align-items: stretch;
+  }
+
+  .report-export-actions .btn {
+    width: 100%;
+    justify-content: center;
+  }
+}
+
 .report-mobile-list {
   display: none;
 }
@@ -6046,44 +6343,70 @@ button.stat-card {
 
 .history-export-dialog {
   position: relative;
-  width: min(30rem, 100%);
+  width: min(32rem, 100%);
   max-height: calc(100vh - 2rem);
   overflow-y: auto;
   display: grid;
-  gap: 0.9rem;
-  padding: 1.15rem;
+  gap: 1.1rem;
+  padding: 1.5rem;
   border: 1px solid var(--line);
-  border-radius: 16px;
-  background: var(--surface);
-  box-shadow: 0 24px 60px rgba(5, 20, 16, 0.28);
+  border-radius: 20px;
+  background:
+    radial-gradient(120% 80% at 100% 0%, var(--company-subtle), transparent 55%),
+    var(--surface);
+  box-shadow:
+    0 40px 90px -20px rgba(6, 37, 27, 0.4),
+    0 12px 32px -8px rgba(6, 37, 27, 0.14);
+  animation: faceScanDialogIn 0.32s var(--face-scan-ease, cubic-bezier(0.16, 1, 0.3, 1));
 }
 
 .history-export-head {
   display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 0.75rem;
+  align-items: center;
+  gap: 0.85rem;
+  padding-bottom: 1.1rem;
+  border-bottom: 1px solid var(--line-light);
+}
+
+.history-export-head-icon {
+  width: 46px;
+  height: 46px;
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  border-radius: 14px;
+  background: linear-gradient(135deg, var(--company) 0%, var(--company-light) 100%);
+  color: #ffffff;
+  box-shadow: 0 6px 16px rgba(8, 100, 68, 0.28);
+}
+
+.history-export-head-copy {
+  flex: 1;
+  min-width: 0;
 }
 
 .history-export-title {
   margin: 0;
-  font-size: 1.05rem;
+  font-size: 1.15rem;
   font-weight: 800;
+  letter-spacing: -0.02em;
+  line-height: 1.25;
   color: var(--ink);
 }
 
 .history-export-range {
-  margin: 0.2rem 0 0;
+  margin: 0.15rem 0 0;
   font-size: 0.8rem;
 }
 
 .history-export-close {
+  flex-shrink: 0;
   display: inline-grid;
   place-items: center;
-  width: 2.1rem;
-  height: 2.1rem;
+  width: 2.4rem;
+  height: 2.4rem;
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: 12px;
   background: var(--surface);
   color: var(--muted);
   cursor: pointer;
@@ -6096,42 +6419,58 @@ button.stat-card {
   background: var(--surface-2);
 }
 
+.history-export-body {
+  display: grid;
+  gap: 1rem;
+}
+
 .history-export-field {
   display: grid;
-  gap: 0.4rem;
+  gap: 0.5rem;
 }
 
 .history-export-label {
-  font-size: 0.74rem;
+  font-size: 0.7rem;
   font-weight: 700;
   color: var(--muted);
   text-transform: uppercase;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.08em;
 }
 
 .history-export-dates {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 0.5rem;
+  gap: 0.65rem;
 }
 
 .history-export-dates label {
   display: grid;
-  gap: 0.25rem;
-  font-size: 0.74rem;
+  gap: 0.35rem;
+  font-size: 0.72rem;
   font-weight: 700;
   color: var(--muted);
 }
 
 .history-export-dates input {
-  min-height: 2.4rem;
-  padding: 0 0.6rem;
-  border: 1px solid var(--line);
-  border-radius: 10px;
+  min-height: 2.6rem;
+  padding: 0 0.75rem;
+  border: 1.5px solid var(--line);
+  border-radius: 12px;
   background: var(--surface);
   color: var(--ink);
   font: inherit;
-  font-size: 0.85rem;
+  font-size: 0.88rem;
+  transition: border-color var(--transition-fast), box-shadow var(--transition-fast);
+}
+
+.history-export-dates input:hover {
+  border-color: var(--muted-light);
+}
+
+.history-export-dates input:focus {
+  outline: none;
+  border-color: var(--company);
+  box-shadow: 0 0 0 3px var(--company-glow);
 }
 
 .history-export-seg {
@@ -6139,21 +6478,21 @@ button.stat-card {
   grid-auto-flow: column;
   grid-auto-columns: 1fr;
   gap: 0.3rem;
-  padding: 0.28rem;
+  padding: 0.3rem;
   border: 1px solid var(--line);
-  border-radius: 12px;
+  border-radius: 14px;
   background: var(--surface-2);
 }
 
 .history-export-seg button {
-  min-height: 2.3rem;
-  padding: 0 0.5rem;
+  min-height: 2.5rem;
+  padding: 0 0.6rem;
   border: 0;
-  border-radius: 9px;
+  border-radius: 10px;
   background: transparent;
   color: var(--muted);
   font: inherit;
-  font-size: 0.84rem;
+  font-size: 0.86rem;
   font-weight: 700;
   cursor: pointer;
   white-space: nowrap;
@@ -6167,35 +6506,112 @@ button.stat-card {
 .history-export-seg button.active {
   background: var(--surface);
   color: var(--company);
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.08);
 }
 
-.history-export-hint {
+/* Summary preview — three compact metric tiles */
+.history-export-preview {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.6rem;
+  padding: 0.85rem;
+  border: 1px solid var(--line-light);
+  border-radius: 16px;
+  background:
+    radial-gradient(120% 90% at 100% 0%, var(--company-subtle), transparent 60%),
+    var(--surface-2);
+}
+
+.history-export-preview-item {
+  display: grid;
+  justify-items: center;
+  gap: 0.15rem;
+  padding: 0.55rem 0.4rem;
+  border-radius: 12px;
+  background: var(--surface);
+  border: 1px solid var(--line-light);
+  text-align: center;
+}
+
+.history-export-preview-value {
+  font-size: 1.15rem;
+  font-weight: 800;
+  color: var(--company);
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+}
+
+.history-export-preview-label {
+  font-size: 0.62rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+
+.history-export-warning {
   margin: 0;
-  padding: 0.55rem 0.7rem;
-  border-radius: 10px;
-  background: var(--surface-2);
-  font-size: 0.78rem;
+  padding: 0.6rem 0.75rem;
+  border-radius: 12px;
+  border: 1px solid #fecaca;
+  background: var(--danger-bg);
+  color: var(--danger);
+  font-size: 0.8rem;
+  font-weight: 600;
   line-height: 1.45;
 }
 
 .history-export-actions {
   display: flex;
   justify-content: flex-end;
-  gap: 0.5rem;
+  gap: 0.6rem;
+  padding-top: 1rem;
   margin-top: 0.2rem;
+  border-top: 1px solid var(--line-light);
+}
+
+.history-export-actions .btn {
+  min-height: 2.8rem;
+  padding: 0.7rem 1.35rem;
+  border-radius: 13px;
+  font-weight: 700;
 }
 
 .history-export-actions .btn.primary {
-  background: var(--company);
+  background: linear-gradient(135deg, var(--company) 0%, var(--company-light) 100%);
   color: #fff;
-  border-color: var(--company);
+  border-color: transparent;
+  box-shadow: 0 8px 22px rgba(8, 100, 68, 0.28);
+}
+
+.history-export-actions .btn.primary:hover:not(:disabled) {
+  transform: translateY(-1px);
+  box-shadow: 0 12px 30px rgba(8, 100, 68, 0.34);
+  filter: brightness(1.06);
 }
 
 @media (max-width: 480px) {
   .history-export-seg {
     grid-auto-flow: row;
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .history-export-preview {
+    gap: 0.45rem;
+    padding: 0.7rem;
+  }
+
+  .history-export-preview-value {
+    font-size: 1rem;
+  }
+
+  .history-export-preview-label {
+    font-size: 0.56rem;
   }
 
   .history-export-actions {
@@ -10839,6 +11255,24 @@ body,
 :root[data-theme="dark"] .history-export-hint {
   background: var(--surface-2) !important;
 }
+:root[data-theme="dark"] .history-export-preview {
+  background:
+    radial-gradient(120% 90% at 100% 0%, var(--company-subtle), transparent 60%),
+    var(--surface-2) !important;
+  border-color: var(--line) !important;
+}
+:root[data-theme="dark"] .history-export-preview-item {
+  background: var(--surface) !important;
+  border-color: var(--line-light) !important;
+}
+:root[data-theme="dark"] .history-export-preview-value {
+  color: var(--company-light) !important;
+}
+:root[data-theme="dark"] .history-export-warning {
+  background: rgba(220, 38, 38, 0.18) !important;
+  border-color: rgba(242, 107, 107, 0.4) !important;
+  color: #fca5a5 !important;
+}
 :root[data-theme="dark"] .schedule-week-card-head {
   border-bottom-color: var(--line-light) !important;
 }
@@ -15139,5 +15573,635 @@ body,
 :root[data-theme="dark"] .today-list-you {
   background: var(--company) !important;
   color: #06301f !important;
+}
+
+/* ══════════════════════════════════════════════════════════════════════
+   STAFF SCREEN · MODERN PROFESSIONAL REDESIGN
+   Scoped to .staff-page so it only affects the staff directory.
+   Builds on the shared design tokens (light + dark) — refined cards,
+   stat tiles, info tiles, permission bars, tables, pills, buttons,
+   segmented tabs, search, pagination and dialogs with tasteful
+   hover / focus / transition states and responsive behaviour.
+   ══════════════════════════════════════════════════════════════════════ */
+
+.staff-page {
+  display: grid;
+  gap: 1.15rem;
+  animation: fadeInUp 0.42s var(--face-scan-ease, cubic-bezier(0.16, 1, 0.3, 1));
+}
+
+/* ── Header · month filter as a translucent pill on the green header ── */
+.staff-page .page-header > div:last-child {
+  gap: 0.6rem;
+}
+
+.staff-page .page-header > div:last-child > label {
+  color: rgba(255, 255, 255, 0.72);
+  font-weight: 600;
+  font-size: 0.82rem;
+}
+
+.staff-page .page-header select {
+  padding: 0.5rem 0.85rem !important;
+  border-radius: 999px !important;
+  border: 1px solid rgba(255, 255, 255, 0.28) !important;
+  background: rgba(255, 255, 255, 0.14) !important;
+  color: #ffffff !important;
+  font-size: 0.84rem !important;
+  font-weight: 600;
+  cursor: pointer;
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  transition: background var(--transition-fast), border-color var(--transition-fast);
+}
+
+.staff-page .page-header select:hover {
+  background: rgba(255, 255, 255, 0.22) !important;
+  border-color: rgba(255, 255, 255, 0.4) !important;
+}
+
+.staff-page .page-header select:focus-visible {
+  outline: 2px solid rgba(255, 255, 255, 0.85);
+  outline-offset: 2px;
+}
+
+.staff-page .page-header select option {
+  color: #0f1e1a;
+  background: #ffffff;
+}
+
+/* ── Cards · softer radius, subtle border + lift on hover ── */
+.staff-page article.card {
+  border: 1px solid var(--line-light);
+  border-radius: 20px;
+  box-shadow: var(--shadow-card);
+  transition: box-shadow var(--transition-base), border-color var(--transition-base),
+    transform var(--transition-base);
+}
+
+.staff-page article.card:hover {
+  border-color: var(--line);
+  box-shadow: var(--shadow-lg);
+  transform: translateY(-2px);
+}
+
+/* Signed-in user's own hero card — richer accent */
+.staff-page article.card[style*="var(--company-subtle)"] {
+  border: 1.5px solid var(--company) !important;
+  background:
+    radial-gradient(120% 100% at 100% 0%, var(--company-glow), transparent 58%),
+    var(--company-subtle) !important;
+  box-shadow: 0 12px 30px -10px var(--company-glow), var(--shadow-card);
+}
+
+/* ── Info tiles (role / joined / dates / status) ── */
+.staff-page .staff-info-tile {
+  background: var(--surface-2) !important;
+  border: 1px solid var(--line-light) !important;
+  border-radius: 12px !important;
+  transition: border-color var(--transition-fast), background var(--transition-fast);
+}
+
+.staff-page .staff-info-tile:hover {
+  border-color: var(--line) !important;
+}
+
+.staff-page .staff-info-tile > p:first-child {
+  color: var(--muted) !important;
+  font-size: 0.62rem !important;
+  letter-spacing: 0.06em;
+}
+
+/* ── Stat tiles (present / late / absent / early / join / late-early) ── */
+.staff-page .staff-stat-tile {
+  background: var(--surface-2) !important;
+  border: 1px solid var(--line-light) !important;
+  border-radius: 12px !important;
+  transition: border-color var(--transition-fast), transform var(--transition-fast),
+    box-shadow var(--transition-fast);
+}
+
+.staff-page .staff-stat-tile:hover {
+  transform: translateY(-1px);
+  border-color: var(--line) !important;
+  box-shadow: var(--shadow-sm);
+}
+
+.staff-page .staff-stat-tile > p:first-child {
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+  line-height: 1.15;
+}
+
+.staff-page .staff-stat-tile > .muted {
+  font-size: 0.62rem !important;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+/* ── Permission allowance bar ── */
+.staff-page .staff-perm {
+  background: var(--surface-2) !important;
+  border: 1px solid var(--line-light) !important;
+  border-radius: 14px !important;
+}
+
+.staff-page .staff-perm > div:first-child > p:first-child {
+  font-weight: 700;
+  color: var(--ink);
+}
+
+/* Track + fill (inline styled) — rounder, softer */
+.staff-page .staff-perm > div[style*="height: 7px"] {
+  height: 8px !important;
+  border-radius: 999px !important;
+  background: var(--surface-3) !important;
+  overflow: hidden;
+}
+
+.staff-page .staff-perm > div[style*="height: 7px"] > div {
+  border-radius: 999px !important;
+}
+
+/* ── Pills / status badges · refined, with soft shadow ── */
+.staff-page .pill {
+  border-radius: 999px;
+  padding: 0.26rem 0.7rem;
+  font-weight: 600;
+  line-height: 1.3;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
+}
+
+/* Attendance count pills get a subtle leading dot for scannability */
+.staff-page .pill.present::before,
+.staff-page .pill.late::before,
+.staff-page .pill.absent::before,
+.staff-page .pill.early::before,
+.staff-page .pill.joined-event::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  margin-right: 0.4rem;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background: currentColor;
+  opacity: 0.85;
+}
+
+.staff-page .pill.present,
+.staff-page .pill.late,
+.staff-page .pill.absent,
+.staff-page .pill.early,
+.staff-page .pill.joined-event {
+  display: inline-flex;
+  align-items: center;
+}
+
+/* ── Segmented tab bar (All / Staff / Interns + view toggle) ── */
+.staff-page .tab-bar {
+  gap: 0.25rem;
+  padding: 0.28rem;
+  border: 1px solid var(--line-light);
+  border-radius: 14px;
+  background: var(--surface-2);
+}
+
+.staff-page .tab-bar .btn {
+  min-height: 2.35rem;
+  border-radius: 10px;
+  box-shadow: none;
+  font-weight: 600;
+  transition: background var(--transition-fast), color var(--transition-fast),
+    box-shadow var(--transition-fast), transform var(--transition-fast);
+}
+
+.staff-page .tab-bar .btn.secondary {
+  background: transparent;
+  border-color: transparent;
+  color: var(--muted);
+}
+
+.staff-page .tab-bar .btn.secondary:hover:not(:disabled) {
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: none;
+}
+
+.staff-page .tab-bar .btn:not(.secondary) {
+  background: var(--surface);
+  color: var(--company);
+  box-shadow: var(--shadow-sm);
+}
+
+.staff-page .tab-bar .btn:not(.secondary):hover:not(:disabled) {
+  transform: translateY(-1px);
+  box-shadow: var(--shadow-md);
+}
+
+/* ── Search field · modern with focus ring ── */
+.staff-page .staff-search-field {
+  min-height: 2.7rem;
+  border: 1.5px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+  box-shadow: var(--shadow-sm);
+  transition: border-color var(--transition-fast), box-shadow var(--transition-fast);
+}
+
+.staff-page .staff-search-field:hover {
+  border-color: var(--muted-light);
+}
+
+.staff-page .staff-search-field:focus-within {
+  border-color: var(--company);
+  box-shadow: 0 0 0 3px var(--company-glow);
+}
+
+.staff-page .staff-search-field > svg {
+  color: var(--muted-light);
+  flex-shrink: 0;
+  transition: color var(--transition-fast);
+}
+
+.staff-page .staff-search-field:focus-within > svg {
+  color: var(--company);
+}
+
+.staff-page .staff-search-field input::placeholder {
+  color: var(--muted-light);
+}
+
+/* ── Data table · cleaner container + refined rows ── */
+.staff-page .table-wrap {
+  border-radius: 16px;
+}
+
+.staff-page .data-table thead {
+  background: var(--surface-2);
+  border-bottom-color: var(--line);
+}
+
+.staff-page .data-table th {
+  color: var(--muted);
+  font-size: 0.66rem;
+  letter-spacing: 0.07em;
+  padding: 0.8rem 0.85rem;
+}
+
+.staff-page .data-table td {
+  border-bottom-color: var(--line-light);
+  padding: 0.75rem 0.85rem;
+}
+
+.staff-page .data-table tbody tr {
+  transition: background var(--transition-fast);
+}
+
+.staff-page .data-table tbody tr:hover {
+  background: var(--company-subtle);
+}
+
+.staff-page .staff-desktop-table {
+  border-radius: 18px;
+  box-shadow: var(--shadow-card);
+}
+
+.staff-page .staff-line {
+  gap: 0.6rem;
+  font-weight: 600;
+}
+
+.staff-page .staff-line .item-title {
+  font-weight: 650;
+}
+
+/* ── Icon action buttons (edit / send / delete) · tactile ── */
+.staff-page button[style*="width: 30px"] {
+  border-radius: 9px !important;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.12) !important;
+  transition: transform var(--transition-fast), box-shadow var(--transition-fast),
+    filter var(--transition-fast) !important;
+}
+
+.staff-page button[style*="width: 30px"]:hover:not(:disabled) {
+  transform: translateY(-1px);
+  box-shadow: 0 6px 14px rgba(0, 0, 0, 0.18) !important;
+  filter: brightness(1.06);
+}
+
+.staff-page button[style*="width: 30px"]:active:not(:disabled) {
+  transform: translateY(0) scale(0.96);
+}
+
+.staff-page button[style*="width: 30px"]:focus-visible {
+  outline: 2px solid var(--company);
+  outline-offset: 2px;
+}
+
+/* Hero "Edit profile" button */
+.staff-page article.card button[style*="background: var(--company)"] {
+  border-radius: 10px !important;
+  box-shadow: 0 4px 12px var(--company-glow) !important;
+  transition: transform var(--transition-fast), box-shadow var(--transition-fast),
+    filter var(--transition-fast) !important;
+}
+
+.staff-page article.card button[style*="background: var(--company)"]:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 8px 18px var(--company-glow) !important;
+  filter: brightness(1.06);
+}
+
+.staff-page article.card button[style*="background: var(--company)"]:focus-visible {
+  outline: 2px solid var(--company);
+  outline-offset: 2px;
+}
+
+/* ── Mobile list cards ── */
+.staff-page .staff-mobile-card {
+  border-radius: 16px;
+  box-shadow: var(--shadow-sm);
+  transition: box-shadow var(--transition-base), border-color var(--transition-base),
+    transform var(--transition-base);
+}
+
+.staff-page .staff-mobile-card:hover {
+  border-color: var(--line);
+  box-shadow: var(--shadow-md);
+  transform: translateY(-1px);
+}
+
+.staff-page .staff-mobile-action {
+  border-radius: 11px !important;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.12) !important;
+  transition: transform var(--transition-fast), box-shadow var(--transition-fast),
+    filter var(--transition-fast) !important;
+}
+
+.staff-page .staff-mobile-action:hover:not(:disabled) {
+  transform: translateY(-1px);
+  filter: brightness(1.06);
+}
+
+.staff-page .staff-mobile-action:active:not(:disabled) {
+  transform: scale(0.98);
+}
+
+.staff-page .staff-mobile-stat .pill::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  margin-right: 0.35rem;
+  border-radius: 50%;
+  background: currentColor;
+  opacity: 0.85;
+}
+
+.staff-page .staff-mobile-stat .pill {
+  display: inline-flex;
+  align-items: center;
+}
+
+/* ── Pagination (reuses .perm-pagination look, scoped) ── */
+.staff-page .perm-pagination {
+  border-top-color: var(--line-light);
+}
+
+/* ── Dialogs (Profile edit + Detail) ── */
+.staff-page .staff-modal {
+  animation: faceScanBackdropIn 0.2s ease;
+}
+
+.staff-page .staff-modal-card {
+  border: 1px solid var(--line-light);
+  border-radius: 22px !important;
+  box-shadow:
+    0 40px 90px -20px rgba(6, 37, 27, 0.4),
+    0 12px 32px -8px rgba(6, 37, 27, 0.14) !important;
+  animation: faceScanDialogIn 0.34s var(--face-scan-ease, cubic-bezier(0.16, 1, 0.3, 1));
+}
+
+.staff-page .staff-modal-card h2 {
+  letter-spacing: -0.02em;
+}
+
+/* Detail modal stat tiles + key/value tiles (inline styled) */
+.staff-page .staff-detail-card > div[style*="repeat(6"] > div,
+.staff-page .staff-detail-card > div[style*="repeat(2"] > div {
+  border-radius: 11px !important;
+  transition: border-color var(--transition-fast), background var(--transition-fast);
+}
+
+.staff-page .staff-detail-card > div[style*="repeat(6"] > div {
+  background: var(--surface-2) !important;
+  border: 1px solid var(--line-light) !important;
+}
+
+.staff-page .staff-detail-card > div[style*="repeat(6"] p:first-child {
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+  font-size: 1.15rem !important;
+}
+
+/* ── Dark theme refinements ── */
+:root[data-theme="dark"] .staff-page article.card,
+:root[data-theme="dark"] .staff-page .staff-desktop-table,
+:root[data-theme="dark"] .staff-page .staff-mobile-card,
+:root[data-theme="dark"] .staff-page .staff-modal-card {
+  background-color: var(--surface) !important;
+  border-color: var(--line) !important;
+}
+
+:root[data-theme="dark"] .staff-page article.card[style*="var(--company-subtle)"] {
+  background:
+    radial-gradient(120% 100% at 100% 0%, var(--company-glow), transparent 58%),
+    var(--surface) !important;
+  border-color: var(--company) !important;
+}
+
+:root[data-theme="dark"] .staff-page .tab-bar,
+:root[data-theme="dark"] .staff-page .staff-search-field {
+  background: var(--surface-2) !important;
+  border-color: var(--line) !important;
+}
+
+:root[data-theme="dark"] .staff-page .tab-bar .btn:not(.secondary) {
+  background: var(--surface) !important;
+  color: var(--company-light) !important;
+}
+
+:root[data-theme="dark"] .staff-page .staff-info-tile,
+:root[data-theme="dark"] .staff-page .staff-stat-tile,
+:root[data-theme="dark"] .staff-page .staff-perm {
+  background: var(--surface-2) !important;
+  border-color: var(--line-light) !important;
+}
+
+/* ── Responsive behaviour ── */
+@media (max-width: 768px) {
+  .staff-page {
+    gap: 0.9rem;
+  }
+
+  .staff-page article.card {
+    border-radius: 16px;
+  }
+
+  .staff-page article.card:hover,
+  .staff-page .staff-mobile-card:hover {
+    transform: none;
+  }
+
+  .staff-page .page-header select {
+    flex: 1 1 auto;
+    max-width: 100%;
+  }
+
+  .staff-page .tab-bar .btn {
+    font-size: 0.8rem;
+    padding-inline: 0.5rem;
+  }
+}
+
+@media (max-width: 480px) {
+  .staff-page .staff-modal {
+    align-items: flex-end;
+    padding: 0;
+  }
+
+  .staff-page .staff-modal-card {
+    width: 100% !important;
+    max-height: 92vh;
+    max-height: 92dvh;
+    border-radius: 22px 22px 0 0 !important;
+    padding-bottom: calc(1.25rem + env(safe-area-inset-bottom)) !important;
+    animation: faceScanSheetIn 0.32s var(--face-scan-ease, cubic-bezier(0.16, 1, 0.3, 1)) !important;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .staff-page {
+    animation: none;
+  }
+
+  .staff-page article.card,
+  .staff-page .staff-mobile-card,
+  .staff-page .staff-stat-tile,
+  .staff-page .staff-modal-card,
+  .staff-page button[style*="width: 30px"] {
+    transition: none;
+    animation: none;
+  }
+
+  .staff-page article.card:hover,
+  .staff-page .staff-mobile-card:hover,
+  .staff-page .staff-stat-tile:hover {
+    transform: none;
+  }
+}
+
+/* ══════════════════════════════════════════════════════════════════════
+   BRAND LOGO · AMBIENT BACKGROUND WATERMARK
+   Uses /loading-logo.png as a soft, fixed brand watermark behind the
+   login screen, the dashboard content panel and the loading overlay.
+   Kept very low-opacity + pointer-events:none so it reads as a clean,
+   modern, professional texture rather than clutter. Dark-theme aware.
+   ══════════════════════════════════════════════════════════════════════ */
+
+/* ── Login screen · centered brand watermark behind the card ── */
+.login-shell::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  background: url("/loading-logo.png") no-repeat center center;
+  background-size: clamp(220px, 40vw, 460px);
+  opacity: 0.06;
+  pointer-events: none;
+  will-change: transform;
+  animation: brandWatermarkFloat 18s ease-in-out infinite;
+}
+
+/* Soft radial glow to keep the panel feeling elevated above the mark */
+.login-shell::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  background: radial-gradient(
+    ellipse 60% 55% at 50% 45%,
+    var(--company-glow) 0%,
+    transparent 70%
+  );
+  opacity: 0.5;
+  pointer-events: none;
+}
+
+:root[data-theme="dark"] .login-shell::before {
+  opacity: 0.05;
+}
+
+@keyframes brandWatermarkFloat {
+  0%, 100% { transform: translateY(0) scale(1); }
+  50% { transform: translateY(-10px) scale(1.015); }
+}
+
+/* ── Dashboard content panel · subtle corner watermark ──
+   A fixed mark sits above the panel background but below the page
+   content (sections are lifted with z-index:1). */
+.main-panel {
+  position: relative;
+}
+
+.main-panel::after {
+  content: "";
+  position: fixed;
+  right: clamp(1rem, 3.5vw, 3rem);
+  bottom: clamp(1rem, 4vh, 3rem);
+  width: clamp(150px, 17vw, 260px);
+  height: clamp(150px, 17vw, 260px);
+  z-index: 0;
+  background: url("/loading-logo.png") center / contain no-repeat;
+  opacity: 0.045;
+  pointer-events: none;
+  will-change: transform;
+}
+
+.main-panel > section {
+  position: relative;
+  z-index: 1;
+}
+
+:root[data-theme="dark"] .main-panel::after {
+  opacity: 0.04;
+}
+
+/* ── Global loading overlay · faint mark behind the spinner ── */
+.global-loading-overlay::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  background: url("/loading-logo.png") no-repeat center center;
+  background-size: clamp(200px, 34vw, 380px);
+  opacity: 0.05;
+  pointer-events: none;
+}
+
+.global-loading-overlay > * {
+  position: relative;
+  z-index: 1;
+}
+
+:root[data-theme="dark"] .global-loading-overlay::before {
+  opacity: 0.04;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .login-shell::before {
+    animation: none;
+  }
 }
 

@@ -1263,7 +1263,8 @@ export default function AttendanceHistoryPage({
           <button type="button" className="history-export-backdrop" aria-label="Close export dialog" onClick={() => setExportOpen(false)} />
           <div className="history-export-dialog">
             <div className="history-export-head">
-              <div>
+              <span className="history-export-head-icon" aria-hidden="true"><Download size={20} /></span>
+              <div className="history-export-head-copy">
                 <h2 className="history-export-title">{t("hist.exportTitle")}</h2>
                 <p className="muted history-export-range">{t("hist.viewing")} {formatRange(start, end, mode)}</p>
               </div>
@@ -1272,73 +1273,92 @@ export default function AttendanceHistoryPage({
               </button>
             </div>
 
-            <div className="history-export-field">
-              <span className="history-export-label">{t("hist.date")}</span>
-              <div className="history-export-dates">
-                <label>
-                  <span>From</span>
-                  <input type="date" value={exportFrom} max={exportTo || undefined} onChange={(event) => setExportFrom(event.target.value)} />
-                </label>
-                <label>
-                  <span>To</span>
-                  <input type="date" value={exportTo} min={exportFrom || undefined} onChange={(event) => setExportTo(event.target.value)} />
-                </label>
-              </div>
-            </div>
-
-            <div className="history-export-field">
-              <span className="history-export-label">{t("hist.groupBy")}</span>
-              <div className="history-export-seg" role="group" aria-label="Group by">
-                {(["daily", "weekly", "monthly", "yearly"] as const).map((group) => (
-                  <button
-                    key={group}
-                    type="button"
-                    className={exportGroup === group ? "active" : ""}
-                    onClick={() => setExportGroup(group)}
-                  >
-                    {t(groupLabelKey[group])}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div className="history-export-field">
-              <span className="history-export-label">{t("hist.fileFormat")}</span>
-              <div className="history-export-seg" role="group" aria-label="File format">
-                {(["excel", "csv", "pdf"] as const).map((format) => (
-                  <button
-                    key={format}
-                    type="button"
-                    className={exportFormat === format ? "active" : ""}
-                    onClick={() => setExportFormat(format)}
-                  >
-                    {format === "excel" ? "Excel" : format.toUpperCase()}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            {canViewAllStaff && (
+            <div className="history-export-body">
               <div className="history-export-field">
-                <span className="history-export-label">{t("hist.usersLabel")}</span>
-                <div className="history-export-seg" role="group" aria-label="Users">
-                  <button type="button" className={exportScope === "all" ? "active" : ""} onClick={() => setExportScope("all")}>
-                    {t("hist.allUsersLower")} ({snapshot.staff.length})
-                  </button>
-                  <button type="button" className={exportScope === "selected" ? "active" : ""} onClick={() => setExportScope("selected")}>
-                    {t("hist.selectedUser")}
-                  </button>
+                <span className="history-export-label">{t("hist.date")}</span>
+                <div className="history-export-dates">
+                  <label>
+                    <span>From</span>
+                    <input type="date" value={exportFrom} max={exportTo || undefined} onChange={(event) => setExportFrom(event.target.value)} />
+                  </label>
+                  <label>
+                    <span>To</span>
+                    <input type="date" value={exportTo} min={exportFrom || undefined} onChange={(event) => setExportTo(event.target.value)} />
+                  </label>
                 </div>
               </div>
-            )}
 
-            <p className="muted history-export-hint">
-              {exportFrom && exportTo && exportFrom <= exportTo
-                ? `${exportPeriodCount} ${t(groupLabelKey[exportGroup]).toLowerCase()} · `
-                : `${t("hist.pickRange")} `}
-              {exportScope === "all" ? `${t("hist.allUsersCount")} ${snapshot.staff.length} ${t("hist.users")}` : t("hist.selectedUser")} ·{" "}
-              {exportFormat === "excel" ? "Excel (.xls)" : exportFormat === "csv" ? "CSV" : "PDF"}
-            </p>
+              <div className="history-export-field">
+                <span className="history-export-label">{t("hist.groupBy")}</span>
+                <div className="history-export-seg" role="group" aria-label="Group by">
+                  {(["daily", "weekly", "monthly", "yearly"] as const).map((group) => (
+                    <button
+                      key={group}
+                      type="button"
+                      className={exportGroup === group ? "active" : ""}
+                      onClick={() => setExportGroup(group)}
+                    >
+                      {t(groupLabelKey[group])}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="history-export-field">
+                <span className="history-export-label">{t("hist.fileFormat")}</span>
+                <div className="history-export-seg" role="group" aria-label="File format">
+                  {(["excel", "csv", "pdf"] as const).map((format) => (
+                    <button
+                      key={format}
+                      type="button"
+                      className={exportFormat === format ? "active" : ""}
+                      onClick={() => setExportFormat(format)}
+                    >
+                      {format === "excel" ? "Excel" : format.toUpperCase()}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {canViewAllStaff && (
+                <div className="history-export-field">
+                  <span className="history-export-label">{t("hist.usersLabel")}</span>
+                  <div className="history-export-seg" role="group" aria-label="Users">
+                    <button type="button" className={exportScope === "all" ? "active" : ""} onClick={() => setExportScope("all")}>
+                      {t("hist.allUsersLower")} ({snapshot.staff.length})
+                    </button>
+                    <button type="button" className={exportScope === "selected" ? "active" : ""} onClick={() => setExportScope("selected")}>
+                      {t("hist.selectedUser")}
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            <div className="history-export-preview">
+              <div className="history-export-preview-item">
+                <span className="history-export-preview-value">
+                  {exportFrom && exportTo && exportFrom <= exportTo ? exportPeriodCount : "—"}
+                </span>
+                <span className="history-export-preview-label">{t(groupLabelKey[exportGroup])}</span>
+              </div>
+              <div className="history-export-preview-item">
+                <span className="history-export-preview-value">
+                  {exportScope === "all" ? snapshot.staff.length : 1}
+                </span>
+                <span className="history-export-preview-label">{t("hist.usersLabel")}</span>
+              </div>
+              <div className="history-export-preview-item">
+                <span className="history-export-preview-value">
+                  {exportFormat === "excel" ? "XLS" : exportFormat.toUpperCase()}
+                </span>
+                <span className="history-export-preview-label">{t("hist.fileFormat")}</span>
+              </div>
+            </div>
+
+            {exportFrom && exportTo && exportFrom > exportTo && (
+              <p className="history-export-warning">{t("hist.pickRange")}</p>
+            )}
 
             <div className="history-export-actions">
               <button type="button" className="btn secondary" onClick={() => setExportOpen(false)}>{t("hist.cancel")}</button>
