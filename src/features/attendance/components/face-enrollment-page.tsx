@@ -329,6 +329,7 @@ export default function FaceEnrollmentPage() {
                 key={cameraKey}
                 autoStart
                 requireLiveness={!livenessDone}
+                hideCapturedPreview
                 onCapture={handleCapture}
                 onRetake={handleRetake}
                 onError={(message) => setError(message)}
