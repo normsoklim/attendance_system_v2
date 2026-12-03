@@ -289,6 +289,10 @@ export default function AttendanceHistoryPage({
   const [userSearch, setUserSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<AttendanceStatus | "all">("all");
   const [savingStatusId, setSavingStatusId] = useState<string | null>(null);
+  // Shows a loading overlay over the yearly report while fresh data is fetched.
+  // A token guards against races so only the latest request clears the loader.
+  const [isYearLoading, setIsYearLoading] = useState(false);
+  const yearLoadToken = useRef(0);
   const peopleTrackRef = useRef<HTMLDivElement>(null);
 
   const STATUS_LABEL_KEYS: Record<AttendanceStatus, TranslationKey> = {
@@ -481,9 +485,26 @@ export default function AttendanceHistoryPage({
 
   // Yearly report pagination resets to the first page whenever the range or the
   // selected person changes.
+  // Re-fetch the snapshot (network) and show the yearly loading overlay until the
+  // fresh data is ready. A token ensures only the most recent request can clear
+  // the loader, so rapid year changes never flash the spinner off too early.
+  async function loadYearData() {
+    const token = ++yearLoadToken.current;
+    setIsYearLoading(true);
+    try {
+      await onRefresh?.();
+    } catch {
+      // Ignore refresh errors — the overlay is dismissed in finally regardless.
+    } finally {
+      if (token === yearLoadToken.current) setIsYearLoading(false);
+    }
+  }
+
   function changeMode(next: HistoryMode) {
     setMode(next);
     setPage(0);
+    // Switching into the yearly report loads a large range — show the loader.
+    if (next === "year") void loadYearData();
   }
 
   // Reset to the first page whenever the status filter changes so the filtered
@@ -496,6 +517,8 @@ export default function AttendanceHistoryPage({
   function changeAnchor(next: string) {
     setAnchorDate(next);
     setPage(0);
+    // Changing the anchor while in year mode re-fetches a full year of data.
+    if (mode === "year") void loadYearData();
   }
 
   function changeStaff(next: string) {
@@ -901,6 +924,12 @@ export default function AttendanceHistoryPage({
         </div>
 
         <div className="att-card attendance-history-daily attendance-history-combined">
+          {isYearLoading && (
+            <div className="history-loading-overlay" role="status" aria-live="polite" aria-busy="true">
+              <span className="history-loading-spinner" aria-hidden="true" />
+              <span className="history-loading-text">{t("hist.loadingYear")}</span>
+            </div>
+          )}
           <div className="att-card-header">
             <h2 className="att-card-title">
               <BarChart3 size={18} />
