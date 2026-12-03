@@ -965,9 +965,28 @@ export default function StaffPage() {
     }
   }
 
-  if (showLoader) {
-    return <GlobalLoading loading message={t("staff.loading")} />;
-  }
+  // Header row shared by the loading state and the populated staff table so the
+  // columns stay identical while the staff list is still being fetched.
+  const staffTableHeader = (
+    <thead>
+      <tr>
+        <th>{t("staff.thStaff")}</th>
+        <th>{t("staff.thRole")}</th>
+        <th>{t("staff.department")}</th>
+        <th>{t("staff.employmentStatusLabel")}</th>
+        <th>{t("staff.thJoined")}</th>
+        <th>{t("staff.startDate")}</th>
+        <th>{t("staff.endDate")}</th>
+        {ATTENDANCE_STATUS_OPTIONS.map((o) => (
+          <th key={o.value}>{t(o.labelKey)}</th>
+        ))}
+        <th>{t("staff.thPermission")}</th>
+        <th>{t("staff.thEdit")}</th>
+        <th>{t("staff.sendQr")}</th>
+        <th>{t("staff.thRemove")}</th>
+      </tr>
+    </thead>
+  );
 
   return (
     <section>
@@ -1101,7 +1120,7 @@ export default function StaffPage() {
       })()}
 
       {/* ── Other staff: Tabs + Grid ── */}
-      {canViewAllStaff && allOtherStaff.length > 0 && (
+      {canViewAllStaff && (allOtherStaff.length > 0 || showLoader) && (
         <>
           {/* Tab bar */}
           <div className="tab-bar" style={{ marginBottom: "0.8rem" }}>
@@ -1164,7 +1183,30 @@ export default function StaffPage() {
             </div>
           </div>
 
-          {otherStaffRows.length === 0 ? (
+          {showLoader ? (
+            viewMode === "grid" ? (
+              <div className="card">
+                <GlobalLoading loading message={t("staff.loading")} />
+              </div>
+            ) : (
+              <div className="card" style={{ padding: 0, overflow: "hidden" }}>
+                <div className="table-wrap">
+                  <table className="data-table" style={{ minWidth: "1200px" }}>
+                    {staffTableHeader}
+                    <tbody>
+                      <tr>
+                        <td colSpan={16}>
+                          <div className="staff-table-loader">
+                            <GlobalLoading loading message={t("staff.loading")} />
+                          </div>
+                        </td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )
+          ) : otherStaffRows.length === 0 ? (
             <div className="card">
               <p className="muted" style={{ margin: 0 }}>{t("staff.noMatch")}</p>
             </div>
@@ -1341,24 +1383,7 @@ export default function StaffPage() {
             <div className="card" style={{ padding: 0, overflow: "hidden" }}>
               <div className="table-wrap">
                 <table className="data-table" style={{ minWidth: "1200px" }}>
-                  <thead>
-                    <tr>
-                      <th>{t("staff.thStaff")}</th>
-                      <th>{t("staff.thRole")}</th>
-                      <th>{t("staff.department")}</th>
-                      <th>{t("staff.employmentStatusLabel")}</th>
-                      <th>{t("staff.thJoined")}</th>
-                      <th>{t("staff.startDate")}</th>
-                      <th>{t("staff.endDate")}</th>
-                      {ATTENDANCE_STATUS_OPTIONS.map((o) => (
-                        <th key={o.value}>{t(o.labelKey)}</th>
-                      ))}
-                      <th>{t("staff.thPermission")}</th>
-                      <th>{t("staff.thEdit")}</th>
-                      <th>{t("staff.sendQr")}</th>
-                      <th>{t("staff.thRemove")}</th>
-                    </tr>
-                  </thead>
+                  {staffTableHeader}
                   <tbody>
                     {paginatedStaffRows.map(({ staff, stats }) => {
                       return (

@@ -3610,6 +3610,13 @@ button.stat-card {
   min-width: 0;
 }
 
+/* Compact variant of the inline loader, shown inside the staff table while the
+   staff list is still loading (instead of replacing the whole page). */
+.staff-table-loader .system-loader-inline {
+  min-height: 12rem;
+  padding: 1.5rem 1rem;
+}
+
 /* â”€â”€â”€ Scan Zone â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
 
 .scan-zone {
