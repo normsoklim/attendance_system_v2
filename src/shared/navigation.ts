@@ -15,7 +15,7 @@ export function canAccessPage(page: PageType, role: string | undefined | null) {
     case "staff":
       return isPrivileged || role === "admin";
     case "permissions":
-      return role !== "boss";
+      return true;
     case "my-permission":
       return role === "hr";
     case "attendance-correction":

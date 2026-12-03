@@ -13465,6 +13465,67 @@ body,
   color: var(--ink) !important;
 }
 
+/* ── Tablet / small-screen: review rows become clean stacked cards ──
+   The desktop grid hides its header and each row reads as a tidy
+   label/value card with a full-width action bar. */
+@media (max-width: 768px) {
+  .corr-page .att-main {
+    gap: 0.9rem;
+  }
+
+  .corr-page .correction-review-head {
+    display: none;
+  }
+
+  .corr-page .correction-review-row {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.7rem;
+    padding: 0.9rem;
+  }
+
+  .corr-page .correction-review-label {
+    display: block;
+    margin-bottom: 0.2rem;
+  }
+
+  .corr-page .correction-review-reason,
+  .corr-page .correction-review-actions {
+    grid-column: 1 / -1;
+  }
+
+  .corr-page .correction-review-actions {
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    gap: 0.5rem;
+    padding-top: 0.15rem;
+  }
+
+  /* Comfortable, thumb-friendly tap targets */
+  .corr-page .correction-icon-btn {
+    width: 2.9rem;
+    min-width: 2.9rem;
+    height: 2.9rem;
+    min-height: 2.9rem;
+  }
+
+  .corr-page .correction-review-actions input {
+    min-height: 2.9rem;
+    font-size: 0.9rem;
+  }
+
+  /* Search field spans the full card width */
+  .corr-page .correction-search-card .dept-search {
+    flex: 1 1 100%;
+    max-width: none;
+    width: 100%;
+  }
+
+  /* Pagination spreads edge-to-edge */
+  .corr-page .corr-history-pagination {
+    justify-content: space-between;
+  }
+}
+
+/* ── Phones: single-column, spacious, professional layout ── */
 @media (max-width: 640px) {
   .corr-page {
     gap: 0.9rem;
@@ -13477,6 +13538,101 @@ body,
 
   .corr-page .att-card-title {
     font-size: 0.98rem;
+  }
+
+  .corr-page .att-card-header {
+    padding-bottom: 0.65rem;
+    margin-bottom: 0.85rem;
+  }
+
+  /* Review rows: one field per line for a clean, readable card */
+  .corr-page .correction-review-row {
+    grid-template-columns: 1fr;
+    gap: 0.55rem;
+  }
+
+  .corr-page .correction-review-field {
+    display: flex;
+    flex-direction: column;
+    gap: 0.1rem;
+    padding: 0.5rem 0.6rem;
+    border-radius: var(--radius-sm);
+    background: var(--surface-2);
+  }
+
+  .corr-page .correction-review-reason {
+    background: transparent;
+    padding: 0.25rem 0.1rem;
+  }
+
+  /* Keep the action bar as a 3-up row (note + approve + reject) */
+  .corr-page .correction-review-actions {
+    grid-template-columns: minmax(0, 1fr) auto auto;
+  }
+
+  /* Own-history chips: let the times wrap neatly under the status/date */
+  .corr-page .correction-history-item {
+    gap: 0.45rem 0.6rem;
+    padding: 0.6rem 0.7rem;
+  }
+
+  .corr-page .correction-history-item-times {
+    flex-basis: 100%;
+    order: 3;
+    font-size: 0.74rem;
+    color: var(--muted);
+  }
+
+  /* Reviewed history cards: stack meta under the title */
+  .corr-page .correction-history-card {
+    gap: 0.55rem;
+  }
+
+  .corr-page .correction-history-meta {
+    gap: 0.4rem;
+  }
+
+  /* Form controls: larger, easier to tap */
+  .corr-page .correction-form .field input,
+  .corr-page .correction-form .field select,
+  .corr-page .correction-form .field textarea {
+    min-height: 2.85rem;
+    font-size: 0.95rem;
+  }
+
+  .corr-page .correction-form > .btn {
+    min-height: 3rem;
+    font-size: 0.95rem;
+  }
+
+  /* Pagination buttons: larger tap targets */
+  .corr-page .corr-history-page-btn {
+    width: 2.8rem;
+    height: 2.8rem;
+  }
+
+  .corr-page .corr-history-page-status {
+    min-width: 0;
+    flex: 1;
+  }
+}
+
+/* Very narrow phones: tighten further */
+@media (max-width: 380px) {
+  .corr-page .att-card {
+    padding: 0.85rem;
+  }
+
+  .corr-page .correction-review-actions {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .corr-page .correction-review-actions input {
+    grid-column: 1 / -1;
+  }
+
+  .corr-page .corr-history-page-status {
+    font-size: 0.76rem;
   }
 }
 
