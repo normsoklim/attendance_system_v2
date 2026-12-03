@@ -399,16 +399,20 @@ export default function AttendanceHistoryPage({
     return { date, record, permission, dayOff, status, note, workingHours };
   }), [dates, recordByKey, findPermission, countsAbsence, selectedStaff, staffId]);
 
-  // Paginate the (bounded) set of days with a fixed offset page size. Yearly mode
-  // keeps ~31 rows per page; day/week/month use 10 per page.
+  // Apply the status filter to the whole range first, then paginate the filtered
+  // set with a fixed offset page size. Yearly mode keeps ~31 rows per page;
+  // day/week/month use 10 per page. Filtering before paginating keeps the page
+  // count and the visible rows in sync so the status filter actually works.
   const pageSize = mode === "year" ? YEAR_PAGE_SIZE : 10;
-  const pageCount = Math.max(1, Math.ceil(rows.length / pageSize));
+  const filteredRows = useMemo(
+    () => (statusFilter === "all" ? rows : rows.filter((row) => row.status === statusFilter)),
+    [rows, statusFilter]
+  );
+  const pageCount = Math.max(1, Math.ceil(filteredRows.length / pageSize));
   const currentPage = Math.min(page, pageCount - 1);
   const visibleRows = useMemo(
-    () => rows
-      .slice(currentPage * pageSize, currentPage * pageSize + pageSize)
-      .filter((row) => statusFilter === "all" || row.status === statusFilter),
-    [rows, currentPage, pageSize, statusFilter]
+    () => filteredRows.slice(currentPage * pageSize, currentPage * pageSize + pageSize),
+    [filteredRows, currentPage, pageSize]
   );
 
   const summary = useMemo(() => ({
@@ -436,6 +440,13 @@ export default function AttendanceHistoryPage({
   // selected person changes.
   function changeMode(next: HistoryMode) {
     setMode(next);
+    setPage(0);
+  }
+
+  // Reset to the first page whenever the status filter changes so the filtered
+  // result is always visible from the top.
+  function changeStatusFilter(next: AttendanceStatus | "all") {
+    setStatusFilter(next);
     setPage(0);
   }
 
@@ -860,7 +871,7 @@ export default function AttendanceHistoryPage({
               <span>{t("hist.status")}</span>
               <select
                 value={statusFilter}
-                onChange={(event) => setStatusFilter(event.target.value as AttendanceStatus | "all")}
+                onChange={(event) => changeStatusFilter(event.target.value as AttendanceStatus | "all")}
                 aria-label={t("hist.status")}
               >
                 <option value="all">{t("hist.allStatuses")}</option>
@@ -891,61 +902,6 @@ export default function AttendanceHistoryPage({
               </BarChart>
             </ResponsiveContainer>
           </div>
-
-          {mode === "year" && (
-            <div className="history-year-report">
-              <div className="history-year-toolbar">
-                <label className="history-year-select">
-                  <span>{t("hist.year")}</span>
-                  <select value={selectedYear} onChange={(event) => selectYear(Number(event.target.value))}>
-                    {yearOptions.map((year) => (
-                      <option key={year} value={year}>{year}</option>
-                    ))}
-                  </select>
-                </label>
-                <div className="history-pagination">
-                  <button
-                    type="button"
-                    className="history-page-btn"
-                    onClick={() => setPage(Math.max(0, currentPage - 1))}
-                    disabled={currentPage === 0}
-                    aria-label={t("hist.previousPage")}
-                    title={t("hist.previousPage")}
-                  >
-                    <ChevronLeft size={18} />
-                  </button>
-                  <span className="history-pagination-status">
-                    {t("hist.page")} <strong>{currentPage + 1}</strong> {t("dash.of")} {pageCount}
-                  </span>
-                  <button
-                    type="button"
-                    className="history-page-btn"
-                    onClick={() => setPage(Math.min(pageCount - 1, currentPage + 1))}
-                    disabled={currentPage >= pageCount - 1}
-                    aria-label={t("hist.nextPage")}
-                    title={t("hist.nextPage")}
-                  >
-                    <ChevronRight size={18} />
-                  </button>
-                </div>
-              </div>
-              {pageCount > 1 && (
-                <nav className="history-pagination-pages" aria-label="Report pages">
-                  {Array.from({ length: pageCount }, (_, index) => (
-                    <button
-                      key={index}
-                      type="button"
-                      className={`history-page-num${index === currentPage ? " active" : ""}`}
-                      aria-current={index === currentPage ? "page" : undefined}
-                      onClick={() => setPage(index)}
-                    >
-                      {index + 1}
-                    </button>
-                  ))}
-                </nav>
-              )}
-            </div>
-          )}
 
           <div className={`table-wrap attendance-history-combined-table-wrap${mode === "year" ? " attendance-history-combined-table-wrap--year" : ""}`}>
             <table className={`data-table attendance-history-table attendance-history-combined-table${canViewAllStaff ? " attendance-history-combined-table--all" : ""}`}>
@@ -1106,6 +1062,60 @@ export default function AttendanceHistoryPage({
               </article>
             ))}
           </div>
+
+            {mode === "year" && (
+            <div className="history-year-toolbar">
+              <label className="history-year-select">
+                <span>{t("hist.year")}</span>
+                <select value={selectedYear} onChange={(event) => selectYear(Number(event.target.value))}>
+                  {yearOptions.map((year) => (
+                    <option key={year} value={year}>{year}</option>
+                  ))}
+                </select>
+              </label>
+              <div className="history-pagination">
+                <button
+                  type="button"
+                  className="history-page-btn"
+                  onClick={() => setPage(Math.max(0, currentPage - 1))}
+                  disabled={currentPage === 0}
+                  aria-label={t("hist.previousPage")}
+                  title={t("hist.previousPage")}
+                >
+                  <ChevronLeft size={18} />
+                </button>
+                <span className="history-pagination-status">
+                  {t("hist.page")} <strong>{currentPage + 1}</strong> {t("dash.of")} {pageCount}
+                </span>
+                <button
+                  type="button"
+                  className="history-page-btn"
+                  onClick={() => setPage(Math.min(pageCount - 1, currentPage + 1))}
+                  disabled={currentPage >= pageCount - 1}
+                  aria-label={t("hist.nextPage")}
+                  title={t("hist.nextPage")}
+                >
+                  <ChevronRight size={18} />
+                </button>
+              </div>
+            </div>
+          )}
+
+          {mode === "year" && pageCount > 1 && (
+            <nav className="history-pagination-pages" aria-label="Report pages">
+              {Array.from({ length: pageCount }, (_, index) => (
+                <button
+                  key={index}
+                  type="button"
+                  className={`history-page-num${index === currentPage ? " active" : ""}`}
+                  aria-current={index === currentPage ? "page" : undefined}
+                  onClick={() => setPage(index)}
+                >
+                  {index + 1}
+                </button>
+              ))}
+            </nav>
+          )}
 
           {mode !== "year" && rows.length > 0 && (
             <div className="history-pagination" style={{ marginTop: "0.85rem", justifyContent: "flex-end" }}>
