@@ -7,6 +7,7 @@ import type { AttendanceSnapshot, SessionUser } from "@/shared/types";
 import { useLanguage } from "@/app/lib/language-context";
 import { LanguageToggleButton } from "@/components/layout/language-toggle";
 import { REMEMBER_KEY } from "@/app/lib/session";
+import Starfield from "@/components/effects/Starfield";
 import FaceLogin from "./FaceLogin";
 import TelegramLoginButton from "./TelegramLoginButton";
 import GoogleLoginButton from "./GoogleLoginButton";
@@ -516,6 +517,7 @@ export default function LoginPage({
   if (loginMethod === "face" && mode === "login") {
     return (
       <main className="login-shell">
+        <Starfield />
         <section className="login-panel">
           <div className="login-brand" style={brandStyles.container}>
             <div style={{ alignSelf: "flex-end" }}>
@@ -583,6 +585,7 @@ export default function LoginPage({
   if (showVerification) {
     return (
       <main className="login-shell">
+        <Starfield />
         <section className="login-panel">
           <div className="login-brand" style={brandStyles.container}>
             <div style={{ alignSelf: "flex-end" }}>
@@ -669,8 +672,9 @@ export default function LoginPage({
   }
 
   return (
-    <main className="login-shell">
-      <section className="login-panel">
+      <main className="login-shell">
+        <Starfield />
+        <section className="login-panel">
         <div className="login-brand" style={brandStyles.container}>
           <div style={{ alignSelf: "flex-end" }}>
             <LanguageToggleButton />

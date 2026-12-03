@@ -3805,10 +3805,30 @@ button.stat-card {
   display: grid;
   place-items: center;
   padding: 1.5rem;
+  position: relative;
+  isolation: isolate;
   background:
     radial-gradient(ellipse 70% 60% at 50% 0%, rgba(8, 100, 68, 0.1), transparent),
     radial-gradient(ellipse 50% 40% at 30% 100%, rgba(8, 100, 68, 0.05), transparent),
     #eef2f0;
+}
+
+/* Calming interactive starfield — fixed ambient background layer.
+   Sits behind the login panel and drifts/parallaxes with the pointer.
+   Purely decorative, so it never captures input. */
+.starfield {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  pointer-events: none;
+}
+
+/* Keep the login panel above the starfield layer. */
+.login-shell > .login-panel {
+  z-index: 1;
 }
 
 .login-panel {
