@@ -94,6 +94,12 @@ export type FaceEarlyCheckoutPrompt = {
     scheduledEndOfDay: string;
     /** Current local time, formatted for display. */
     localTime: string;
+    /**
+     * Which early check-out boundary this prompt is for. "lunch" = an early
+     * lunch check-out (late morning), "end-of-day" = leaving before the normal
+     * end-of-day time. Defaults to "end-of-day" when omitted.
+     */
+    session?: "lunch" | "end-of-day";
   };
 };
 
@@ -405,14 +411,25 @@ export async function recordFaceAttendance(
         reason: `similarity=${similarity.toFixed(3)}; early_checkout_prompt`,
       });
 
+      // Before the lunch window this is an early LUNCH check-out; otherwise it
+      // is an early END-OF-DAY check-out. The client uses this to show the
+      // matching reason dialog.
+      const session: "lunch" | "end-of-day" =
+        nowMinutes < timeToMinutes(schedule.lunchCheckOutTime)
+          ? "lunch"
+          : "end-of-day";
+
       return {
         success: true,
         outcome: "early_checkout_prompt",
         message:
-          "You are checking out before your scheduled end time. Do you want to record an early check-out?",
+          session === "lunch"
+            ? "Do you want to record an early lunch check-out?"
+            : "You are checking out before your scheduled end time. Do you want to record an early check-out?",
         data: {
           scheduledEndOfDay: schedule.endOfDayCheckOutTime,
           localTime: formatPhnomPenhTime(scannedAt),
+          session,
         },
       };
     }

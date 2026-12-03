@@ -1,6 +1,6 @@
 "use client";
 
-import { ScanFace, CheckCircle2 } from "lucide-react";
+import { ScanFace, CheckCircle2, Check } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
 import type { FaceLandmarker } from "@mediapipe/tasks-vision";
@@ -18,17 +18,13 @@ import {
   detectFaceDescriptor,
   loadFaceRecognitionModels,
 } from "@/lib/face/face-recognition.client";
-import { generateLivenessChallenges } from "@/lib/face/liveness-challenges";
-import { createLivenessController } from "@/lib/face/liveness-controller";
-import { writeStoredSession } from "@/app/lib/session";
+import { useRouter } from "next/navigation";
+import { useSession } from "@/app/lib/session-context";
 import type { SessionUser } from "@/shared/types";
 
-import type { LivenessController } from "@/lib/face/liveness-controller";
-
-import LivenessChallenge from "@/components/face/LivenessChallenge";
+import { promptAttendanceReason } from "@/features/attendance/utils/promptAttendanceReason";
 
 import type { FaceDetectionStatus } from "@/types/face";
-import type { LivenessChallenge as LivenessChallengeType } from "@/types/liveness";
 
 const statusMessages: Record<FaceDetectionStatus, string> = {
   loading: "Loading face detection…",
@@ -37,7 +33,7 @@ const statusMessages: Record<FaceDetectionStatus, string> = {
   "face-too-small": "Move closer to the camera.",
   "off-center": "Please center your face.",
   "poor-lighting": "Adjust the lighting around your face.",
-  ready: "Face detected. Complete the liveness check to continue.",
+  ready: "Face detected. Identifying you…",
 };
 
 type Props = {
@@ -47,10 +43,69 @@ type Props = {
   onCancel: () => void;
 };
 
+/** Attendance outcome shown on the confirmation screen. */
+type AttendanceOutcome = {
+  status: string;
+  event: string | null;
+  eventLabel: string | null;
+  flag: string | null;
+  message: string;
+  recordedAt: string | null;
+  /** Present when the server offers an early check-out. */
+  scheduledEndOfDay?: string;
+  localTime?: string;
+  /** Which early check-out boundary the server offered ("lunch" | "end-of-day"). */
+  session?: "lunch" | "end-of-day";
+};
+
+/** Quick-select reasons for an early check-out (mirrors the attendance dialog). */
+const EARLY_CHECKOUT_REASONS = [
+  "Personal Emergency",
+  "Not Feeling Well",
+  "Family Matter",
+  "Medical Appointment",
+  "Transport Issue",
+  "Other",
+];
+
+/** Format an "HH:MM" 24h schedule time into a friendly 12h label (e.g. "5:00 PM"). */
+function formatScheduledTime(value: string): string {
+  if (!value) return "";
+  const [hourRaw, minuteRaw] = value.split(":");
+  const hour = Number(hourRaw);
+  const minute = Number(minuteRaw);
+  if (!Number.isFinite(hour) || !Number.isFinite(minute)) return value;
+  const suffix = hour >= 12 ? "PM" : "AM";
+  const displayHour = hour % 12 === 0 ? 12 : hour % 12;
+  return `${displayHour}:${String(minute).padStart(2, "0")} ${suffix}`;
+}
+
+/** Best-effort GPS location, mirroring the attendance-screen face scan. */
+async function getCurrentLocation(): Promise<{
+  latitude: number;
+  longitude: number;
+  accuracy: number;
+} | null> {
+  if (typeof navigator === "undefined" || !navigator.geolocation) return null;
+  return new Promise((resolve) => {
+    navigator.geolocation.getCurrentPosition(
+      (pos) =>
+        resolve({
+          latitude: pos.coords.latitude,
+          longitude: pos.coords.longitude,
+          accuracy: pos.coords.accuracy,
+        }),
+      () => resolve(null),
+      { enableHighAccuracy: true, timeout: 10_000, maximumAge: 0 },
+    );
+  });
+}
+
 /**
- * Face-scan login flow (camera → liveness → identify → choose action).
+ * Face-scan login flow (camera → auto-identify → choose action).
  *
- * This component drives the browser-only face capture and liveness challenge,
+ * This component drives the browser-only face capture (no liveness challenge —
+ * identification happens automatically once the face is framed correctly),
  * then calls two server endpoints:
  *   1. `/api/v1/auth/face/identify` — recognize the employee, get a pending token.
  *   2. `/api/v1/auth/face/complete` — redeem the token, create the session and,
@@ -63,7 +118,10 @@ type Props = {
  * trusts the submitted descriptor. Production requires server-side recognition
  * and presentation-attack detection.
  */
-export default function FaceLogin({ onSuccess, onCancel }: Props) {
+export default function FaceLogin({ onCancel }: Props) {
+  const router = useRouter();
+  const { login } = useSession();
+
   const videoRef = useRef<HTMLVideoElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
 
@@ -71,16 +129,16 @@ export default function FaceLogin({ onSuccess, onCancel }: Props) {
   const landmarkerRef = useRef<FaceLandmarker | null>(null);
   const frameRef = useRef<number | null>(null);
 
-  const livenessControllerRef = useRef<LivenessController | null>(null);
-  const livenessPassedRef = useRef(false);
+  // Guards the hands-free auto-identify so it only fires once per framing session.
+  const autoIdentifyRef = useRef(false);
+
+  // Descriptor captured during the identify step, reused to record attendance
+  // through the SAME endpoint as the attendance screen (based on scan time).
+  const descriptorRef = useRef<number[] | null>(null);
 
   const [isRunning, setIsRunning] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [status, setStatus] = useState<FaceDetectionStatus>("loading");
-
-  const [challenges, setChallenges] = useState<LivenessChallengeType[]>([]);
-  const [challengeIndex, setChallengeIndex] = useState(0);
-  const [livenessPassed, setLivenessPassed] = useState(false);
 
   const [error, setError] = useState("");
   const [isIdentifying, setIsIdentifying] = useState(false);
@@ -95,6 +153,29 @@ export default function FaceLogin({ onSuccess, onCancel }: Props) {
     "LOGIN_ONLY" | "LOGIN_WITH_ATTENDANCE" | null
   >(null);
   const [completeError, setCompleteError] = useState("");
+
+  // Result of a successful login, used to show the confirmation screen before
+  // redirecting to the dashboard.
+  const [attendanceResult, setAttendanceResult] =
+    useState<AttendanceOutcome | null>(null);
+  const [pendingRedirect, setPendingRedirect] = useState("/dashboard");
+
+  // Early check-out dialog state (shown when the employee already checked in).
+  const [earlyCheckoutPrompt, setEarlyCheckoutPrompt] = useState<{
+    scheduledEndOfDay: string;
+    localTime: string;
+    message: string;
+  } | null>(null);
+  // Which boundary the early check-out dialog is for (set by the server).
+  const [earlyCheckoutSession, setEarlyCheckoutSession] = useState<
+    "lunch" | "end-of-day"
+  >("end-of-day");
+  const [checkoutReason, setCheckoutReason] = useState("");
+  const [checkoutNote, setCheckoutNote] = useState("");
+  const [checkoutStatus, setCheckoutStatus] = useState<
+    "idle" | "submitting" | "error"
+  >("idle");
+  const [checkoutError, setCheckoutError] = useState("");
 
   // Release camera, model and animation frame on unmount.
   useEffect(() => {
@@ -145,17 +226,6 @@ export default function FaceLogin({ onSuccess, onCancel }: Props) {
 
         try {
           const result = landmarker.detectForVideo(video, now);
-
-          if (livenessControllerRef.current && !livenessPassedRef.current) {
-            const progress = livenessControllerRef.current.processFrame(result);
-
-            setChallengeIndex(progress.currentIndex);
-
-            if (progress.completed) {
-              livenessPassedRef.current = true;
-              setLivenessPassed(true);
-            }
-          }
 
           const faces = result.faceLandmarks;
 
@@ -267,11 +337,7 @@ export default function FaceLogin({ onSuccess, onCancel }: Props) {
     landmarkerRef.current?.close();
     landmarkerRef.current = null;
 
-    livenessControllerRef.current = null;
-    livenessPassedRef.current = false;
-    setChallenges([]);
-    setChallengeIndex(0);
-    setLivenessPassed(false);
+    autoIdentifyRef.current = false;
 
     setIsRunning(false);
     setStatus("loading");
@@ -294,18 +360,6 @@ export default function FaceLogin({ onSuccess, onCancel }: Props) {
   // Front-facing camera only — no back-camera switch for faster login.
   function switchCamera() {
     // No-op: front face is the only supported camera for face login.
-  }
-
-  function startLivenessCheck() {
-    const newChallenges = generateLivenessChallenges();
-
-    setChallenges(newChallenges);
-    setChallengeIndex(0);
-    setLivenessPassed(false);
-    setError("");
-
-    livenessPassedRef.current = false;
-    livenessControllerRef.current = createLivenessController(newChallenges);
   }
 
   /**
@@ -333,6 +387,7 @@ export default function FaceLogin({ onSuccess, onCancel }: Props) {
       }
 
       const descriptor = detectionResult.face.descriptor;
+      descriptorRef.current = descriptor;
 
       const response = await fetch("/api/v1/auth/face/identify", {
         method: "POST",
@@ -365,10 +420,123 @@ export default function FaceLogin({ onSuccess, onCancel }: Props) {
     }
   }
 
+  // Hands-free: automatically identify as soon as the face is framed correctly.
+  // Re-arms whenever framing is lost so it can retry without a manual click.
+  useEffect(() => {
+    if (!isRunning) return;
+    if (status !== "ready") {
+      autoIdentifyRef.current = false;
+      return;
+    }
+    if (isIdentifying || employee || pendingToken) return;
+    if (autoIdentifyRef.current) return;
+    autoIdentifyRef.current = true;
+    void identifyFace();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isRunning, status, isIdentifying, employee, pendingToken]);
+
   /**
    * Completes login with the chosen action. The server creates the session and,
    * for LOGIN_WITH_ATTENDANCE, records the appropriate attendance event.
    */
+  /**
+   * Records attendance for the captured descriptor using the SAME endpoint and
+   * rules as the attendance-screen face scan (`POST /api/v1/face/attendance`):
+   * the server decides the event from the current Cambodia time, validates the
+   * office location, and prompts for a reason on a late check-in.
+   */
+  async function recordAttendanceFromScan(
+    descriptor: number[],
+    reason?: string,
+  ): Promise<AttendanceOutcome> {
+    const location = await getCurrentLocation();
+
+    const response = await fetch("/api/v1/face/attendance", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ descriptor, location, reason }),
+    });
+
+    const payload = (await response.json().catch(() => null)) as {
+      success?: boolean;
+      code?: string;
+      outcome?: "recorded" | "early_checkout_prompt";
+      message?: string;
+      data?: {
+        eventType?: string;
+        scannedAt?: string;
+        status?: string;
+        scheduledEndOfDay?: string;
+        localTime?: string;
+        session?: "lunch" | "end-of-day";
+      };
+    } | null;
+
+    // A late morning/afternoon check-in needs a reason — prompt and resubmit,
+    // exactly like the attendance screen.
+    if (payload?.code === "REASON_REQUIRED") {
+      const parts = new Intl.DateTimeFormat("en-CA", {
+        timeZone: "Asia/Phnom_Penh",
+        hour: "2-digit",
+        minute: "2-digit",
+        hourCycle: "h23",
+      }).formatToParts(new Date());
+      const values = Object.fromEntries(parts.map((p) => [p.type, p.value]));
+      const isAfternoon =
+        Number(values.hour) * 60 + Number(values.minute) >= 13 * 60;
+      const prompted = await promptAttendanceReason(
+        isAfternoon ? "afternoonIn" : "morningIn",
+      );
+
+      if (!prompted) {
+        return {
+          status: "SKIPPED",
+          event: null,
+          eventLabel: null,
+          flag: "REASON_REQUIRED",
+          message: "Attendance was not recorded because no reason was provided.",
+          recordedAt: null,
+        };
+      }
+
+      return recordAttendanceFromScan(descriptor, prompted);
+    }
+
+    if (!response.ok || !payload?.success) {
+      return {
+        status: "ERROR",
+        event: null,
+        eventLabel: null,
+        flag: payload?.code ?? "FAILED",
+        message: payload?.message ?? "Attendance could not be recorded.",
+        recordedAt: null,
+      };
+    }
+
+    if (payload.outcome === "early_checkout_prompt") {
+      return {
+        status: "EARLY_CHECKOUT_AVAILABLE",
+        event: null,
+        eventLabel: null,
+        flag: "EARLY_CHECKOUT_PROMPT",
+        message: payload.message ?? "Early check-out is available.",
+        recordedAt: null,
+        scheduledEndOfDay: payload.data?.scheduledEndOfDay,
+        localTime: payload.data?.localTime,
+        session: payload.data?.session,
+      };
+    }
+
+    return {
+      status: "RECORDED",
+      event: payload.data?.eventType ?? null,
+      eventLabel: payload.data?.eventType ?? null,
+      flag: null,
+      message: payload.message ?? "Attendance recorded.",
+      recordedAt: payload.data?.scannedAt ?? null,
+    };
+  }
+
   async function completeLogin(action: "LOGIN_ONLY" | "LOGIN_WITH_ATTENDANCE") {
     if (completingAction || !pendingToken) return;
 
@@ -376,6 +544,7 @@ export default function FaceLogin({ onSuccess, onCancel }: Props) {
     setCompleteError("");
 
     try {
+      // 1. Redeem the pending token and create the authenticated session.
       const response = await fetch("/api/v1/auth/face/complete", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -394,7 +563,9 @@ export default function FaceLogin({ onSuccess, onCancel }: Props) {
         throw new Error(result?.message || "Unable to complete login");
       }
 
-      // Persist session client-side so readStoredSession() finds it on reload.
+      // Populate the in-memory session user (login() is called LAST, after the
+      // attendance outcome/dialog is set, so the session-context update cannot
+      // re-render or navigate away before the employee sees the result).
       const displayName = result.data.user.fullName || result.data.user.id;
       const sessionUser: SessionUser = {
         id: result.data.user.id,
@@ -406,16 +577,47 @@ export default function FaceLogin({ onSuccess, onCancel }: Props) {
         name: displayName,
         photoUrl: undefined,
       };
-      writeStoredSession(sessionUser);
 
-      const redirectTo =
-        result.data.user.role === "boss" ||
-        result.data.user.role === "hr" ||
-        result.data.user.role === "super_admin"
-          ? "/dashboard"
-          : "/dashboard";
+      // 2. Record attendance (if chosen) via the attendance-screen endpoint. The
+      //    session cookie is already set by the complete response, so the request
+      //    is authenticated.
+      let attendanceOutcome: AttendanceOutcome;
+      if (action === "LOGIN_WITH_ATTENDANCE" && descriptorRef.current) {
+        attendanceOutcome = await recordAttendanceFromScan(descriptorRef.current);
+      } else {
+        attendanceOutcome = {
+          status: "SKIPPED",
+          event: null,
+          eventLabel: null,
+          flag: null,
+          message: "Logged in without recording attendance.",
+          recordedAt: null,
+        };
+      }
 
-      onSuccess(redirectTo);
+      // 3. Show the confirmation screen; redirect happens on "Continue". If the
+      //    employee already checked in and an early check-out is possible, show
+      //    the early check-out dialog first (like the attendance page).
+      setPendingRedirect("/dashboard");
+      if (attendanceOutcome.status === "EARLY_CHECKOUT_AVAILABLE") {
+        setAttendanceResult(null);
+        setCheckoutReason("");
+        setCheckoutNote("");
+        setCheckoutStatus("idle");
+        setCheckoutError("");
+        setEarlyCheckoutSession(attendanceOutcome.session ?? "end-of-day");
+        setEarlyCheckoutPrompt({
+          scheduledEndOfDay: attendanceOutcome.scheduledEndOfDay ?? "",
+          localTime: attendanceOutcome.localTime ?? "",
+          message: attendanceOutcome.message,
+        });
+      } else {
+        setAttendanceResult(attendanceOutcome);
+      }
+
+      // 4. Finally activate the in-memory session (persists it too) so the
+      //    dashboard loads authenticated after the employee continues.
+      login(sessionUser);
     } catch (err) {
       setCompleteError(err instanceof Error ? err.message : "Login failed");
     } finally {
@@ -423,12 +625,106 @@ export default function FaceLogin({ onSuccess, onCancel }: Props) {
     }
   }
 
+  /** Record an early check-out (lunch or end-of-day) for the signed-in employee. */
+  async function submitEarlyCheckout(
+    reason: string,
+  ): Promise<{ ok: boolean; message?: string }> {
+    const session = earlyCheckoutSession;
+
+    const response = await fetch("/api/v1/attendance/early-checkout", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ reason, session, method: "FACE" }),
+    });
+
+    const payload = (await response.json().catch(() => null)) as {
+      success?: boolean;
+      message?: string;
+    } | null;
+
+    return {
+      ok: response.ok && payload?.success !== false,
+      message: payload?.message,
+    };
+  }
+
+  async function confirmEarlyCheckout() {
+    if (checkoutStatus === "submitting") return;
+
+    if (!checkoutReason) {
+      setCheckoutStatus("error");
+      setCheckoutError("Please select a reason.");
+      return;
+    }
+
+    const trimmedNote = checkoutNote.trim();
+    if (checkoutReason === "Other" && !trimmedNote) {
+      setCheckoutStatus("error");
+      setCheckoutError("Please describe your reason.");
+      return;
+    }
+
+    const reason =
+      checkoutReason === "Other"
+        ? trimmedNote
+        : trimmedNote
+          ? `${checkoutReason} — ${trimmedNote}`
+          : checkoutReason;
+
+    setCheckoutStatus("submitting");
+    setCheckoutError("");
+
+    try {
+      const res = await submitEarlyCheckout(reason);
+      if (res.ok) {
+        setEarlyCheckoutPrompt(null);
+        setAttendanceResult({
+          status: "RECORDED",
+          event: null,
+          eventLabel: "Early check-out",
+          flag: null,
+          message: res.message ?? "Early check-out recorded.",
+          recordedAt: null,
+        });
+      } else {
+        setCheckoutStatus("error");
+        setCheckoutError(res.message ?? "Early check-out could not be recorded.");
+      }
+    } catch {
+      setCheckoutStatus("error");
+      setCheckoutError("Server unreachable. Please try again.");
+    }
+  }
+
+  function cancelEarlyCheckout() {
+    const message =
+      earlyCheckoutPrompt?.message ??
+      "You can record an early check-out from the attendance page.";
+    setEarlyCheckoutPrompt(null);
+    setAttendanceResult({
+      status: "EARLY_CHECKOUT_AVAILABLE",
+      event: null,
+      eventLabel: null,
+      flag: "EARLY_CHECKOUT_PROMPT",
+      message,
+      recordedAt: null,
+    });
+  }
+
   function resetAll() {
     stopCamera();
+    descriptorRef.current = null;
     setPendingToken("");
     setEmployee(null);
     setCompleteError("");
     setError("");
+    setAttendanceResult(null);
+    setPendingRedirect("/dashboard");
+    setEarlyCheckoutPrompt(null);
+    setCheckoutReason("");
+    setCheckoutNote("");
+    setCheckoutStatus("idle");
+    setCheckoutError("");
   }
 
   // ── Shared style helpers (colors unchanged) ──────────────────────────────
@@ -675,6 +971,217 @@ export default function FaceLogin({ onSuccess, onCancel }: Props) {
     gap: "0.5rem",
   } as React.CSSProperties;
 
+  // Step 3a: early check-out dialog (employee already checked in).
+  if (earlyCheckoutPrompt) {
+    const submitting = checkoutStatus === "submitting";
+    const isLunch = earlyCheckoutSession === "lunch";
+
+    return (
+      <div className="face-login-dialog">
+        <div className="face-login-success-card">
+          <div className="face-login-success-icon">
+            <CheckCircle2 size={44} />
+          </div>
+          <h2 className="face-login-success-title">
+            {isLunch ? "Check out early for lunch?" : "Check out early?"}
+          </h2>
+          <p className="face-login-success-sub">
+            You already checked in today
+            {!isLunch && earlyCheckoutPrompt.scheduledEndOfDay
+              ? ` (scheduled end ${formatScheduledTime(earlyCheckoutPrompt.scheduledEndOfDay)})`
+              : ""}
+            {earlyCheckoutPrompt.localTime
+              ? ` — it's now ${earlyCheckoutPrompt.localTime}`
+              : ""}
+            .
+          </p>
+        </div>
+
+        <div className="face-login-section">
+          <p className="face-login-section-title">
+            {isLunch
+              ? "Do you want to record an early lunch check-out?"
+              : "Do you want to record an early check-out?"}
+          </p>
+        </div>
+
+        <fieldset
+          className="early-checkout-fieldset"
+          disabled={submitting}
+          style={{ width: "100%", textAlign: "left" }}
+        >
+          <legend className="early-checkout-label">Reason</legend>
+          <div className="early-checkout-reasons">
+            {EARLY_CHECKOUT_REASONS.map((option) => {
+              const active = checkoutReason === option;
+              return (
+                <button
+                  key={option}
+                  type="button"
+                  className={
+                    "early-checkout-reason" + (active ? " is-selected" : "")
+                  }
+                  aria-pressed={active}
+                  onClick={() => {
+                    setCheckoutReason(option);
+                    if (checkoutStatus === "error") {
+                      setCheckoutStatus("idle");
+                      setCheckoutError("");
+                    }
+                  }}
+                >
+                  <span className="early-checkout-reason-dot">
+                    {active ? <Check size={12} strokeWidth={3} /> : null}
+                  </span>
+                  <span>{option}</span>
+                </button>
+              );
+            })}
+          </div>
+        </fieldset>
+
+        <div
+          className="early-checkout-note"
+          style={{ width: "100%", textAlign: "left" }}
+        >
+          <label
+            className="early-checkout-label"
+            htmlFor="face-login-early-note"
+          >
+            {checkoutReason === "Other"
+              ? "Tell us more"
+              : "Add a note (optional)"}
+          </label>
+          <textarea
+            id="face-login-early-note"
+            className="early-checkout-textarea"
+            value={checkoutNote}
+            onChange={(event) => setCheckoutNote(event.target.value)}
+            placeholder={
+              checkoutReason === "Other"
+                ? "Describe your reason"
+                : "Extra details"
+            }
+            maxLength={500}
+            rows={3}
+            disabled={submitting}
+          />
+        </div>
+
+        {checkoutStatus === "error" && checkoutError && (
+          <div
+            role="alert"
+            className="early-checkout-error"
+            style={{ width: "100%" }}
+          >
+            {checkoutError}
+          </div>
+        )}
+
+        <div
+          style={{
+            display: "flex",
+            gap: "0.75rem",
+            marginTop: "1rem",
+            width: "100%",
+          }}
+        >
+          <button
+            type="button"
+            onClick={cancelEarlyCheckout}
+            className="face-login-option"
+            style={{ flex: 1 }}
+            disabled={submitting}
+          >
+            <div className="face-login-option-copy">
+              <span className="face-login-option-title">Cancel</span>
+            </div>
+          </button>
+          <button
+            type="button"
+            onClick={() => void confirmEarlyCheckout()}
+            className="face-login-option is-active"
+            style={{ flex: 1 }}
+            disabled={submitting}
+          >
+            <div className="face-login-option-copy">
+              <span className="face-login-option-title">
+                {submitting ? "Recording…" : "Confirm early check-out"}
+              </span>
+            </div>
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  // Step 3b: login complete — show the confirmation (including attendance).
+  if (attendanceResult) {
+    const recorded = attendanceResult.status === "RECORDED";
+    const recordedTime = attendanceResult.recordedAt
+      ? new Date(attendanceResult.recordedAt).toLocaleTimeString([], {
+          hour: "2-digit",
+          minute: "2-digit",
+        })
+      : null;
+
+    return (
+      <div className="face-login-dialog">
+        <div className="face-login-success-card">
+          <div className="face-login-success-icon">
+            <CheckCircle2 size={44} />
+          </div>
+          <h2 className="face-login-success-title">
+            {recorded ? "Login & attendance recorded" : "Logged in successfully"}
+          </h2>
+          <p className="face-login-success-sub">
+            Welcome back, {employee?.fullName ?? "there"}
+          </p>
+        </div>
+
+        <div className="face-login-section">
+          <p className="face-login-section-title">Attendance</p>
+          <p
+            style={{
+              margin: 0,
+              fontSize: "0.95rem",
+              fontWeight: 600,
+              color: recorded ? "#065f46" : "var(--muted)",
+              lineHeight: 1.5,
+            }}
+          >
+            {attendanceResult.message}
+          </p>
+          {recorded && attendanceResult.eventLabel && (
+            <p
+              style={{
+                margin: 0,
+                fontSize: "0.85rem",
+                color: "var(--muted)",
+              }}
+            >
+              {attendanceResult.eventLabel}
+              {recordedTime ? ` at ${recordedTime}` : ""}
+            </p>
+          )}
+        </div>
+
+        <button
+          type="button"
+          onClick={() => router.replace(pendingRedirect)}
+          className="face-login-option is-active"
+        >
+          <div className="face-login-option-copy">
+            <span className="face-login-option-title">Continue to dashboard</span>
+            <span className="face-login-option-desc">
+              You are now signed in.
+            </span>
+          </div>
+        </button>
+      </div>
+    );
+  }
+
   // Step 1: recognition successful — show the two options.
   if (employee && pendingToken) {
     return (
@@ -744,7 +1251,7 @@ export default function FaceLogin({ onSuccess, onCancel }: Props) {
     );
   }
 
-  // Step 2: the live camera + liveness + identify flow.
+  // Step 2: the live camera + hands-free auto-identify flow.
   return (
     <div className="space-y-4">
         <div style={statusCard}>
@@ -758,33 +1265,6 @@ export default function FaceLogin({ onSuccess, onCancel }: Props) {
           {statusMessages[status]}
         </p>
       </div>
-
-      {isRunning && (
-        <div className="space-y-4">
-          <LivenessChallenge
-            challenges={challenges}
-            currentIndex={challengeIndex}
-            passed={livenessPassed}
-            onStart={startLivenessCheck}
-            onRetry={startLivenessCheck}
-            onClose={onCancel}
-          />
-
-          {!livenessPassed && (
-            <p
-              style={{
-                margin: 0,
-                fontSize: "0.8rem",
-                color: "var(--muted)",
-                textAlign: "center",
-                lineHeight: 1.4,
-              }}
-            >
-              Complete the liveness check to enable face identification.
-            </p>
-          )}
-        </div>
-      )}
 
       {error && <div style={errorBox}>{error}</div>}
       <div style={cameraPreview}>
@@ -803,8 +1283,8 @@ export default function FaceLogin({ onSuccess, onCancel }: Props) {
               <button
                 type="button"
                 onClick={() => void identifyFace()}
-                disabled={!livenessPassed || isIdentifying}
-                style={compactButton(!livenessPassed || isIdentifying)}
+                disabled={isIdentifying}
+                style={compactButton(isIdentifying)}
               >
                 {isIdentifying ? "Recognizing…" : "Identify my face"}
               </button>

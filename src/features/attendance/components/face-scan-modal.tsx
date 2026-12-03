@@ -3,8 +3,9 @@
 //
 // Flow:
 //   1. The employee opens the modal from the attendance screen.
-//   2. FaceCamera runs the live framing guide + active-liveness challenges
-//      (blink / turn / smile) and only enables capture once they pass.
+//   2. FaceCamera shows the live framing guide and auto-captures as soon as the
+//      face is framed correctly — no button press and no liveness challenges
+//      (blink / turn / smile) are required.
 //   3. On capture, the browser turns the still frame into a 128-D face
 //      descriptor using the face-api.js models in
 //      `public/models/face-recognition/`.
@@ -584,8 +585,8 @@ export default function FaceScanModal({
                 <FaceCamera
                   key={cameraKey}
                   autoStart
-                  requireLiveness
-                  autoCaptureOnLiveness
+                  autoCapture
+                  hideCapturedPreview
                   onCapture={handleCapture}
                   onRetake={handleRetake}
                   onError={(message) => {

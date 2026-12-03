@@ -123,6 +123,18 @@ export type FaceCameraProps = {
    * Capture manually after a successful liveness check.
    */
   autoCaptureOnLiveness?: boolean;
+  /**
+   * Automatically capture as soon as the face is framed correctly (faceReady),
+   * without requiring a manual Capture press or any liveness challenge. Used by
+   * the attendance face-scan flow for a hands-free check-in / check-out.
+   */
+  autoCapture?: boolean;
+  /**
+   * Do not render the captured still image after a successful capture. Instead a
+   * neutral "captured" placeholder is shown so the employee's face is never
+   * displayed back to them. Used by the attendance face-scan flow.
+   */
+  hideCapturedPreview?: boolean;
 };
 
 // ── Helpers ─────────────────────────────────────────────────────────────────
@@ -210,6 +222,8 @@ export default function FaceCamera({
   autoStart = false,
   requireLiveness = false,
   autoCaptureOnLiveness = false,
+  autoCapture = false,
+  hideCapturedPreview = false,
   onError,
 }: FaceCameraProps) {
   const { t } = useLanguage();
@@ -263,6 +277,9 @@ export default function FaceCamera({
   // Armed once when liveness passes; consumed when the auto-capture is attempted
   // so it cannot re-arm and loop on the same liveness session.
   const autoCapturePendingRef = useRef(false);
+  // Holds the pending auto-capture timer so a re-render (e.g. autoCapturing
+  // toggling) does not cancel it before it fires. Cleared on unmount only.
+  const autoCaptureTimerRef = useRef<number | null>(null);
   const captureFaceRef = useRef<((force?: boolean) => void) | null>(null);
 
   const cameraActive = phase === "active";
@@ -833,6 +850,10 @@ export default function FaceCamera({
     return () => {
       mountedRef.current = false;
       releaseResources();
+      if (autoCaptureTimerRef.current !== null) {
+        window.clearTimeout(autoCaptureTimerRef.current);
+        autoCaptureTimerRef.current = null;
+      }
       if (capturedUrlRef.current) {
         URL.revokeObjectURL(capturedUrlRef.current);
         capturedUrlRef.current = null;
@@ -872,23 +893,36 @@ export default function FaceCamera({
     }
   }, [autoCaptureOnLiveness, livenessPassed, capturedUrl]);
 
+  // Arm auto-capture as soon as the face is framed correctly (hands-free flow).
+  // Skipped when liveness is required — that path uses `autoCaptureOnLiveness`.
+  useEffect(() => {
+    if (!autoCapture || requireLiveness) return;
+    if (faceReady && !capturedUrl) {
+      autoCapturePendingRef.current = true;
+    }
+  }, [autoCapture, requireLiveness, faceReady, capturedUrl]);
+
   // Execute the armed auto-capture once conditions are met. Runs at most once per
   // liveness session because `autoCapturePendingRef` is consumed on attempt.
+  //
+  // The delay timer is stored in a ref (not a local variable) so the re-render
+  // caused by `setAutoCapturing(true)` does NOT run a cleanup that cancels it —
+  // that was the bug preventing hands-free auto-capture from ever firing.
   useEffect(() => {
     if (!autoCapturePendingRef.current) return;
     // When liveness has passed, a live face is confirmed by the landmarker.
     // The framing guide (faceReady) may not agree if the detector is
     // unavailable or stricter, so bypass it for auto-capture.
-    if (!livenessPassed && (!faceReady || capturing || autoCapturing || capturedUrl)) return;
-    if (capturing || autoCapturing || capturedUrl) return;
+    if (!livenessPassed && (!faceReady || capturing || capturedUrl)) return;
+    if (capturing || capturedUrl) return;
     autoCapturePendingRef.current = false;
     setAutoCapturing(true);
-    const timer = setTimeout(() => {
+    autoCaptureTimerRef.current = window.setTimeout(() => {
+      autoCaptureTimerRef.current = null;
       setAutoCapturing(false);
       void captureFaceRef.current?.(true);
     }, 600);
-    return () => clearTimeout(timer);
-  }, [autoCapturing, faceReady, capturing, capturedUrl, livenessPassed]);
+  }, [faceReady, capturing, capturedUrl, livenessPassed]);
 
   // ── Derived view state ────────────────────────────────────────────────────
   const ovalBorder = faceReady ? "#22c55e" : "rgba(255, 255, 255, 0.9)";
@@ -966,12 +1000,20 @@ export default function FaceCamera({
         )}
 
         {capturedUrl && (
-          // Captured still replaces the live preview so it can be reviewed.
-          <img
-            src={capturedUrl}
-            alt="Captured face sample preview"
-            style={styles.capturedImage}
-          />
+          hideCapturedPreview ? (
+            // Do not show the employee's face back to them — neutral placeholder.
+            <div style={styles.capturedHidden}>
+              <span style={styles.capturedHiddenIcon}>✓</span>
+              <span>{t("cam.captured")}</span>
+            </div>
+          ) : (
+            // Captured still replaces the live preview so it can be reviewed.
+            <img
+              src={capturedUrl}
+              alt="Captured face sample preview"
+              style={styles.capturedImage}
+            />
+          )
         )}
 
         {!cameraActive && !capturedUrl && (
@@ -1245,6 +1287,32 @@ const styles: Record<string, CSSProperties> = {
     // The underlying blob stays unmirrored, so face descriptors remain
     // consistent with enrolment.
     transform: "scaleX(-1)",
+  },
+  capturedHidden: {
+    position: "absolute",
+    inset: 0,
+    display: "flex",
+    flexDirection: "column",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: "0.6rem",
+    color: "#ffffff",
+    background:
+      "radial-gradient(circle at 50% 40%, rgba(8, 100, 68, 0.55), #0b1412 70%)",
+    fontSize: "0.95rem",
+    fontWeight: 700,
+  },
+  capturedHiddenIcon: {
+    display: "inline-flex",
+    alignItems: "center",
+    justifyContent: "center",
+    width: 64,
+    height: 64,
+    borderRadius: "50%",
+    background: "rgba(34, 197, 94, 0.2)",
+    color: "#4ade80",
+    fontSize: "2rem",
+    lineHeight: 1,
   },
   placeholder: {
     position: "absolute",
