@@ -51,7 +51,6 @@ export default function PermissionPage({
   const ownStaffId = currentUser?.staffId || "";
   const { t } = useLanguage();
 
-  const [staffId] = useState(ownStaffId || snapshot.staff[0]?.id || "");
   const [leaveType,  setLeaveType]  = useState<LeaveType>("annual");
   const [days,       setDays]       = useState<number>(1);
   const [fromDate,   setFromDate]   = useState(new Date().toISOString().slice(0, 10));
@@ -801,12 +800,6 @@ export default function PermissionPage({
       <div className="perm-grid">
         <div className="card">
           <h2 className="section-title">{t("perm.newRequest")}</h2>
-          <div className="field">
-            <label htmlFor="perm-staff">{t("perm.staff")}</label>
-            <select id="perm-staff" value={staffId} disabled>
-              {snapshot.staff.map((s) => (<option key={s.id} value={s.id}>{s.name}</option>))}
-            </select>
-          </div>
           {renderLeaveForm({ submitLabel: t("perm.sendRequest"), onSubmit: submitPermission, disabled: false })}
           {message && <div className="alert-box" style={{ marginTop: "0.5rem" }}>{message}</div>}
         </div>
