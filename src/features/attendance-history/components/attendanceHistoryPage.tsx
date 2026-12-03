@@ -829,7 +829,7 @@ export default function AttendanceHistoryPage({
               <input id="history-date" type="date" value={anchorDate} onChange={(event) => changeAnchor(event.target.value)} />
             </div>
             <div className="history-mode-toggle" role="group" aria-label="History range">
-              <button type="button" className={mode === "day" ? "active" : ""} onClick={() => changeMode("day")}>{t("hist.day")}</button>
+             
               <button type="button" className={mode === "week" ? "active" : ""} onClick={() => changeMode("week")}>{t("hist.week")}</button>
               <button type="button" className={mode === "month" ? "active" : ""} onClick={() => changeMode("month")}>{t("hist.month")}</button>
               <button type="button" className={mode === "year" ? "active" : ""} onClick={() => changeMode("year")}>{t("hist.year")}</button>
