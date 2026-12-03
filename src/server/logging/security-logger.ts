@@ -14,6 +14,7 @@ import { parseDeviceInfo } from "@/server/security/device-info";
 export type SecurityEventName =
   | "LOGIN_SUCCESS"
   | "LOGIN_FAILED"
+  | "LOGIN_BLOCKED"
   | "LOGIN_RATE_LIMITED"
   | "LOGOUT"
   | "PASSWORD_RESET_REQUESTED"

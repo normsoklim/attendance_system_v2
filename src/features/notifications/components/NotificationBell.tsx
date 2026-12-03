@@ -192,11 +192,17 @@ export default function NotificationBell({
   const dropdownRef = useRef<HTMLDivElement>(null);
   const prevUnreadRef = useRef(0);
 
-  const isBoss = currentUser?.role === "boss";
-  const isHR = currentUser?.role === "hr";
-  const isAdmin = currentUser?.role === "admin";
+  // Missed check-in / check-out alerts (and all other management-wide
+  // notifications) must reach every supervisory role: super_admin, admin,
+  // hr and boss. Keep this list explicit so all four are always included.
+  const PRIVILEGED_ROLES: SessionUser["role"][] = [
+    "super_admin",
+    "admin",
+    "hr",
+    "boss",
+  ];
   const isPrivileged =
-    isBoss || isHR || isAdmin || currentUser?.role === "super_admin";
+    !!currentUser?.role && PRIVILEGED_ROLES.includes(currentUser.role);
   // Everyone else who is linked to a staff profile sees only their own activity.
   const isRegularUser = !isPrivileged && !!currentUser?.staffId;
   const ownStaffId = currentUser?.staffId || "";
@@ -296,6 +302,15 @@ export default function NotificationBell({
 
       // Missed check-in / check-out — one notification per forgotten required
       // scan for today (working days only, excluding staff on approved leave).
+      //
+      // Each required scan is evaluated INDEPENDENTLY. Previously the lunch /
+      // afternoon / end-of-day checks were nested under the "has morning
+      // check-in" branch, so an employee who forgot BOTH the morning check-in
+      // and the end-of-day check-out only ever produced a morning check-in
+      // alert — the forgotten check-out was never surfaced to the admin's
+      // topbar. Evaluating every slot on its own fixes that without changing
+      // any other behaviour (staff on leave / weekends are still excluded, and
+      // completed scans still produce no missed alert).
       if (!isWeekendPhnomPenh(today)) {
         const nowMinutes = phnomPenhMinutesNow();
 
@@ -312,31 +327,26 @@ export default function NotificationBell({
           const record = snapshot.records.find(
             (r) => r.staffId === staff.id && r.date === today,
           );
-          const hasMorning = Boolean(record?.morningIn || record?.checkIn);
 
-          const missed: { key: keyof typeof MISSED_SCAN_DEADLINES }[] = [];
-          if (!hasMorning) {
-            if (nowMinutes >= MISSED_SCAN_DEADLINES.morningIn.minutes) {
-              missed.push({ key: "morningIn" });
-            }
-          } else {
-            if (!record?.lunchOut && nowMinutes >= MISSED_SCAN_DEADLINES.lunchOut.minutes) {
-              missed.push({ key: "lunchOut" });
-            }
-            if (!record?.afternoonIn && nowMinutes >= MISSED_SCAN_DEADLINES.afternoonIn.minutes) {
-              missed.push({ key: "afternoonIn" });
-            }
-            if (
-              !record?.endOut &&
-              !record?.checkOut &&
-              nowMinutes >= MISSED_SCAN_DEADLINES.endOut.minutes
-            ) {
-              missed.push({ key: "endOut" });
-            }
-          }
+          // Whether each required scan has already been recorded (modern field
+          // or its legacy alias).
+          const done: Record<keyof typeof MISSED_SCAN_DEADLINES, boolean> = {
+            morningIn: Boolean(record?.morningIn || record?.checkIn),
+            lunchOut: Boolean(record?.lunchOut),
+            afternoonIn: Boolean(record?.afternoonIn),
+            endOut: Boolean(record?.endOut || record?.checkOut),
+          };
 
-          missed.forEach(({ key }) => {
+          (
+            Object.keys(MISSED_SCAN_DEADLINES) as Array<
+              keyof typeof MISSED_SCAN_DEADLINES
+            >
+          ).forEach((key) => {
+            if (done[key]) return;
+
             const deadline = MISSED_SCAN_DEADLINES[key];
+            if (nowMinutes < deadline.minutes) return;
+
             const id = `att-missed-${staff.id}-${key}`;
             items.push({
               id,

@@ -4,6 +4,7 @@ import { prisma } from "@/server/database/prisma";
 import { SESSION_COOKIE_KEY, SESSION_TTL_SECONDS } from "@/app/lib/session";
 import { redeemPendingFaceToken } from "@/lib/auth/pending-token";
 import { prismaRoleToClient } from "@/server/security/rbac";
+import { loginBlockedMessage } from "@/server/modules/auth/employmentStatus";
 
 // API routes run on the Node.js runtime by default.
 
@@ -68,6 +69,15 @@ export async function POST(request: NextRequest) {
       return NextResponse.json(
         { success: false, message: "Account not found" },
         { status: 401 },
+      );
+    }
+
+    // Block users whose employment has ended (e.g. resigned) from logging in.
+    const blockedMessage = loginBlockedMessage(user.status);
+    if (blockedMessage) {
+      return NextResponse.json(
+        { success: false, message: blockedMessage, data: { status: "ACCOUNT_INACTIVE" } },
+        { status: 403 },
       );
     }
 

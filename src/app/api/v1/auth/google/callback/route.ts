@@ -19,6 +19,7 @@ import {
 } from "@/server/modules/auth/googleAuth";
 import { SESSION_COOKIE_KEY, SESSION_TTL_SECONDS } from "@/app/lib/session";
 import { isPrivilegedRole } from "@/shared/navigation";
+import { loginBlockedMessage } from "@/server/modules/auth/employmentStatus";
 
 export const dynamic = "force-dynamic";
 
@@ -233,6 +234,12 @@ export async function GET(request: NextRequest) {
 
     if (!user) {
       return redirectToLogin(request, "Could not complete Google login.");
+    }
+
+    // 4c) Block users whose employment has ended (e.g. resigned) from logging in.
+    const blockedMessage = loginBlockedMessage(user.status);
+    if (blockedMessage) {
+      return redirectToLogin(request, blockedMessage);
     }
 
     // 5) Establish the session and redirect to the role's landing page.

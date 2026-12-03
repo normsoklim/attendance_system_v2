@@ -7,6 +7,7 @@ import { Prisma, RoleName } from "@prisma/client";
 import type { AppUser, EmployeeType, SessionUser, UserRole } from "@/shared/types";
 import { toSessionUser, normalizeCredential } from "@/server/modules/auth/authData";
 import { prismaRoleToClient } from "@/server/security/rbac";
+import { loginBlockedMessage } from "@/server/modules/auth/employmentStatus";
 import { SESSION_COOKIE_KEY, SESSION_TTL_SECONDS } from "@/app/lib/session";
 import { ERROR_MESSAGES, SUCCESS_MESSAGES } from "@/shared/constants";
 import { validatePhone, validateFullName, validateEmail, validatePassword, validateConfirmPassword, validateFields, cleanPhone } from "@/shared/validators";
@@ -557,6 +558,13 @@ export async function POST(request: Request) {
         { message: "Invalid credentials. Please try again." },
         { status: 401 }
       );
+    }
+
+    // Block users whose employment has ended (e.g. resigned) from logging in.
+    const blockedMessage = loginBlockedMessage(existingUser.status);
+    if (blockedMessage) {
+      logSecurityEvent("LOGIN_BLOCKED", { actorId: existingUser.id, ipAddress: ip, userAgent, metadata: { reason: "employment_status", status: existingUser.status } }, { alert: true, priority: "high" });
+      return Response.json({ message: blockedMessage }, { status: 403 });
     }
 
     // Block login until the email has been verified via OTP.
