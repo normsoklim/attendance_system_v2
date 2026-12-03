@@ -452,6 +452,17 @@ export default function AttendancePage({
           token: scanToken,
           category: effectiveCategory,
           reason: finalReason,
+          // Forward the verified GPS location so the server can enforce the
+          // office geofence. Without this the QR scan would be accepted from
+          // anywhere (the server only validates when a location is present).
+          location:
+            location?.latitude !== undefined && location?.longitude !== undefined
+              ? {
+                  latitude: location.latitude,
+                  longitude: location.longitude,
+                  accuracy: location.accuracyM,
+                }
+              : undefined,
         }),
       });
       const responseText = await response.text();

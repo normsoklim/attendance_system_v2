@@ -213,19 +213,32 @@ export async function recordEarlyCheckout(
   }
 
   // 3. Validate the reported GPS location against the single allowed office.
-  if (location) {
-    const locationResult = validateOfficeLocation(
-      location.latitude,
-      location.longitude,
-      location.accuracy
+  //    An early check-out MUST carry a location — attendance can only be
+  //    recorded inside the company geofence. A missing/invalid location is
+  //    rejected so the check cannot be bypassed by omitting the field (or when
+  //    the device fails to report GPS).
+  if (
+    !location ||
+    !Number.isFinite(location.latitude) ||
+    !Number.isFinite(location.longitude)
+  ) {
+    return failure(
+      EarlyCheckoutErrorCode.LOCATION_REJECTED,
+      "A valid location is required to record attendance. Please enable GPS and try again inside the office.",
     );
-    if (!locationResult.ok) {
-      const failureResult = locationResult as { ok: false; code: string; message: string };
-      return failure(
-        EarlyCheckoutErrorCode.LOCATION_REJECTED,
-        failureResult.message,
-      );
-    }
+  }
+
+  const locationResult = validateOfficeLocation(
+    location.latitude,
+    location.longitude,
+    location.accuracy
+  );
+  if (!locationResult.ok) {
+    const failureResult = locationResult as { ok: false; code: string; message: string };
+    return failure(
+      EarlyCheckoutErrorCode.LOCATION_REJECTED,
+      failureResult.message,
+    );
   }
 
   // 4. Load the schedule and confirm today is a working day.

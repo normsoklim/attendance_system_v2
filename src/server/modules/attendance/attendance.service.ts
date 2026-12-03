@@ -437,21 +437,35 @@ export async function scanAttendance(
   }
 
   // 3. Validate the reported GPS location against the single allowed office.
-  if (location) {
-    const locationResult = validateOfficeLocation(
-      location.latitude,
-      location.longitude,
-      location.accuracy
-    );
-    if (!locationResult.ok) {
-      // locationResult is narrowed to the failure variant here
-      const failureResult = locationResult as { ok: false; code: string; message: string };
-      return {
-        success: false,
-        code: ScanErrorCode.LOCATION_REJECTED,
-        message: failureResult.message,
-      };
-    }
+  //    A QR scan MUST carry a location — attendance can only be recorded
+  //    inside the company geofence. A missing/invalid location is rejected so
+  //    the check cannot be bypassed by simply omitting the field.
+  if (
+    !location ||
+    !Number.isFinite(location.latitude) ||
+    !Number.isFinite(location.longitude)
+  ) {
+    return {
+      success: false,
+      code: ScanErrorCode.LOCATION_REJECTED,
+      message:
+        "A valid location is required to record attendance. Please enable GPS and try again inside the office.",
+    };
+  }
+
+  const locationResult = validateOfficeLocation(
+    location.latitude,
+    location.longitude,
+    location.accuracy
+  );
+  if (!locationResult.ok) {
+    // locationResult is narrowed to the failure variant here
+    const failureResult = locationResult as { ok: false; code: string; message: string };
+    return {
+      success: false,
+      code: ScanErrorCode.LOCATION_REJECTED,
+      message: failureResult.message,
+    };
   }
 
   // 3b. Get today's work date in Phnom Penh time

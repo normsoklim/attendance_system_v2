@@ -309,19 +309,32 @@ export async function recordFaceAttendance(
   }
 
   // 3. Validate the reported GPS location against the single allowed office.
-  if (input.location) {
-    const locationResult = validateOfficeLocation(
-      input.location.latitude,
-      input.location.longitude,
-      input.location.accuracy
+  //    A face scan MUST carry a location — attendance can only be recorded
+  //    inside the company geofence. A missing/invalid location is rejected so
+  //    the check cannot be bypassed by omitting the field (or when the device
+  //    fails to report GPS).
+  if (
+    !input.location ||
+    !Number.isFinite(input.location.latitude) ||
+    !Number.isFinite(input.location.longitude)
+  ) {
+    return failure(
+      FaceAttendanceErrorCode.LOCATION_REJECTED,
+      "A valid location is required to record attendance. Please enable GPS and try again inside the office.",
     );
-    if (!locationResult.ok) {
-      const failureResult = locationResult as { ok: false; code: string; message: string };
-      return failure(
-        FaceAttendanceErrorCode.LOCATION_REJECTED,
-        failureResult.message,
-      );
-    }
+  }
+
+  const locationResult = validateOfficeLocation(
+    input.location.latitude,
+    input.location.longitude,
+    input.location.accuracy
+  );
+  if (!locationResult.ok) {
+    const failureResult = locationResult as { ok: false; code: string; message: string };
+    return failure(
+      FaceAttendanceErrorCode.LOCATION_REJECTED,
+      failureResult.message,
+    );
   }
 
   // 4. Verify the live descriptor against the enrolled template (1:1).
