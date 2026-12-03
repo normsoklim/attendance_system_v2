@@ -20,6 +20,7 @@ import {
 import { SESSION_COOKIE_KEY, SESSION_TTL_SECONDS } from "@/app/lib/session";
 import { isPrivilegedRole } from "@/shared/navigation";
 import { loginBlockedMessage } from "@/server/modules/auth/employmentStatus";
+import { findUserByNameOrderInsensitive } from "@/server/modules/auth/nameMatch";
 
 export const dynamic = "force-dynamic";
 
@@ -190,6 +191,26 @@ export async function GET(request: NextRequest) {
         user = await prisma.user.update({
           where: { id: byEmail.id },
           data: { googleId: googleUser.id, emailVerified: true },
+          include: { profile: true, userRoles: { include: { role: true } } },
+        });
+      }
+    }
+
+    // 4a-2) Still nothing — maybe the same person signed up earlier with a
+    //        different provider (e.g. Telegram) and reported their name in a
+    //        different order ("Lim Saifudine" vs "Saifudine Lim"). Link the
+    //        existing account by an order-insensitive name match instead of
+    //        creating a duplicate. The Google email is only copied over when the
+    //        existing account has none, to avoid clobbering a different address.
+    if (!user) {
+      const byName = await findUserByNameOrderInsensitive(googleUser.fullName);
+      if (byName) {
+        user = await prisma.user.update({
+          where: { id: byName.id },
+          data: {
+            googleId: googleUser.id,
+            emailVerified: true,
+          },
           include: { profile: true, userRoles: { include: { role: true } } },
         });
       }

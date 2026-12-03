@@ -19,6 +19,7 @@ import {
 import { SESSION_COOKIE_KEY, SESSION_TTL_SECONDS } from "@/app/lib/session";
 import { isPrivilegedRole } from "@/shared/navigation";
 import { loginBlockedMessage } from "@/server/modules/auth/employmentStatus";
+import { findUserByNameOrderInsensitive } from "@/server/modules/auth/nameMatch";
 
 export const dynamic = "force-dynamic";
 
@@ -221,12 +222,25 @@ export async function GET(request: NextRequest) {
           name: { equals: fullName, mode: "insensitive" },
         });
       }
-      const match = orConditions.length
+      let match = orConditions.length
         ? await prisma.user.findFirst({
             where: { OR: orConditions },
             include: { profile: true, userRoles: { include: { role: true } } },
           })
         : null;
+
+      // 2a) No exact hit — try an order-insensitive name match so that e.g.
+      //     "Lim Saifudine" (Telegram) links to "Saifudine Lim" (Google).
+      if (!match && fullName) {
+        const byName = await findUserByNameOrderInsensitive(fullName);
+        if (byName) {
+          match = await prisma.user.findUnique({
+            where: { id: byName.id },
+            include: { profile: true, userRoles: { include: { role: true } } },
+          });
+        }
+      }
+
       if (match) {
         console.log(
           "[telegram][callback] linking existing user by username/name:",
