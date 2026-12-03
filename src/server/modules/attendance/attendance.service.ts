@@ -19,6 +19,10 @@ import { calculateAttendanceStatus } from "@/server/modules/attendance/attendanc
 import { sendAttendanceTelegramAlert } from "@/server/integrations/telegram";
 import { validateOfficeLocation } from "@/server/modules/attendance/utils/office-location";
 import { getEventLateAfterMinutes } from "@/server/modules/attendance/utils/attendanceData";
+import {
+  formatPhnomPenhDate,
+  formatPhnomPenhTime,
+} from "@/server/modules/attendance/utils/phnomPenhTime";
 
 /** Result of a successful scan. */
 export interface ScanResult {
@@ -643,13 +647,20 @@ export async function scanAttendance(
       [AttendanceEventType.AFTERNOON_IN]: "afternoonIn",
       [AttendanceEventType.END_OF_DAY_OUT]: "endOut",
     };
+    // Make it explicit that this scan came from a QR code and whether it was a
+    // check-in or check-out, e.g. "QR check-in · On Time".
+    const isCheckOut =
+      result.eventType === AttendanceEventType.LUNCH_OUT ||
+      result.eventType === AttendanceEventType.END_OF_DAY_OUT;
+    const qrNote = `QR ${isCheckOut ? "check-out" : "check-in"} · ${message}`;
     sendAttendanceTelegramAlert({
       action: actionMap[result.eventType],
       staffName: user.name,
-      time: scannedAt.toISOString(),
-      date: getPhnomPenhDateString(),
+      time: formatPhnomPenhTime(scannedAt),
+      date: formatPhnomPenhDate(scannedAt),
       status: result.status,
-      note: message,
+      note: qrNote,
+      source: "qr",
     }).catch((err) => {
       console.error("[attendance] Telegram notification failed:", err);
     });
