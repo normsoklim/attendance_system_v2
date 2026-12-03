@@ -653,7 +653,7 @@ export default function AttendanceHistoryPage({
   function buildReport(granularity: ReportGranularity, scope: ReportScope) {
     const reportStaff = scope === "all" ? snapshot.staff : selectedStaff ? [selectedStaff] : [];
     const reportRows: ReportRow[] = [];
-    const totals: ReportTotals = { present: 0, late: 0, absent: 0, permission: 0, expected: 0, rate: 0 };
+    const totals: ReportTotals = { present: 0, late: 0, absent: 0, permission: 0, expected: 0, rate: 0, workingMinutes: 0 };
 
     groupDates(datesBetween(exportFrom, exportTo), granularity).forEach((bucket) => {
       reportStaff.forEach((staff) => {
@@ -661,6 +661,7 @@ export default function AttendanceHistoryPage({
         let late = 0;
         let absent = 0;
         let permission = 0;
+        let workingMinutes = 0;
 
         bucket.dates.forEach((date) => {
           const record = recordByKey.get(`${staff.id}|${date}`);
@@ -677,6 +678,12 @@ export default function AttendanceHistoryPage({
           else if (status === "late") late += 1;
           else if (status === "absent") absent += 1;
           else if (status === "on_leave") permission += 1;
+
+          // Sum worked time from complete four-scan records only.
+          if (record) {
+            const hours = calculateWorkingHours(record);
+            if (hours.isComplete) workingMinutes += hours.totalMinutes;
+          }
         });
 
         const expected = present + late + absent;
@@ -693,12 +700,14 @@ export default function AttendanceHistoryPage({
           permission,
           expected,
           rate,
+          workingMinutes,
         });
 
         totals.present += present;
         totals.late += late;
         totals.absent += absent;
         totals.permission += permission;
+        totals.workingMinutes += workingMinutes;
       });
     });
 

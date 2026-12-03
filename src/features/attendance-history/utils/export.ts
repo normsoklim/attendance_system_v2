@@ -1,6 +1,8 @@
 // src/features/attendance-history/utils/export.ts
 // Shared export utilities for attendance dashboard and history pages
 
+import { formatWorkingHours } from "@/server/modules/attendance/utils/workingHours";
+
 export type ExportCell = string | number;
 export type ExportRow = ExportCell[];
 
@@ -158,6 +160,8 @@ export type ReportRow = {
   permission: number;
   expected: number;
   rate: number;
+  /** Total worked minutes across the bucket (complete scans only). */
+  workingMinutes: number;
 };
 
 export type ReportTotals = {
@@ -167,6 +171,7 @@ export type ReportTotals = {
   permission: number;
   expected: number;
   rate: number;
+  workingMinutes: number;
 };
 
 export type ReportMeta = {
@@ -187,6 +192,7 @@ export const REPORT_HEADERS = [
   "Permission",
   "Expected",
   "Rate",
+  "Working Hours",
 ];
 
 function reportRowCells(row: ReportRow): ExportRow {
@@ -200,11 +206,12 @@ function reportRowCells(row: ReportRow): ExportRow {
     row.permission,
     row.expected,
     `${row.rate}%`,
+    formatWorkingHours(row.workingMinutes),
   ];
 }
 
 function reportTotalsCells(totals: ReportTotals): ExportRow {
-  return ["TOTAL", "", "", totals.present, totals.late, totals.absent, totals.permission, totals.expected, `${totals.rate}%`];
+  return ["TOTAL", "", "", totals.present, totals.late, totals.absent, totals.permission, totals.expected, `${totals.rate}%`, formatWorkingHours(totals.workingMinutes)];
 }
 
 /** Clean, spreadsheet-friendly CSV with title/meta header and a totals row. */
@@ -273,10 +280,10 @@ export function downloadExcelReport({
   </Styles>`;
 
   const dataRows: ExcelRowSpec[] = [
-    excelRow([excelCell(meta.title, "sTitle", 8)]),
-    excelRow([excelCell(`${meta.groupLabel} · ${meta.rangeLabel}`, "sMeta", 8)]),
-    excelRow([excelCell(`Users: ${meta.usersLabel}`, "sMeta", 8)]),
-    excelRow([excelCell(`Generated: ${meta.generatedAt}`, "sMeta", 8)]),
+    excelRow([excelCell(meta.title, "sTitle", 9)]),
+    excelRow([excelCell(`${meta.groupLabel} · ${meta.rangeLabel}`, "sMeta", 9)]),
+    excelRow([excelCell(`Users: ${meta.usersLabel}`, "sMeta", 9)]),
+    excelRow([excelCell(`Generated: ${meta.generatedAt}`, "sMeta", 9)]),
     excelRow([excelCell("", "sMeta")]),
     excelRow(REPORT_HEADERS.map((header) => excelCell(header, "sHeader"))),
   ];
@@ -296,6 +303,7 @@ export function downloadExcelReport({
       excelCell(cells[6] as ExportCell, numStyle),
       excelCell(cells[7] as ExportCell, numStyle),
       excelCell(cells[8] as ExportCell, numStyle),
+      excelCell(cells[9] as ExportCell, numStyle),
     ]));
   });
 
@@ -309,6 +317,7 @@ export function downloadExcelReport({
     excelCell(totalsCells[6] as ExportCell, "sTotalNum"),
     excelCell(totalsCells[7] as ExportCell, "sTotalNum"),
     excelCell(totalsCells[8] as ExportCell, "sTotalNum"),
+    excelCell(totalsCells[9] as ExportCell, "sTotalNum"),
   ]));
 
   const rowsXml = dataRows.map((row) => {
@@ -336,6 +345,7 @@ export function downloadExcelReport({
           <Column ss:Width="90"/>
           <Column ss:Width="80"/>
           <Column ss:Width="70"/>
+          <Column ss:Width="100"/>
           ${rowsXml}
         </Table>
       </Worksheet>
@@ -389,6 +399,7 @@ export function printReportPdf({
     { label: "Absent", value: totals.absent },
     { label: "Permission", value: totals.permission },
     { label: "Attendance rate", value: `${totals.rate}%` },
+    { label: "Working hours", value: formatWorkingHours(totals.workingMinutes) },
   ]
     .map((item) => `<div class="metric"><strong>${escapeHtml(item.value)}</strong><span>${escapeHtml(item.label)}</span></div>`)
     .join("");
@@ -406,7 +417,7 @@ export function printReportPdf({
           .meta { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin: 16px 0; }
           .meta div { border: 1px solid #d9e2df; padding: 8px; border-radius: 6px; }
           .meta strong { display: block; font-size: 11px; color: #607069; margin-bottom: 3px; }
-          .metrics { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; margin: 14px 0 18px; }
+          .metrics { display: grid; grid-template-columns: repeat(6, 1fr); gap: 8px; margin: 14px 0 18px; }
           .metric { border: 1px solid #d9e2df; border-radius: 8px; padding: 10px; text-align: center; background: #f6faf8; }
           .metric strong { display: block; font-size: 18px; color: #0b6b4f; }
           .metric span { font-size: 11px; color: #607069; }
