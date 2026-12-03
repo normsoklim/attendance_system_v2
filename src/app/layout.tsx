@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { SpeedInsights } from "@vercel/speed-insights/next";
 import "./globals.css";
 import Providers from "./providers";
+import { SpeedInsights } from "@vercel/speed-insights/next";
 
 // Base URL used to build absolute URLs for Open Graph / Twitter card images.
 // Must be an absolute URL (with protocol) so social crawlers can resolve it.
