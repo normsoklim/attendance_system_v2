@@ -71,7 +71,7 @@ const en = {
   "nav.schedule": "Schedule",
   "nav.calendar": "Khmer Calendar",
   "nav.profile": "Profile",
-
+ 
   "sidebar.liveAttendance": "Live attendance",
   "sidebar.onSite": "on site",
   "sidebar.pending": "pending",
@@ -1173,6 +1173,28 @@ const en = {
   "profile.saved": "Profile saved.",
   "profile.networkError": "Network error. Please try again.",
 
+  // ── Appearance ──
+  "appearance.title": "Appearance",
+  "appearance.subtitle": "Personalize the look of the app across the whole system.",
+  "appearance.colorLabel": "Theme color",
+  "appearance.modeLabel": "Mode",
+  "appearance.light": "Light",
+  "appearance.dark": "Dark",
+  "appearance.accent.green": "Green",
+  "appearance.accent.blue": "Blue",
+  "appearance.accent.purple": "Purple",
+  "appearance.accent.rose": "Rose",
+  "appearance.accent.orange": "Orange",
+  "appearance.accent.teal": "Teal",
+  "appearance.customColor": "Custom color",
+  "appearance.backgroundLabel": "Background",
+  "appearance.background.mint": "Mint",
+  "appearance.background.slate": "Slate",
+  "appearance.background.sand": "Sand",
+  "appearance.background.lavender": "Lavender",
+  "appearance.background.rose": "Rose",
+  "appearance.customBackground": "Custom background",
+
   // ── Activity feed ──
   "activity.eyebrow": "Activity",
   "activity.title": "Recent Activity",
@@ -1414,7 +1436,7 @@ const km: Record<keyof typeof en, string> = {
   "nav.schedule": "កាលវិភាគ",
   "nav.calendar": "ប្រតិទិនខ្មែរ",
   "nav.profile": "ប្រវត្តិរូប",
-
+ 
   "sidebar.liveAttendance": "វត្តមានផ្ទាល់",
   "sidebar.onSite": "នៅនឹងកន្លែង",
   "sidebar.pending": "រង់ចាំ",
@@ -2511,6 +2533,28 @@ const km: Record<keyof typeof en, string> = {
   "profile.incompleteData": "ការរក្សាទុកប្រវត្តិរូបបានត្រឡប់ទិន្នន័យមិនពេញលេញ។ សូមព្យាយាមម្តងទៀត។",
   "profile.saved": "បានរក្សាទុកប្រវត្តិរូប។",
   "profile.networkError": "កំហុសបណ្តាញ។ សូមព្យាយាមម្តងទៀត។",
+
+  // ── Appearance ──
+  "appearance.title": "រូបរាង",
+  "appearance.subtitle": "កំណត់រូបរាងរបស់កម្មវិធីពេញប្រព័ន្ធ។",
+  "appearance.colorLabel": "ពណ៌ស្បែក",
+  "appearance.modeLabel": "របៀប",
+  "appearance.light": "ភ្លឺ",
+  "appearance.dark": "ងងឹត",
+  "appearance.accent.green": "បៃតង",
+  "appearance.accent.blue": "ខៀវ",
+  "appearance.accent.purple": "ស្វាយ",
+  "appearance.accent.rose": "ផ្កាឈូក",
+  "appearance.accent.orange": "ទឹកក្រូច",
+  "appearance.accent.teal": "តៃល",
+  "appearance.customColor": "ពណ៌ផ្ទាល់ខ្លួន",
+  "appearance.backgroundLabel": "ផ្ទៃខាងក្រោយ",
+  "appearance.background.mint": "ស្មៅ",
+  "appearance.background.slate": "ប្រផេះថ្ម",
+  "appearance.background.sand": "ខ្សាច់",
+  "appearance.background.lavender": "ស្វាយស្រាល",
+  "appearance.background.rose": "ផ្កាឈូកស្រាល",
+  "appearance.customBackground": "ផ្ទៃខាងក្រោយផ្ទាល់ខ្លួន",
 
   "activity.eyebrow": "ស្ថានីយ៍នៅពេលដែល",
   "activity.title": "ស្ថានីយ៍ចុងក្រោយ",

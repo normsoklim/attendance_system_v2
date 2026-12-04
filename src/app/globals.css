@@ -17389,3 +17389,380 @@ body,
   }
 }
 
+/* ══════════════════════════════════════════════════════════════════════
+   ACCENT (LAYOUT) COLOR THEMES
+   The user can pick an accent color from the profile screen. Each accent
+   only re-maps the --company* brand tokens, so every component that
+   already consumes those tokens (buttons, active nav, links, rings,
+   glows, focus states, …) instantly follows the chosen color.
+   "green" is the default baked into :root, so it needs no override.
+   Loaded last so it wins over the base :root / dark theme definitions.
+   ══════════════════════════════════════════════════════════════════════ */
+
+:root[data-accent="blue"] {
+  --company: #1d4ed8;
+  --company-dark: #1e3a8a;
+  --company-light: #3b82f6;
+  --company-glow: rgba(29, 78, 216, 0.15);
+  --company-subtle: rgba(29, 78, 216, 0.06);
+}
+
+:root[data-accent="purple"] {
+  --company: #7c3aed;
+  --company-dark: #5b21b6;
+  --company-light: #8b5cf6;
+  --company-glow: rgba(124, 58, 237, 0.15);
+  --company-subtle: rgba(124, 58, 237, 0.06);
+}
+
+:root[data-accent="rose"] {
+  --company: #e11d48;
+  --company-dark: #9f1239;
+  --company-light: #f43f5e;
+  --company-glow: rgba(225, 29, 72, 0.15);
+  --company-subtle: rgba(225, 29, 72, 0.06);
+}
+
+:root[data-accent="orange"] {
+  --company: #ea580c;
+  --company-dark: #9a3412;
+  --company-light: #f97316;
+  --company-glow: rgba(234, 88, 12, 0.15);
+  --company-subtle: rgba(234, 88, 12, 0.06);
+}
+
+:root[data-accent="teal"] {
+  --company: #0d9488;
+  --company-dark: #115e59;
+  --company-light: #14b8a6;
+  --company-glow: rgba(13, 148, 136, 0.15);
+  --company-subtle: rgba(13, 148, 136, 0.06);
+}
+
+/* Dark-theme variants — lighter accents that keep contrast on dark surfaces. */
+:root[data-theme="dark"][data-accent="blue"] {
+  --company: #60a5fa;
+  --company-dark: #3b82f6;
+  --company-light: #93c5fd;
+  --company-glow: rgba(96, 165, 250, 0.28);
+  --company-subtle: rgba(96, 165, 250, 0.14);
+}
+
+:root[data-theme="dark"][data-accent="purple"] {
+  --company: #a78bfa;
+  --company-dark: #8b5cf6;
+  --company-light: #c4b5fd;
+  --company-glow: rgba(167, 139, 250, 0.28);
+  --company-subtle: rgba(167, 139, 250, 0.14);
+}
+
+:root[data-theme="dark"][data-accent="rose"] {
+  --company: #fb7185;
+  --company-dark: #f43f5e;
+  --company-light: #fda4af;
+  --company-glow: rgba(251, 113, 133, 0.28);
+  --company-subtle: rgba(251, 113, 133, 0.14);
+}
+
+:root[data-theme="dark"][data-accent="orange"] {
+  --company: #fb923c;
+  --company-dark: #f97316;
+  --company-light: #fdba74;
+  --company-glow: rgba(251, 146, 60, 0.28);
+  --company-subtle: rgba(251, 146, 60, 0.14);
+}
+
+:root[data-theme="dark"][data-accent="teal"] {
+  --company: #2dd4bf;
+  --company-dark: #14b8a6;
+  --company-light: #5eead4;
+  --company-glow: rgba(45, 212, 191, 0.28);
+  --company-subtle: rgba(45, 212, 191, 0.14);
+}
+
+/* ── Appearance picker (profile screen) ─────────────────────────────── */
+.appearance-card {
+  display: grid;
+  gap: 1.1rem;
+}
+
+.appearance-section {
+  display: grid;
+  gap: 0.6rem;
+}
+
+.appearance-section + .appearance-section {
+  padding-top: 1rem;
+  border-top: 1px solid var(--line-light);
+}
+
+.appearance-label {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.appearance-hint {
+  margin: 0;
+  color: var(--muted-light);
+  font-size: 0.78rem;
+  line-height: 1.45;
+}
+
+/* Accent swatches */
+.appearance-swatches {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+}
+
+.appearance-swatch {
+  position: relative;
+  width: 2.5rem;
+  height: 2.5rem;
+  padding: 0;
+  border: 2px solid var(--line);
+  border-radius: 12px;
+  background: var(--swatch, var(--company));
+  cursor: pointer;
+  box-shadow: var(--shadow-sm);
+  transition: transform var(--transition-fast), box-shadow var(--transition-fast),
+    border-color var(--transition-fast);
+}
+
+.appearance-swatch:hover {
+  transform: translateY(-2px);
+  box-shadow: var(--shadow-md);
+}
+
+.appearance-swatch:focus-visible {
+  outline: 2px solid var(--company);
+  outline-offset: 2px;
+}
+
+.appearance-swatch.is-active {
+  border-color: var(--ink);
+  box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--swatch, var(--company));
+}
+
+.appearance-swatch-check {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: #ffffff;
+  filter: drop-shadow(0 1px 1px rgba(0, 0, 0, 0.35));
+}
+
+/* Background swatches are light tints, so use a dark check for contrast. */
+.appearance-swatch-check--dark {
+  color: #0f1e1a;
+  filter: none;
+}
+
+/* Custom color picker swatch — wraps a native <input type="color"> */
+.appearance-swatch--custom {
+  position: relative;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  cursor: pointer;
+  background: conic-gradient(
+    from 0deg,
+    #ef4444,
+    #f59e0b,
+    #10b981,
+    #3b82f6,
+    #8b5cf6,
+    #ef4444
+  );
+}
+
+.appearance-color-input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+  border: none;
+  padding: 0;
+}
+
+.appearance-swatch-custom-icon {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  width: 60%;
+  height: 60%;
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 1.1rem;
+  font-weight: 800;
+  line-height: 1;
+  pointer-events: none;
+}
+
+.appearance-custom-value {
+  margin: 0.1rem 0 0;
+  color: var(--muted);
+  font-size: 0.76rem;
+  font-weight: 600;
+}
+
+.appearance-custom-value strong {
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Light / Dark segmented control */
+.appearance-seg {
+  display: inline-flex;
+  gap: 0.25rem;
+  padding: 0.3rem;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface-2);
+  width: fit-content;
+}
+
+.appearance-seg button {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-height: 2.4rem;
+  padding: 0 1rem;
+  border: none;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 0.84rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background var(--transition-fast), color var(--transition-fast),
+    box-shadow var(--transition-fast);
+}
+
+.appearance-seg button:hover {
+  color: var(--ink);
+}
+
+.appearance-seg button.active {
+  background: var(--surface);
+  color: var(--company);
+  box-shadow: var(--shadow-sm);
+}
+
+:root[data-theme="dark"] .appearance-seg {
+  background: var(--surface-2);
+  border-color: var(--line);
+}
+
+:root[data-theme="dark"] .appearance-seg button.active {
+  background: var(--surface);
+  color: var(--company-light);
+}
+
+:root[data-theme="dark"] .appearance-swatch.is-active {
+  border-color: var(--ink);
+  box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--swatch, var(--company));
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .appearance-swatch,
+  .appearance-seg button {
+    transition: none;
+  }
+
+  .appearance-swatch:hover {
+    transform: none;
+  }
+}
+
+/* ── Background tint themes ───────────────────────────────────────────
+   The main app surfaces are white (light) / near-black (dark). Each
+   background option re-tints those surfaces so the whole page changes
+   mood. "mint" is the default and needs no override. */
+html[data-background="slate"] .app-shell,
+html[data-background="slate"] .main-panel,
+html[data-background="slate"] .main-panel[aria-busy="true"],
+html[data-background="slate"] .system-loader-shell {
+  background: #f4f6fa !important;
+}
+
+html[data-background="sand"] .app-shell,
+html[data-background="sand"] .main-panel,
+html[data-background="sand"] .main-panel[aria-busy="true"],
+html[data-background="sand"] .system-loader-shell {
+  background: #faf6ef !important;
+}
+
+html[data-background="lavender"] .app-shell,
+html[data-background="lavender"] .main-panel,
+html[data-background="lavender"] .main-panel[aria-busy="true"],
+html[data-background="lavender"] .system-loader-shell {
+  background: #f6f3fb !important;
+}
+
+html[data-background="rose"] .app-shell,
+html[data-background="rose"] .main-panel,
+html[data-background="rose"] .main-panel[aria-busy="true"],
+html[data-background="rose"] .system-loader-shell {
+  background: #fbf3f6 !important;
+}
+
+/* Dark-theme background tints */
+html[data-theme="dark"][data-background="slate"] .app-shell,
+html[data-theme="dark"][data-background="slate"] .main-panel,
+html[data-theme="dark"][data-background="slate"] .main-panel[aria-busy="true"],
+html[data-theme="dark"][data-background="slate"] .system-loader-shell {
+  background: #0f1620 !important;
+}
+
+html[data-theme="dark"][data-background="sand"] .app-shell,
+html[data-theme="dark"][data-background="sand"] .main-panel,
+html[data-theme="dark"][data-background="sand"] .main-panel[aria-busy="true"],
+html[data-theme="dark"][data-background="sand"] .system-loader-shell {
+  background: #16130f !important;
+}
+
+html[data-theme="dark"][data-background="lavender"] .app-shell,
+html[data-theme="dark"][data-background="lavender"] .main-panel,
+html[data-theme="dark"][data-background="lavender"] .main-panel[aria-busy="true"],
+html[data-theme="dark"][data-background="lavender"] .system-loader-shell {
+  background: #141220 !important;
+}
+
+html[data-theme="dark"][data-background="rose"] .app-shell,
+html[data-theme="dark"][data-background="rose"] .main-panel,
+html[data-theme="dark"][data-background="rose"] .main-panel[aria-busy="true"],
+html[data-theme="dark"][data-background="rose"] .system-loader-shell {
+  background: #1a1216 !important;
+}
+
+/* Also tint the login + loading backdrops to match the chosen background. */
+html[data-background="slate"] .login-shell { background: #f4f6fa !important; }
+html[data-background="sand"] .login-shell { background: #faf6ef !important; }
+html[data-background="lavender"] .login-shell { background: #f6f3fb !important; }
+html[data-background="rose"] .login-shell { background: #fbf3f6 !important; }
+
+html[data-theme="dark"][data-background="slate"] .login-shell { background: #0f1620 !important; }
+html[data-theme="dark"][data-background="sand"] .login-shell { background: #16130f !important; }
+html[data-theme="dark"][data-background="lavender"] .login-shell { background: #141220 !important; }
+html[data-theme="dark"][data-background="rose"] .login-shell { background: #1a1216 !important; }
+
+/* Custom background color — overrides every preset via the --app-bg variable. */
+html[data-custom-background="true"] .app-shell,
+html[data-custom-background="true"] .main-panel,
+html[data-custom-background="true"] .main-panel[aria-busy="true"],
+html[data-custom-background="true"] .system-loader-shell,
+html[data-custom-background="true"] .login-shell {
+  background: var(--app-bg) !important;
+}
+
