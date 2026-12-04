@@ -16,7 +16,7 @@ import {
 } from "@/server/modules/attendance/attendance-validation";
 import { validateAttendanceToken } from "@/server/modules/attendance/attendance-token.service";
 import { calculateAttendanceStatus } from "@/server/modules/attendance/attendance-status";
-import { sendAttendanceTelegramAlert } from "@/server/integrations/telegram";
+import { sendAttendanceAlert } from "@/server/integrations/notifications";
 import { validateOfficeLocation } from "@/server/modules/attendance/utils/office-location";
 import { getEventLateAfterMinutes } from "@/server/modules/attendance/utils/attendanceData";
 import {
@@ -667,7 +667,7 @@ export async function scanAttendance(
       result.eventType === AttendanceEventType.LUNCH_OUT ||
       result.eventType === AttendanceEventType.END_OF_DAY_OUT;
     const qrNote = `QR ${isCheckOut ? "check-out" : "check-in"} · ${message}`;
-    sendAttendanceTelegramAlert({
+    sendAttendanceAlert({
       action: actionMap[result.eventType],
       staffName: user.name,
       time: formatPhnomPenhTime(scannedAt),

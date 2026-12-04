@@ -22,7 +22,7 @@ import {
   RoleName,
 } from "@prisma/client";
 import { prisma } from "@/server/database/prisma";
-import { sendAttendanceTelegramAlert } from "@/server/integrations/telegram";
+import { sendAttendanceAlert } from "@/server/integrations/notifications";
 import { verifyFaceDescriptor } from "@/lib/face/recognition";
 import { FACE_DESCRIPTOR_DIMENSIONS } from "@/lib/face/recognition";
 import { calculateMobileAttendanceStatus } from "./attendance-status";
@@ -601,7 +601,7 @@ export async function recordFaceAttendance(
       });
 
       const label = ATTENDANCE_ACTION_LABELS[result.event.eventType];
-      sendAttendanceTelegramAlert({
+      sendAttendanceAlert({
         action: mapEventTypeToTelegramAction(result.event.eventType),
         staffName: user.name,
         time: formatPhnomPenhTime(result.event.scannedAt),

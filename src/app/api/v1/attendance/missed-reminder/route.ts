@@ -35,6 +35,10 @@ import {
   sendAttendanceQrTelegram,
   sendTelegramMessage,
 } from "@/server/integrations/telegram";
+import {
+  isTeamsEnabled,
+  sendAttendanceReminderTeams,
+} from "@/server/integrations/teams";
 import { isKhmerNonWorkingHoliday } from "@/server/modules/attendance/utils/attendanceData";
 import {
   getOrCreatePermanentCheckInCheckOutTokens,
@@ -243,13 +247,27 @@ async function runReminders() {
     const telegramChatId = user.telegramChatId || user.telegramId;
     const hasTelegram = user.telegramRemindersEnabled && Boolean(telegramChatId);
 
-    if (!hasTelegram) {
+    // Microsoft Teams 1:1 reminders use the Bot Framework conversation id +
+    // service URL captured when the employee connected the Teams bot.
+    const hasTeams =
+      isTeamsEnabled() &&
+      user.teamsRemindersEnabled &&
+      Boolean(user.teamsConversationId && user.teamsServiceUrl);
+
+    if (!hasTelegram && !hasTeams) {
       unlinked.push(user.name);
     }
 
     for (const entry of remindable) {
       const channels: string[] = [];
       const label = EVENT_LABELS[entry.eventType];
+      // Check-in events (morning / afternoon) map to "check-in", the rest to
+      // "check-out". Used by both the Telegram and Teams one-tap button.
+      const intent: "check-in" | "check-out" =
+        entry.eventType === AttendanceEventType.MORNING_IN ||
+        entry.eventType === AttendanceEventType.AFTERNOON_IN
+          ? "check-in"
+          : "check-out";
 
       // Render the QR that matches the missed event's category, so both the
       // email and the Telegram reminder can include the scannable code. The same
@@ -296,13 +314,6 @@ async function runReminders() {
       // their phone. Delivery is all-or-nothing per event: the QR is only sent
       // when the text reminder was accepted, and the run is logged once.
       if (hasTelegram && !alreadySent.has(`${entry.eventType}:TELEGRAM`)) {
-        // The reminder carries a one-tap Check in / Check out button. Check-in
-        // events (morning / afternoon) map to "check-in", the rest to "check-out".
-        const intent: "check-in" | "check-out" =
-          entry.eventType === AttendanceEventType.MORNING_IN ||
-          entry.eventType === AttendanceEventType.AFTERNOON_IN
-            ? "check-in"
-            : "check-out";
         // Single message: the scannable QR image AND the one-tap Check in / out
         // button together, so the employee can either scan or tap in the same card.
         const ok = await sendAttendanceQrTelegram({
@@ -339,6 +350,46 @@ async function runReminders() {
         }
       }
 
+      // --- Microsoft Teams direct message reminder (Adaptive Card) ---
+      // Teams receives the same reminder with a one-tap Check in / Check out
+      // button. Unlike Telegram, the QR image is not attached: the employee
+      // records the event with the card button or opens the app.
+      if (hasTeams && !alreadySent.has(`${entry.eventType}:TEAMS`)) {
+        const ok = await sendAttendanceReminderTeams({
+          conversationId: user.teamsConversationId as string,
+          serviceUrl: user.teamsServiceUrl as string,
+          staffName: user.name,
+          eventTypeLabel: label,
+          date: prettyDate,
+          appUrl,
+          userId: user.id,
+          intent,
+        });
+
+        if (ok) {
+          channels.push("teams");
+          await prisma.attendanceReminderLog
+            .create({
+              data: {
+                userId: user.id,
+                workDate,
+                eventType: entry.eventType,
+                channel: "TEAMS",
+              },
+            })
+            .catch(() => {}); // unique race: ignore
+        } else {
+          // Delivery failed (bot removed / stale conversation reference). Flag
+          // the connection so an admin can review it.
+          await prisma.user
+            .update({
+              where: { id: user.id },
+              data: { teamsReviewNeeded: true },
+            })
+            .catch(() => {});
+        }
+      }
+
       if (channels.length > 0) {
         reminded++;
         details.push({ userId: user.id, name: user.name, event: entry.eventType, channels });
@@ -349,15 +400,15 @@ async function runReminders() {
   // Phase 4 — report unlinked employees to Admin/HR via the reminder bot's
   // office chat (best-effort; never fails the run). This is the management view
   // of every employee who forgot an event and could not be reached because they
-  // have not connected the reminder bot yet.
+  // have not connected Telegram or Microsoft Teams yet.
   if (unlinked.length > 0) {
     const uniqueNames = Array.from(new Set(unlinked));
     const lines = [
       `⚠️ <b>Attendance reminders not delivered</b>`,
       `<blockquote>${uniqueNames
-        .map((n) => `👤 ${n} — Telegram: not connected`)
+        .map((n) => `👤 ${n} — Telegram/Teams: not connected`)
         .join("\n")}</blockquote>`,
-      `These employees missed an attendance event but have not connected Telegram.`,
+      `These employees missed an attendance event but have not connected Telegram or Microsoft Teams.`,
     ];
     try {
       await sendTelegramMessage("reminder", lines.join("\n"), { silent: true });

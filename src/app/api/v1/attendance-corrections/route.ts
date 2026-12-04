@@ -6,9 +6,9 @@ import { applyCorrection } from "@/server/modules/attendance-corrections/applyCo
 import { validateCorrectionInput } from "@/server/modules/attendance-corrections/validation";
 import { prisma } from "@/server/database/prisma";
 import {
-  sendCorrectionReviewTelegramAlert,
-  sendCorrectionTelegramAlert,
-} from "@/server/integrations/telegram";
+  sendCorrectionAlert,
+  sendCorrectionReviewAlert,
+} from "@/server/integrations/notifications";
 
 export const dynamic = "force-dynamic";
 
@@ -109,12 +109,13 @@ export async function POST(request: Request) {
       return jsonError("A pending correction already exists for this date.", 409);
     }
 
-    // Notify Telegram (best-effort — never fail the save if Telegram is down). Only the
-    // request that actually inserted the row reaches here, so a duplicate submission
-    // never sends a second message. The leave-bot only polls for the button taps and
-    // does NOT post the alert (EXTERNAL_SEND_ALERTS=0), so this is the single message.
+    // Notify Telegram + Teams (best-effort — never fail the save if a channel is
+    // down). Only the request that actually inserted the row reaches here, so a
+    // duplicate submission never sends a second message. The leave-bot only
+    // polls for the button taps and does NOT post the alert
+    // (EXTERNAL_SEND_ALERTS=0), so this is the single message.
     try {
-      await sendCorrectionTelegramAlert({
+      await sendCorrectionAlert({
         id,
         staffName: staff.profile?.name || staff.name,
         date,
@@ -125,7 +126,7 @@ export async function POST(request: Request) {
         reason,
       });
     } catch (notifyError) {
-      console.error("[attendance-corrections] Telegram notify failed:", notifyError);
+      console.error("[attendance-corrections] notification failed:", notifyError);
     }
 
     const { corrections } = await correctionSnapshot();
@@ -188,7 +189,7 @@ export async function PATCH(request: Request) {
       WHERE id = ${body.id}
     `;
 
-    // Notify Telegram of the review outcome (approved / rejected).
+    // Notify Telegram + Teams of the review outcome (approved / rejected).
     try {
       const reviewed = await prisma.$queryRaw<Array<{
         date: Date;
@@ -224,7 +225,7 @@ export async function PATCH(request: Request) {
           day: "2-digit",
         });
 
-        await sendCorrectionReviewTelegramAlert({
+        await sendCorrectionReviewAlert({
           staffName: row.staffName || row.userName || "Staff",
           date: dateFmt.format(row.date),
           requestedCheckIn: row.requestedCheckIn ? timeFmt.format(row.requestedCheckIn) : undefined,
@@ -238,7 +239,7 @@ export async function PATCH(request: Request) {
         });
       }
     } catch (notifyError) {
-      console.error("[attendance-corrections] review Telegram notify failed:", notifyError);
+      console.error("[attendance-corrections] review notification failed:", notifyError);
     }
 
     const { corrections } = await correctionSnapshot();

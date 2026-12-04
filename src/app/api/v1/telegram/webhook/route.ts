@@ -13,8 +13,7 @@
 // TELEGRAM_WEBHOOK_SECRET.
 
 import { prisma } from "@/server/database/prisma";
-import { dateOnly, toClientLeaveType, toPrismaLeaveStatus } from "@/server/modules/permissions/permissionData";
-import { applyCorrection } from "@/server/modules/attendance-corrections/applyCorrection";
+import { reviewAttendanceCorrection, reviewPermissionRequest } from "@/server/modules/chat-actions/review.service";
 import { buildCorrectionMessage, buildPermissionMessage } from "@/server/integrations/telegram/telegram.message";
 import {
   answerTelegramCallback,
@@ -25,7 +24,6 @@ import {
 } from "@/server/integrations/telegram/telegram.client";
 import { consumeTelegramLinkToken } from "@/server/modules/auth/telegramLink";
 import { recordTelegramAttendance } from "@/server/modules/attendance/telegram-attendance.service";
-import type { PermissionStatus } from "@/shared/types";
 
 export const dynamic = "force-dynamic";
 
@@ -58,19 +56,6 @@ function actorLabel(from: TelegramUser) {
   return [from.first_name, from.last_name].filter(Boolean).join(" ") || from.username || "Boss/HR";
 }
 
-const timeFmt = new Intl.DateTimeFormat("en-US", {
-  timeZone: "Asia/Phnom_Penh",
-  hour: "2-digit",
-  minute: "2-digit",
-  hourCycle: "h23",
-});
-const dateFmt = new Intl.DateTimeFormat("en-CA", {
-  timeZone: "Asia/Phnom_Penh",
-  year: "numeric",
-  month: "2-digit",
-  day: "2-digit",
-});
-
 /**
  * Handle a `/start <token>` deep-link message (Phase 1 — account connection).
  *
@@ -100,11 +85,11 @@ async function handleStartMessage(message: TelegramMessage) {
   const token = match[1];
   const result = await consumeTelegramLinkToken(token);
 
-  if (!result.ok) {
+  if (result.ok === false) {
     await sendTelegramDirectMessage(
       "reminder",
       chatId,
-      `⚠️ Could not connect: ${(result as { error: string }).error}\n\nPlease generate a new link in FaceAttend and try again.`,
+      `⚠️ Could not connect: ${result.error}\n\nPlease generate a new link in FaceAttend and try again.`,
     );
     return;
   }
@@ -138,39 +123,14 @@ async function handlePermission(
   action: "approve" | "reject",
   id: string,
 ) {
-  const status: PermissionStatus = action === "approve" ? "approved" : "rejected";
-
-  const existing = await prisma.leaveRequest.findUnique({ where: { id } });
-  if (!existing) return answerTelegramCallback(bot, callback.id, "Request not found.");
-  if (existing.status !== "PENDING") return answerTelegramCallback(bot, callback.id, "This request was already reviewed.");
-
   const actorName = actorLabel(callback.from);
-  const reviewed = await prisma.leaveRequest.update({
-    where: { id },
-    data: {
-      status: toPrismaLeaveStatus(status),
-      reviewedBy: actorName,
-      reviewedAt: new Date(),
-      readAt: existing.readAt || new Date(),
-    },
-    include: { user: { include: { profile: true } } },
-  });
+  const result = await reviewPermissionRequest({ id, action, actorName });
+  if (result.ok === false) return answerTelegramCallback(bot, callback.id, result.error);
 
-  await answerTelegramCallback(bot, callback.id, status === "approved" ? "Approved ✅" : "Rejected ⛔️");
+  await answerTelegramCallback(bot, callback.id, action === "approve" ? "Approved ✅" : "Rejected ⛔️");
 
   if (callback.message) {
-    const text = buildPermissionMessage({
-      id,
-      staffName: reviewed.user.profile?.name || reviewed.user.name,
-      leaveType: toClientLeaveType(reviewed.type),
-      days: reviewed.days,
-      fromDate: dateOnly(reviewed.startDate),
-      toDate: dateOnly(reviewed.endDate),
-      returnDate: reviewed.returnDate ? dateOnly(reviewed.returnDate) : undefined,
-      reason: reviewed.reason,
-      status,
-      reviewedBy: actorName,
-    });
+    const text = buildPermissionMessage(result.card);
     await editTelegramMessage(bot, String(callback.message.chat.id), callback.message.message_id, text);
   }
 }
@@ -182,68 +142,15 @@ async function handleCorrection(
   action: "approve" | "reject",
   id: string,
 ) {
-  const status = action === "approve" ? "approved" : "rejected";
-
-  const existing = await prisma.$queryRaw<Array<{ status: string }>>`
-    SELECT status FROM "AttendanceCorrection" WHERE id = ${id} LIMIT 1
-  `;
-  if (!existing[0]) return answerTelegramCallback(bot, callback.id, "Request not found.");
-  if (existing[0].status !== "PENDING") return answerTelegramCallback(bot, callback.id, "This request was already reviewed.");
-
   const actorName = actorLabel(callback.from);
+  const result = await reviewAttendanceCorrection({ id, action, actorName });
+  if (result.ok === false) return answerTelegramCallback(bot, callback.id, result.error);
 
-  // Approving applies the correction to the Attendance table first.
-  if (status === "approved") {
-    const applied = await applyCorrection({ id, actorName });
-    if (applied) return answerTelegramCallback(bot, callback.id, applied.error);
-  }
-
-  await prisma.$executeRaw`
-    UPDATE "AttendanceCorrection"
-    SET
-      status = ${status.toUpperCase()}::"CorrectionStatus",
-      "reviewedBy" = ${actorName},
-      "reviewedAt" = NOW(),
-      "updatedAt" = NOW()
-    WHERE id = ${id}
-  `;
-
-  await answerTelegramCallback(bot, callback.id, status === "approved" ? "Approved ✅" : "Rejected ⛔️");
+  await answerTelegramCallback(bot, callback.id, action === "approve" ? "Approved ✅" : "Rejected ⛔️");
 
   if (callback.message) {
-    const rows = await prisma.$queryRaw<Array<{
-      date: Date;
-      requestedCheckIn: Date | null;
-      requestedLunchOut: Date | null;
-      requestedAfternoonIn: Date | null;
-      requestedCheckOut: Date | null;
-      reason: string;
-      staffName: string | null;
-      userName: string | null;
-    }>>`
-      SELECT c.date, c."requestedCheckIn", c."requestedLunchOut", c."requestedAfternoonIn", c."requestedCheckOut", c.reason,
-             p.name AS "staffName", u.name AS "userName"
-      FROM "AttendanceCorrection" c
-      JOIN "User" u ON u.id = c."userId"
-      LEFT JOIN "Profile" p ON p."userId" = c."userId"
-      WHERE c.id = ${id}
-      LIMIT 1
-    `;
-    const row = rows[0];
-    if (row) {
-      const text = buildCorrectionMessage({
-        staffName: row.staffName || row.userName || "Staff",
-        date: dateFmt.format(row.date),
-        requestedCheckIn: row.requestedCheckIn ? timeFmt.format(row.requestedCheckIn) : undefined,
-        requestedLunchOut: row.requestedLunchOut ? timeFmt.format(row.requestedLunchOut) : undefined,
-        requestedAfternoonIn: row.requestedAfternoonIn ? timeFmt.format(row.requestedAfternoonIn) : undefined,
-        requestedCheckOut: row.requestedCheckOut ? timeFmt.format(row.requestedCheckOut) : undefined,
-        reason: row.reason,
-        status,
-        reviewedBy: actorName,
-      });
-      await editTelegramMessage(bot, String(callback.message.chat.id), callback.message.message_id, text);
-    }
+    const text = buildCorrectionMessage(result.card);
+    await editTelegramMessage(bot, String(callback.message.chat.id), callback.message.message_id, text);
   }
 }
 
@@ -280,7 +187,7 @@ async function handleTelegramAttendance(
     return;
   }
 
-  const result = await recordTelegramAttendance({ employeeId: userId, intent });
+  const result = await recordTelegramAttendance({ employeeId: userId, intent, origin: "telegram" });
 
   const answerText = result.success
     ? result.message

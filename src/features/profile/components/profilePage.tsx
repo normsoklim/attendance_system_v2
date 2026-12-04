@@ -9,6 +9,7 @@ import type { EmployeeType, EmploymentStatus, SessionUser, UserProfile } from "@
 import { getRoleLabel } from "@/app/lib/rbac";
 import { useLanguage } from "@/app/lib/language-context";
 import TelegramConnectCard from "./TelegramConnectCard";
+import TeamsConnectCard from "./TeamsConnectCard";
 import AppearanceCard from "./AppearanceCard";
 import { formatDateDisplay } from "@/lib/format/dates";
 import GlobalLoading from "@/components/layout/global-loading";
@@ -375,6 +376,8 @@ export default function ProfilePage({
       <AppearanceCard />
 
       <TelegramConnectCard />
+
+      <TeamsConnectCard />
     </section>
   );
 }

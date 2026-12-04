@@ -1,0 +1,589 @@
+// src/server/integrations/teams/teams.card.ts
+//
+// Adaptive Card builders for Microsoft Teams. The content mirrors the Telegram
+// message builders (same icons, labels, dates and facts) but uses Adaptive Card
+// 1.5 JSON so Teams renders a native card with Approve / Reject buttons.
+//
+// User-controlled values are placed in FactSet values or escaped before being
+// interpolated into a TextBlock, so a staff name / reason cannot break the card
+// layout or inject markdown links.
+
+import {
+  LEAVE_TYPE_LABELS,
+  type AttendanceAction,
+  type AttendanceLocation,
+  type LeaveType,
+} from "@/shared/types";
+import type {
+  AttendanceSource,
+  AttendanceTeamsMessage,
+  CorrectionTeamsMessage,
+  PermissionTeamsMessage,
+} from "./teams.types";
+
+type CardElement = Record<string, unknown>;
+type CardAction = Record<string, unknown>;
+
+export type TeamsAdaptiveCard = {
+  $schema: string;
+  type: "AdaptiveCard";
+  version: string;
+  body: CardElement[];
+  actions?: CardAction[];
+  msteams?: Record<string, unknown>;
+  fallbackText?: string;
+  speak?: string;
+};
+
+/** Extra button attached to the attendance reminder card. */
+export type TeamsAttendanceAction = {
+  userId: string;
+  intent: "check-in" | "check-out";
+};
+
+const ACTION_META: Record<AttendanceAction, { icon: string; label: string }> = {
+  morningIn: { icon: "🌅", label: "Morning Check-In" },
+  lunchOut: { icon: "🍽️", label: "Lunch Check-Out" },
+  afternoonIn: { icon: "☀️", label: "Afternoon Check-In" },
+  endOut: { icon: "🌙", label: "End-of-Day Check-Out" },
+};
+
+const STATUS_META: Record<string, { icon: string; label: string; color: string }> = {
+  present: { icon: "🟢", label: "Present", color: "Good" },
+  late: { icon: "🟡", label: "Late", color: "Warning" },
+  early: { icon: "🟠", label: "Early check-out", color: "Warning" },
+  absent: { icon: "🔴", label: "Absent", color: "Attention" },
+  incomplete: { icon: "⚪️", label: "Incomplete", color: "Default" },
+  permission: { icon: "🔵", label: "Permission", color: "Accent" },
+  "joined event": { icon: "🔵", label: "Joined event", color: "Accent" },
+  "half day": { icon: "🟡", label: "Half day", color: "Warning" },
+};
+
+const SOURCE_META: Record<AttendanceSource, { icon: string; label: string }> = {
+  face: { icon: "🤳", label: "Face recognition" },
+  gps: { icon: "🛰️", label: "Mobile GPS" },
+  quick: { icon: "⚡", label: "Quick check-in / out" },
+  qr: { icon: "🔳", label: "QR scan" },
+  manual: { icon: "✍️", label: "Manual entry" },
+  auto: { icon: "🤖", label: "Automatic" },
+};
+
+const MONTHS = [
+  "Jan",
+  "Feb",
+  "Mar",
+  "Apr",
+  "May",
+  "Jun",
+  "Jul",
+  "Aug",
+  "Sep",
+  "Oct",
+  "Nov",
+  "Dec",
+];
+
+function textBlock(
+  text: string,
+  options: Record<string, unknown> = {},
+): CardElement {
+  return { type: "TextBlock", text, wrap: true, ...options };
+}
+
+function fact(title: string, value: string) {
+  return { title, value };
+}
+
+function factSet(facts: Array<{ title: string; value: string }>): CardElement {
+  return { type: "FactSet", facts };
+}
+
+function container(items: CardElement[], style?: string): CardElement {
+  return {
+    type: "Container",
+    ...(style ? { style } : {}),
+    items,
+  };
+}
+
+/** Normalise "2026-11-23" to "23 Nov 2026"; other formats are kept as-is. */
+function formatDate(value?: string) {
+  if (!value) return "";
+  const iso = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value.trim());
+  if (!iso) return value.trim();
+  const month = MONTHS[Number(iso[2]) - 1] ?? iso[2];
+  return `${Number(iso[3])} ${month} ${iso[1]}`;
+}
+
+function truncate(value: string | undefined, max = 180) {
+  if (!value) return "";
+  const text = value.trim();
+  if (text.length <= max) return text;
+  return `${text.slice(0, max - 1).trimEnd()}…`;
+}
+
+/**
+ * Escape markdown punctuation in free text rendered inside a TextBlock.
+ * Structured values use FactSet (plain text) and do not need this.
+ */
+function safeText(value: string) {
+  return String(value).replace(/([\\`*_[\]<>~])/g, "\\$1");
+}
+
+function statusMeta(status: string) {
+  const key = status.trim().toLowerCase();
+  return (
+    STATUS_META[key] ?? {
+      icon: "⚪️",
+      label: key.charAt(0).toUpperCase() + key.slice(1),
+      color: "Default",
+    }
+  );
+}
+
+function noteLabel(note?: string) {
+  if (!note) return "";
+  const firstNote = note.replace(/^in-/, "").split(" · ")[0].trim();
+  if (note.includes("out-Early")) return "Early check out";
+  if (firstNote.startsWith("Early check in")) return "Early check in";
+  if (firstNote.toLowerCase() === "on time") return "On Time";
+  return firstNote.replace(/^out-/, "");
+}
+
+function card(body: CardElement[], actions?: CardAction[], fallbackText?: string): TeamsAdaptiveCard {
+  return {
+    $schema: "http://adaptivecards.io/schemas/adaptive-card.json",
+    type: "AdaptiveCard",
+    version: "1.5",
+    body,
+    ...(actions && actions.length > 0 ? { actions } : {}),
+    msteams: { width: "Full" },
+    ...(fallbackText ? { fallbackText } : {}),
+  };
+}
+
+/** A simple informational card used for connection confirmations and errors. */
+export function buildTeamsNoticeCard(
+  title: string,
+  message: string,
+  tone: "good" | "warning" | "attention" | "default" = "default",
+): TeamsAdaptiveCard {
+  const color =
+    tone === "good"
+      ? "Good"
+      : tone === "warning"
+        ? "Warning"
+        : tone === "attention"
+          ? "Attention"
+          : "Default";
+
+  return card(
+    [
+      textBlock(title, { weight: "Bolder", size: "Medium", color }),
+      textBlock(safeText(message), { spacing: "Medium" }),
+    ],
+    undefined,
+    `${title} ${message}`,
+  );
+}
+
+/**
+ * Installation/setup card. Shows the Bot Framework conversation id + service
+ * URL so an administrator can copy them into TEAMS_*_CONVERSATION_ID and
+ * TEAMS_SERVICE_URL.
+ */
+export function buildTeamsSetupCard(params: {
+  conversationId: string;
+  serviceUrl: string;
+  conversationType?: string;
+}): TeamsAdaptiveCard {
+  const personal = params.conversationType === "personal";
+
+  return card(
+    [
+      textBlock("✅ Attendance bot connected to Teams", {
+        weight: "Bolder",
+        size: "Medium",
+        color: "Good",
+      }),
+      textBlock(
+        personal
+          ? "This is your personal chat with the Attendance bot. To receive private check-in / check-out reminders, open Profile → Microsoft Teams Notifications in the Attendance app and send the connect command shown there."
+          : "The bot is installed. Copy the conversation id and service URL below into the matching TEAMS_*_CONVERSATION_ID and TEAMS_SERVICE_URL environment variables, then redeploy.",
+        { spacing: "Medium" },
+      ),
+      container(
+        [
+          textBlock("Conversation ID", { weight: "Bolder", spacing: "Medium" }),
+          textBlock(params.conversationId, {
+            fontType: "Monospace",
+            size: "Small",
+            wrap: true,
+          }),
+          textBlock("Service URL", { weight: "Bolder", spacing: "Medium" }),
+          textBlock(params.serviceUrl, {
+            fontType: "Monospace",
+            size: "Small",
+            wrap: true,
+          }),
+        ],
+        "emphasis",
+      ),
+      textBlock(
+        "Tip: the conversation id is not the Teams channel id. Use the value shown above.",
+        { size: "Small", isSubtle: true, spacing: "Medium" },
+      ),
+    ],
+    undefined,
+    "Attendance bot connected to Teams",
+  );
+}
+
+export function buildAttendanceCard(message: AttendanceTeamsMessage): TeamsAdaptiveCard {
+  const action = ACTION_META[message.action] ?? {
+    icon: "🕒",
+    label: message.action,
+  };
+  const status = message.status ? statusMeta(message.status) : null;
+  const source = message.source ? SOURCE_META[message.source] : null;
+
+  const facts = [fact("👤 Staff", message.staffName)];
+
+  const when = [
+    message.time ? message.time : "",
+    formatDate(message.date),
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  if (when) facts.push(fact("🕒 When", when));
+
+  let note = truncate(noteLabel(message.note), 60);
+  if (status && note.toLowerCase().startsWith(status.label.toLowerCase())) {
+    note = note.slice(status.label.length).replace(/^[\s:·—-]+/, "").trim();
+  }
+
+  if (status) {
+    facts.push(
+      fact(
+        `${status.icon} Status`,
+        note ? `${status.label} · ${note}` : status.label,
+      ),
+    );
+  } else if (note) {
+    facts.push(fact("📝 Note", note));
+  }
+
+  const reason = truncate(message.reason);
+  if (reason) facts.push(fact("💬 Reason", reason));
+
+  const locationRows = buildLocationFacts(message.location);
+  facts.push(...locationRows.facts);
+
+  const body: CardElement[] = [
+    textBlock(`${action.icon} ${action.label}`, {
+      weight: "Bolder",
+      size: "Medium",
+    }),
+    container([factSet(facts)]),
+  ];
+
+  if (locationRows.mapsUrl) {
+    body.push(
+      textBlock(
+        `${locationRows.verified ? "✅ Location verified" : "⚠️ Outside the approved area"}`,
+        {
+          size: "Small",
+          color: locationRows.verified ? "Good" : "Warning",
+          spacing: "Small",
+        },
+      ),
+    );
+  }
+
+  if (source) {
+    body.push(
+      textBlock(`${source.icon} ${source.label}`, {
+        size: "Small",
+        isSubtle: true,
+        spacing: "Medium",
+      }),
+    );
+  }
+
+  return card(
+    body,
+    locationRows.mapsUrl
+      ? [
+          {
+            type: "Action.OpenUrl",
+            title: "Open in Maps",
+            url: locationRows.mapsUrl,
+          },
+        ]
+      : undefined,
+    `${action.label} — ${message.staffName}`,
+  );
+}
+
+function buildLocationFacts(location?: AttendanceLocation): {
+  facts: Array<{ title: string; value: string }>;
+  mapsUrl?: string;
+  verified: boolean;
+} {
+  if (!location) return { facts: [], verified: false };
+
+  const latitude = Number(location.latitude);
+  const longitude = Number(location.longitude);
+  const hasCoordinates = Number.isFinite(latitude) && Number.isFinite(longitude);
+  const name = location.nearestName?.trim();
+  if (!hasCoordinates && !name) return { facts: [], verified: false };
+
+  const details: string[] = [];
+  const distanceM = Number(location.distanceM);
+  if (Number.isFinite(distanceM) && distanceM >= 0) {
+    details.push(`${Math.round(distanceM)} m`);
+  }
+  const accuracyM = Number(location.accuracyM);
+  if (Number.isFinite(accuracyM) && accuracyM >= 0) {
+    details.push(`±${Math.round(accuracyM)} m`);
+  }
+
+  const facts: Array<{ title: string; value: string }> = [
+    fact(
+      "📍 Location",
+      `${name || (hasCoordinates ? "Pinned location" : "Unknown")}${details.length ? ` · ${details.join(" · ")}` : ""}`,
+    ),
+  ];
+
+  return {
+    facts,
+    mapsUrl: hasCoordinates
+      ? `https://www.google.com/maps?q=${latitude},${longitude}`
+      : undefined,
+    verified: location.insideApprovedArea !== false,
+  };
+}
+
+export function buildCorrectionCard(message: CorrectionTeamsMessage): TeamsAdaptiveCard {
+  const facts = [
+    fact("👤 Staff", message.staffName),
+    fact("📅 Date", formatDate(message.date)),
+  ];
+
+  if (message.requestedCheckIn) {
+    facts.push(fact("🌅 Check-in", message.requestedCheckIn));
+  }
+  if (message.requestedLunchOut) {
+    facts.push(fact("🍽️ Lunch out", message.requestedLunchOut));
+  }
+  if (message.requestedAfternoonIn) {
+    facts.push(fact("☀️ Afternoon in", message.requestedAfternoonIn));
+  }
+  if (message.requestedCheckOut) {
+    facts.push(fact("🌙 Check-out", message.requestedCheckOut));
+  }
+
+  const reason = truncate(message.reason);
+  if (reason) facts.push(fact("💬 Reason", reason));
+
+  const reviewed = message.status === "approved" || message.status === "rejected";
+  if (reviewed) {
+    if (message.reviewedBy) facts.push(fact("🧑‍💼 Reviewed by", message.reviewedBy));
+    const comment = truncate(message.managerComment);
+    if (comment) facts.push(fact("📝 Comment", comment));
+  }
+
+  const body: CardElement[] = [
+    textBlock("📝 Attendance Correction", { weight: "Bolder", size: "Medium" }),
+    container([factSet(facts)]),
+  ];
+
+  if (reviewed) {
+    const approved = message.status === "approved";
+    body.push(
+      textBlock(approved ? "✅ Approved" : "⛔️ Rejected", {
+        weight: "Bolder",
+        color: approved ? "Good" : "Attention",
+        spacing: "Medium",
+      }),
+    );
+  } else {
+    body.push(
+      textBlock("⏳ Awaiting review", {
+        isSubtle: true,
+        spacing: "Medium",
+      }),
+    );
+  }
+
+  const actions =
+    !reviewed && message.id
+      ? [
+          {
+            type: "Action.Submit",
+            title: "✅ Approve",
+            style: "positive",
+            data: { action: "approve", scope: "corr", id: message.id },
+          },
+          {
+            type: "Action.Submit",
+            title: "⛔️ Reject",
+            style: "destructive",
+            data: { action: "reject", scope: "corr", id: message.id },
+          },
+        ]
+      : undefined;
+
+  return card(
+    body,
+    actions,
+    `Attendance correction — ${message.staffName} — ${formatDate(message.date)}`,
+  );
+}
+
+export function buildPermissionCard(message: PermissionTeamsMessage): TeamsAdaptiveCard {
+  const leaveType =
+    LEAVE_TYPE_LABELS[message.leaveType as LeaveType] ?? message.leaveType;
+
+  const from = formatDate(message.fromDate);
+  const to = formatDate(message.toDate);
+  const span = from && to && to !== from ? `${from} → ${to}` : from || to;
+
+  const facts = [
+    fact("👤 Staff", message.staffName),
+    fact("🏷️ Type", leaveType),
+    fact(
+      "🗓️ Dates",
+      `${span} · ${message.days} ${message.days === 1 ? "day" : "days"}`,
+    ),
+  ];
+
+  if (message.returnDate) {
+    facts.push(fact("🔁 Return", formatDate(message.returnDate)));
+  }
+
+  const reason = truncate(message.reason);
+  if (reason) facts.push(fact("💬 Reason", reason));
+
+  const reviewed = message.status === "approved" || message.status === "rejected";
+  if (reviewed) {
+    if (message.reviewedBy) facts.push(fact("🧑‍💼 Reviewed by", message.reviewedBy));
+    const comment = truncate(message.managerComment);
+    if (comment) facts.push(fact("📝 Comment", comment));
+  }
+
+  const body: CardElement[] = [
+    textBlock("🌴 Leave Request", { weight: "Bolder", size: "Medium" }),
+    container([factSet(facts)]),
+  ];
+
+  if (reviewed) {
+    const approved = message.status === "approved";
+    body.push(
+      textBlock(approved ? "✅ Approved" : "⛔️ Rejected", {
+        weight: "Bolder",
+        color: approved ? "Good" : "Attention",
+        spacing: "Medium",
+      }),
+    );
+  } else {
+    body.push(
+      textBlock("⏳ Awaiting review", {
+        isSubtle: true,
+        spacing: "Medium",
+      }),
+    );
+  }
+
+  const actions =
+    !reviewed && message.id
+      ? [
+          {
+            type: "Action.Submit",
+            title: "✅ Approve",
+            style: "positive",
+            data: { action: "approve", scope: "perm", id: message.id },
+          },
+          {
+            type: "Action.Submit",
+            title: "⛔️ Reject",
+            style: "destructive",
+            data: { action: "reject", scope: "perm", id: message.id },
+          },
+        ]
+      : undefined;
+
+  return card(
+    body,
+    actions,
+    `Leave request — ${message.staffName} — ${span}`,
+  );
+}
+
+/**
+ * 1:1 attendance reminder card. Includes an Open app button and, when the
+ * linked user id is known, a one-tap Check in / Check out Action.Submit.
+ */
+export function buildAttendanceReminderCard(params: {
+  staffName: string;
+  eventTypeLabel: string;
+  date: string;
+  appUrl?: string;
+  userId?: string;
+  intent?: "check-in" | "check-out";
+}): TeamsAdaptiveCard {
+  const body: CardElement[] = [
+    textBlock("⏰ Attendance Reminder", {
+      weight: "Bolder",
+      size: "Medium",
+      color: "Warning",
+    }),
+    textBlock(
+      `Hi ${safeText(params.staffName)}, you have not recorded your **${safeText(params.eventTypeLabel)}** for ${safeText(params.date)}.`,
+      { spacing: "Medium" },
+    ),
+    textBlock(
+      "Use the button below to record it now, or open the Attendance app.",
+      { isSubtle: true, spacing: "Small" },
+    ),
+  ];
+
+  const actions: CardAction[] = [];
+  if (params.userId && params.intent) {
+    actions.push({
+      type: "Action.Submit",
+      title: params.intent === "check-in" ? "✅ Check in" : "✅ Check out",
+      style: "positive",
+      data: {
+        action: "attendance",
+        intent: params.intent,
+        userId: params.userId,
+      },
+    });
+  }
+  if (params.appUrl) {
+    actions.push({
+      type: "Action.OpenUrl",
+      title: "Open Attendance App",
+      url: params.appUrl,
+    });
+  }
+
+  return card(
+    body,
+    actions,
+    `Attendance reminder — ${params.eventTypeLabel} — ${params.date}`,
+  );
+}
+
+/** Card shown after an attendance reminder button is tapped. */
+export function buildAttendanceResultCard(
+  success: boolean,
+  message: string,
+): TeamsAdaptiveCard {
+  return buildTeamsNoticeCard(
+    success ? "✅ Attendance recorded" : "⚠️ Not recorded",
+    message,
+    success ? "good" : "warning",
+  );
+}

@@ -6,7 +6,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/server/database/prisma";
 import { AttendanceStatus, RoleName, UserRole } from "@prisma/client";
-import { sendAttendanceTelegramAlert } from "@/server/integrations/telegram";
+import { sendAttendanceAlert } from "@/server/integrations/notifications";
 import { isKhmerNonWorkingHoliday } from "@/server/modules/attendance/utils/attendanceData";
 
 export const dynamic = "force-dynamic";
@@ -155,7 +155,7 @@ export async function GET(request: Request) {
           absentCount++;
 
           // Send Telegram notification to admin
-          sendAttendanceTelegramAlert({
+          sendAttendanceAlert({
             action: "morningIn",
             staffName: user.name,
             time: "09:00",
@@ -187,7 +187,7 @@ export async function GET(request: Request) {
       absentCount++;
 
       // Send Telegram notification to admin
-      sendAttendanceTelegramAlert({
+      sendAttendanceAlert({
         action: "morningIn",
         staffName: user.name,
         time: "09:00",

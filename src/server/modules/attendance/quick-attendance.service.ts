@@ -19,7 +19,7 @@ import {
   RoleName,
 } from "@prisma/client";
 import { prisma } from "@/server/database/prisma";
-import { sendAttendanceTelegramAlert } from "@/server/integrations/telegram";
+import { sendAttendanceAlert } from "@/server/integrations/notifications";
 import { calculateAttendanceStatus } from "./attendance-status";
 import {
   ATTENDANCE_ACTION_LABELS,
@@ -460,7 +460,7 @@ export async function recordQuickAttendance(
 
       // 4. Send the Telegram notification after the transaction commits.
       const label = ATTENDANCE_ACTION_LABELS[result.event.eventType];
-      sendAttendanceTelegramAlert({
+      sendAttendanceAlert({
         action: mapEventTypeToTelegramAction(result.event.eventType),
         staffName: user.name,
         time: formatPhnomPenhTime(result.event.scannedAt),

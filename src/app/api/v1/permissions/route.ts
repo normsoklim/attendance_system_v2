@@ -16,7 +16,7 @@ import {
 } from "@/server/modules/permissions/permissionData";
 import { listCorrections } from "@/server/modules/attendance-corrections/correctionData";
 import { WORK_RULES } from "@/server/modules/attendance/utils/attendanceData";
-import { sendPermissionTelegramAlert, sendPermissionReviewTelegramAlert } from "@/server/integrations/telegram";
+import { sendPermissionAlert, sendPermissionReviewAlert } from "@/server/integrations/notifications";
 import type { LeaveType, PermissionStatus } from "@/shared/types";
 import { checkDocumentUpload } from "@/shared/security/file-signature";
 
@@ -257,11 +257,11 @@ export async function POST(request: Request) {
       },
     });
 
-    // Notify Telegram (best-effort — never fail the save if Telegram is down). The
-    // leave-bot only polls for the button taps and does NOT post the alert
-    // (EXTERNAL_SEND_ALERTS=0), so this is the single permission message.
+    // Notify Telegram + Teams (best-effort — never fail the save if a channel is
+    // down). The leave-bot only polls for the button taps and does NOT post the
+    // alert (EXTERNAL_SEND_ALERTS=0), so this is the single permission message.
     try {
-      await sendPermissionTelegramAlert({
+      await sendPermissionAlert({
         id: requestItem.id,
         staffName: staff.profile?.name || staff.name,
         leaveType,
@@ -272,7 +272,7 @@ export async function POST(request: Request) {
         reason,
       });
     } catch (notifyError) {
-      console.error("[permissions] Telegram notify failed:", notifyError);
+      console.error("[permissions] notification failed:", notifyError);
     }
 
     return Response.json({ permission: publicPermission(requestItem), snapshot: await publicSnapshot() });
@@ -333,7 +333,7 @@ export async function PATCH(request: Request) {
       },
     });
 
-    // Notify Telegram of the review outcome (approved / rejected).
+    // Notify Telegram + Teams of the review outcome (approved / rejected).
     if (body.status === "approved" || body.status === "rejected") {
       try {
         const reviewed = await prisma.leaveRequest.findUnique({
@@ -341,7 +341,7 @@ export async function PATCH(request: Request) {
           include: { user: { include: { profile: true } } },
         });
         if (reviewed) {
-          await sendPermissionReviewTelegramAlert({
+          await sendPermissionReviewAlert({
             staffName: reviewed.user.profile?.name || reviewed.user.name,
             leaveType: toClientLeaveType(reviewed.type),
             days: reviewed.days,
@@ -355,7 +355,7 @@ export async function PATCH(request: Request) {
           });
         }
       } catch (notifyError) {
-        console.error("[permissions] review Telegram notify failed:", notifyError);
+        console.error("[permissions] review notification failed:", notifyError);
       }
     }
 

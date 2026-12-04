@@ -35,7 +35,7 @@ import {
   RoleName,
 } from "@prisma/client";
 import { prisma } from "@/server/database/prisma";
-import { sendAttendanceTelegramAlert } from "@/server/integrations/telegram";
+import { sendAttendanceAlert } from "@/server/integrations/notifications";
 import { calculateMobileAttendanceStatus } from "./attendance-status";
 import { calculateWorkingHoursFromEvents } from "./attendance-calculator";
 import {
@@ -438,7 +438,7 @@ export async function runAutoCheckout(): Promise<AutoCheckoutSummary> {
       });
 
       // 11. Notify via Telegram (fire-and-forget; never break the run).
-      sendAttendanceTelegramAlert({
+      sendAttendanceAlert({
         action: "endOut",
         staffName: user.name,
         time: prettyTime,

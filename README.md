@@ -32,6 +32,7 @@
 - 🧑‍💼 **Face recognition** enrollment & check-in (AES-256-GCM encrypted templates)
 - 🛡️ **Active-liveness** anti-spoofing prototype (blink / turn / smile)
 - 🔔 **Telegram alerts** for every check-in and check-out
+- 💬 **Microsoft Teams notifications** (optional): office alerts, Approve/Reject cards, and 1:1 attendance reminders
 - 🗂️ Attendance corrections, permissions & role-based access control
 
 ---
@@ -55,7 +56,7 @@ Keep production and localhost on **separate** environment values.
 
 | Where | What to set |
 |-------|-------------|
-| **Vercel (production)** | Real `DATABASE_URL`, `DIRECT_URL`, `NEXT_PUBLIC_APP_URL`, `FACE_TEMPLATE_ENCRYPTION_KEY`, and Telegram values |
+| **Vercel (production)** | Real `DATABASE_URL`, `DIRECT_URL`, `NEXT_PUBLIC_APP_URL`, `FACE_TEMPLATE_ENCRYPTION_KEY`, Telegram values, and optional Teams values |
 | **Localhost** | A separate test Neon / local Postgres database in `.env` |
 
 > `.env` and `.env.local` are git-ignored. `.env.example` is a template only — never put real tokens, passwords, or secrets there.
@@ -85,6 +86,48 @@ TELEGRAM_CHAT_ID="-1001234567890"
 ```
 
 After deployment, every successful check-in and check-out posts an alert to the group.
+
+### 💬 Microsoft Teams (optional)
+
+Teams runs in parallel with Telegram and is fully gated by `TEAMS_ENABLED`. While it is
+`0` (the default), every Teams send is a no-op and Telegram keeps working exactly as
+before.
+
+1. In **Microsoft Entra ID → App registrations**, create an app and copy the
+   **Application (client) ID**, **Directory (tenant) ID**, and a client secret **Value**
+   into `MICROSOFT_APP_ID`, `MICROSOFT_APP_TENANT_ID`, and `MICROSOFT_APP_PASSWORD`.
+2. In **Azure → Azure Bot**, create a bot using that app registration, set its
+   **Messaging endpoint** to `https://YOUR_HOST/api/v1/teams/webhook`, and enable the
+   **Microsoft Teams** channel.
+3. Deploy with `TEAMS_ENABLED=1`, then install/add the bot to each office team or
+   channel used for alerts. The bot posts a setup card (and logs the values) containing
+   the **Bot Framework conversation ID** and **service URL**.
+4. Copy those values into the matching env vars:
+
+```env
+TEAMS_ENABLED=1
+MICROSOFT_APP_ID="<application-client-id>"
+MICROSOFT_APP_PASSWORD="<client-secret-value>"
+MICROSOFT_APP_TENANT_ID="<directory-tenant-id>"
+
+TEAMS_ATTENDANCE_CONVERSATION_ID="<conversation-id>"
+TEAMS_CORRECTION_CONVERSATION_ID="<conversation-id>"
+TEAMS_PERMISSION_CONVERSATION_ID="<conversation-id>"
+TEAMS_SERVICE_URL="<service-url>"   # optional; shown in the setup card
+```
+
+> The conversation ID is **not** the Teams channel ID. It looks like `a:1...` or
+> `19:...` and is printed by the setup card / server logs after the bot is added.
+
+**1:1 reminders:** each employee opens **Profile → Microsoft Teams Notifications**,
+clicks **Connect Microsoft Teams**, and sends the prefilled `/start <token>` message to
+the bot. The webhook stores their personal Bot Framework conversation reference so the
+reminder scheduler can send private Adaptive Cards with one-tap check-in/check-out.
+
+**Security:** inbound requests are verified with the Bot Framework JWT
+(`issuer=https://api.botframework.com`, `audience=MICROSOFT_APP_ID`, matching
+`serviceurl` claim). `TEAMS_WEBHOOK_SECRET` is only an optional extra header check for
+local/manual testing. Rotate the client secret if it is ever exposed.
 
 ### 🌐 Public app URL (QR codes)
 

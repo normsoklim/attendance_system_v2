@@ -32,6 +32,19 @@ model User {
   // disconnects; the reminder scheduler then skips them even if a telegramId
   // remains from "Login with Telegram". Set back to true on (re)connect.
   telegramRemindersEnabled Boolean                  @default(true)
+
+  // Microsoft Teams bot connection. Captured when the employee sends
+  // "/start <token>" to the Teams bot from their personal chat.
+  teamsConversationId   String?
+  // Bot Framework service URL captured from the incoming activity. Required
+  // for proactive 1:1 reminders; regional and may change over time.
+  teamsServiceUrl       String?
+  teamsUserId           String?
+  teamsTenantId         String?
+  teamsLinkedAt         DateTime?
+  teamsReviewNeeded     Boolean   @default(false)
+  // Master switch for Teams reminders. Mirrors telegramRemindersEnabled.
+  teamsRemindersEnabled Boolean   @default(true)
   // Google account id (sub) linked via Google Sign-In.
   // Used to authenticate the user with "Sign in with Google" without a password.
   googleId                 String?                  @unique
@@ -54,6 +67,7 @@ model User {
   emailVerificationTokens  EmailVerificationToken[]
   attendanceReminders      AttendanceReminderLog[]
   telegramLinkTokens       TelegramLinkToken[]
+  teamsLinkTokens          TeamsLinkToken[]
 
   // Employment lifecycle tracking (see migration 20261127160000_add_user_employee_status).
   // `status` is kept in sync with `statusUpdatedAt` by a database trigger.
@@ -532,6 +546,7 @@ model AttendanceReminderLog {
 enum ReminderChannel {
   EMAIL
   TELEGRAM
+  TEAMS
 }
 
 /// One-time, short-lived token used to link a FaceAttend user account to a
@@ -548,6 +563,25 @@ enum ReminderChannel {
 ///
 /// Tokens expire quickly and are single-use so a leaked link cannot be reused.
 model TelegramLinkToken {
+  id        String   @id @default(cuid())
+  userId    String
+  token     String   @unique
+  expiresAt DateTime
+  used      Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([token])
+  @@index([expiresAt])
+}
+
+/// One-time token used to link a FaceAttend user to a Microsoft Teams personal
+/// chat. Mirrors TelegramLinkToken: the employee opens the Teams bot chat from
+/// their profile, sends "/start <token>", and the Teams webhook stores the
+/// Bot Framework conversation reference on the user.
+model TeamsLinkToken {
   id        String   @id @default(cuid())
   userId    String
   token     String   @unique

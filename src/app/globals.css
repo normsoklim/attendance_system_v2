@@ -613,7 +613,7 @@ table {
   align-items: center;
   justify-content: center;
   padding: 2rem;
-  background: #ffffff !important;
+  background: transparent !important;
   color: var(--ink);
 }
 
@@ -626,6 +626,7 @@ table {
   justify-items: center;
   gap: 1.75rem;
   padding: 2.5rem 2rem;
+  background: transparent;
   isolation: isolate;
   animation: loaderFadeIn 0.4s cubic-bezier(0.16, 1, 0.3, 1);
 }
@@ -4625,7 +4626,7 @@ button.stat-card {
   z-index: 9999;
   display: grid;
   place-items: center;
-  background: rgba(255, 255, 255, 0.85);
+  background: rgba(255, 255, 255, 0.6);
   backdrop-filter: blur(8px);
   -webkit-backdrop-filter: blur(8px);
   transition: opacity 0.25s ease, visibility 0.25s ease;

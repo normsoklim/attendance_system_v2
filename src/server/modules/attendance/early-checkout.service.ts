@@ -21,7 +21,7 @@ import {
   AttendanceStatus,
 } from "@prisma/client";
 import { prisma } from "@/server/database/prisma";
-import { sendAttendanceTelegramAlert } from "@/server/integrations/telegram";
+import { sendAttendanceAlert } from "@/server/integrations/notifications";
 import { calculateWorkingHoursFromEvents } from "./attendance-calculator";
 import {
   formatPhnomPenhDate,
@@ -393,7 +393,7 @@ export async function recordEarlyCheckout(
     });
 
     // 7. Notify via Telegram (fire-and-forget; must not break the check-out).
-    sendAttendanceTelegramAlert({
+    sendAttendanceAlert({
       action: session === "lunch" ? "lunchOut" : "endOut",
       staffName: user.name,
       time: formatPhnomPenhTime(result.event.scannedAt),

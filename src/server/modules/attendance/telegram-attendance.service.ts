@@ -22,7 +22,7 @@ import {
   RoleName,
 } from "@prisma/client";
 import { prisma } from "@/server/database/prisma";
-import { sendAttendanceTelegramAlert } from "@/server/integrations/telegram";
+import { sendAttendanceAlert } from "@/server/integrations/notifications";
 import { calculateMobileAttendanceStatus } from "./attendance-status";
 import {
   ATTENDANCE_ACTION_LABELS,
@@ -236,16 +236,17 @@ function mapEventTypeToTelegramAction(
 }
 
 /**
- * Record one attendance action triggered from a Telegram reminder button.
+ * Record one attendance action triggered from a chat reminder button.
  *
  * `employeeId` is the linked FaceAttend user id (resolved by the webhook from
- * the Telegram chat the button was tapped in). No GPS / QR is required.
+ * the Telegram / Teams chat the button was tapped in). No GPS / QR is required.
  */
 export async function recordTelegramAttendance(params: {
   employeeId: string;
   intent: "check-in" | "check-out";
+  origin?: "telegram" | "teams";
 }): Promise<TelegramAttendanceResult> {
-  const { employeeId, intent } = params;
+  const { employeeId, intent, origin = "telegram" } = params;
 
   // 1. Identify the employee and verify the account is active.
   const user = await prisma.user.findUnique({
@@ -393,13 +394,13 @@ export async function recordTelegramAttendance(params: {
 
       // 4. Send the Telegram office alert after the transaction commits.
       const label = ATTENDANCE_ACTION_LABELS[result.event.eventType];
-      sendAttendanceTelegramAlert({
+      sendAttendanceAlert({
         action: mapEventTypeToTelegramAction(result.event.eventType),
         staffName: user.name,
         time: formatPhnomPenhTime(result.event.scannedAt),
         date: formatPhnomPenhDate(result.event.scannedAt),
         status: result.status.toLowerCase(),
-        note: `${label} recorded (Telegram reminder).`,
+        note: `${label} recorded (${origin === "teams" ? "Teams" : "Telegram"} reminder).`,
         source: "quick",
       }).catch((error) => {
         console.error("[telegram-attendance] Telegram notification failed:", error);

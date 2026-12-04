@@ -8,7 +8,7 @@ import type { AttendanceAction, AttendanceLocation, AttendanceRecord, StaffMembe
 import { publicPermission } from "@/server/modules/permissions/permissionData";
 import { loadPermissionUsageByYear } from "@/server/modules/permissions/permissionBalance";
 import { listCorrections } from "@/server/modules/attendance-corrections/correctionData";
-import { sendAttendanceTelegramAlert } from "@/server/integrations/telegram";
+import { sendAttendanceAlert } from "@/server/integrations/notifications";
 import { MAX_ATTENDANCE_REASON_LENGTH, requiresAttendanceReason } from "@/server/modules/attendance/utils/attendanceReason";
 import { validateOfficeLocation } from "@/server/modules/attendance/utils/office-location";
 import { cookies } from "next/headers";
@@ -623,7 +623,7 @@ async function submitAttendanceRequest(request: Request) {
         },
       });
 
-  sendAttendanceTelegramAlert({
+  sendAttendanceAlert({
     action: body.action,
     staffName: user.profile?.name || user.name,
     time: timeInCambodia(record[fieldInfo.field] as Date),
