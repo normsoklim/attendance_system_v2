@@ -880,6 +880,8 @@ export default function LoginPage({
                     height: "1.1rem",
                     accentColor: "var(--company)",
                     cursor: "pointer",
+                    marginTop: "0.8rem",
+                    marginBottom: "0.8rem",
                     flexShrink: 0,
                   }}
                 />
