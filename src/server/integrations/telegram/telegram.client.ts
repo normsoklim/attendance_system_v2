@@ -150,6 +150,10 @@ export async function sendTelegramDirectMessage(
   bot: TelegramBot,
   chatId: string,
   message: string,
+  options?: {
+    inlineKeyboard?: TelegramInlineKeyboard;
+    silent?: boolean;
+  },
 ): Promise<boolean> {
   const resolved = resolveTelegramBot(bot);
   if (!resolved || !chatId) return false;
@@ -164,6 +168,10 @@ export async function sendTelegramDirectMessage(
         text: message,
         parse_mode: "HTML",
         disable_web_page_preview: true,
+        disable_notification: options?.silent ?? false,
+        ...(options?.inlineKeyboard
+          ? { reply_markup: { inline_keyboard: options.inlineKeyboard } }
+          : {}),
       }),
       cache: "no-store",
       signal: AbortSignal.timeout(10000),

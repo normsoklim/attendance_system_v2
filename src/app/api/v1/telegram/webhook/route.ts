@@ -24,6 +24,7 @@ import {
   type TelegramBot,
 } from "@/server/integrations/telegram/telegram.client";
 import { consumeTelegramLinkToken } from "@/server/modules/auth/telegramLink";
+import { recordTelegramAttendance } from "@/server/modules/attendance/telegram-attendance.service";
 import type { PermissionStatus } from "@/shared/types";
 
 export const dynamic = "force-dynamic";
@@ -247,6 +248,69 @@ async function handleCorrection(
 }
 
 /**
+ * Handle an attendance (att:) button tap from a check-in / check-out reminder.
+ *
+ * The callback data is `att:<check-in|check-out>:<userId>`. The tap is only
+ * honoured when it comes from the chat that the reminder was delivered to (the
+ * employee's own private chat), so a forwarded message cannot be used to record
+ * attendance for someone else.
+ */
+async function handleTelegramAttendance(
+  callback: TelegramCallbackQuery,
+  intent: "check-in" | "check-out",
+  userId: string,
+) {
+  const bot: TelegramBot = "reminder";
+
+  // Resolve the employee and confirm this tap came from their own linked chat.
+  const user = await prisma.user.findUnique({
+    where: { id: userId },
+    select: { id: true, telegramChatId: true, telegramId: true },
+  });
+
+  if (!user) {
+    await answerTelegramCallback(bot, callback.id, "Account not found.");
+    return;
+  }
+
+  const tapChatId = callback.message ? String(callback.message.chat.id) : "";
+  const expectedChatId = user.telegramChatId || user.telegramId || "";
+  if (!tapChatId || tapChatId !== expectedChatId) {
+    await answerTelegramCallback(bot, callback.id, "Not authorised.");
+    return;
+  }
+
+  const result = await recordTelegramAttendance({ employeeId: userId, intent });
+
+  const answerText = result.success
+    ? result.message
+    : result.message;
+  await answerTelegramCallback(bot, callback.id, answerText);
+
+  // Replace the reminder card with the outcome and drop the button.
+  if (callback.message) {
+    const header = result.success
+      ? `✅ <b>Attendance recorded</b>`
+      : `⚠️ <b>Not recorded</b>`;
+    const body = escapeTelegramHtml(result.message);
+    await editTelegramMessage(
+      bot,
+      String(callback.message.chat.id),
+      callback.message.message_id,
+      `${header}\n<blockquote>${body}</blockquote>`,
+    );
+  }
+}
+
+/** Minimal HTML escaping for values interpolated into Telegram HTML messages. */
+function escapeTelegramHtml(value: string): string {
+  return value
+    .replace(/&/g, "&")
+    .replace(/</g, "<")
+    .replace(/>/g, ">");
+}
+
+/**
  * Health / registration check. Open this URL in a browser to confirm the
  * webhook is reachable and to see whether each bot has a webhook registered.
  */
@@ -310,6 +374,23 @@ export async function POST(request: Request) {
   if (!callback?.data) return jsonResponse({ ok: true });
 
   const [scope, action, id] = callback.data.split(":");
+
+  // Attendance reminder button: att:<check-in|check-out>:<userId>
+  if (scope === "att") {
+    try {
+      if (!id || (action !== "check-in" && action !== "check-out")) {
+        await answerTelegramCallback("reminder", callback.id, "Unknown action.");
+        return jsonResponse({ ok: true });
+      }
+      await handleTelegramAttendance(callback, action, id);
+      return jsonResponse({ ok: true });
+    } catch (error) {
+      console.error("[telegram-webhook] failed to process attendance callback:", error);
+      await answerTelegramCallback("reminder", callback.id, "Failed to record attendance.");
+      return jsonResponse({ ok: true });
+    }
+  }
+
   if (!id || (action !== "approve" && action !== "reject") || (scope !== "perm" && scope !== "corr")) {
     await answerTelegramCallback("attendance", callback.id, "Unknown action.");
     return jsonResponse({ ok: true });

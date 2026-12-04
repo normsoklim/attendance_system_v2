@@ -297,12 +297,21 @@ async function runReminders() {
       // their phone. Delivery is all-or-nothing per event: the QR is only sent
       // when the text reminder was accepted, and the run is logged once.
       if (hasTelegram && !alreadySent.has(`${entry.eventType}:TELEGRAM`)) {
+        // The reminder carries a one-tap Check in / Check out button. Check-in
+        // events (morning / afternoon) map to "check-in", the rest to "check-out".
+        const intent: "check-in" | "check-out" =
+          entry.eventType === AttendanceEventType.MORNING_IN ||
+          entry.eventType === AttendanceEventType.AFTERNOON_IN
+            ? "check-in"
+            : "check-out";
         const textOk = await sendAttendanceReminderTelegram({
           chatId: telegramChatId as string,
           staffName: user.name,
           eventTypeLabel: label,
           date: prettyDate,
           appUrl,
+          userId: user.id,
+          intent,
         });
 
         let ok = textOk;

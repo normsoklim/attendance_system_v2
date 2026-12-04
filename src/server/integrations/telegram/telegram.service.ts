@@ -86,6 +86,14 @@ export async function sendAttendanceReminderTelegram(params: {
   eventTypeLabel: string;
   date: string;
   appUrl?: string;
+  /**
+   * The linked FaceAttend user id. When present (together with `intent`), inline
+   * "Check in" / "Check out" buttons are attached so the employee can record
+   * attendance with one tap straight from the reminder.
+   */
+  userId?: string;
+  /** Which half of the day this reminder is about (drives the button label). */
+  intent?: "check-in" | "check-out";
 }): Promise<boolean> {
   const appUrl = params.appUrl || process.env.NEXT_PUBLIC_APP_URL || "";
   const lines = [
@@ -94,15 +102,32 @@ export async function sendAttendanceReminderTelegram(params: {
     `Hi ${escapeHtml(params.staffName)},`,
     `You have not recorded your <b>${escapeHtml(params.eventTypeLabel)}</b> for ${escapeHtml(params.date)}.`,
     ``,
-    `Please check in / out as soon as possible to keep your attendance accurate.`,
+    `Tap below to record it now, or open the app to check in / out.`,
   ];
   if (appUrl) {
     lines.push(``, `👉 <a href="${escapeHtml(appUrl)}">Open Attendance App</a>`);
   }
 
+  // Attach a single inline button that records the matching attendance event
+  // without leaving Telegram. The callback (att:<intent>:<userId>) is handled by
+  // the webhook, which verifies the tap came from this employee's own chat.
+  const inlineKeyboard: TelegramInlineKeyboard | undefined =
+    params.userId && params.intent
+      ? [
+          [
+            {
+              text: params.intent === "check-in" ? "✅ Check in" : "✅ Check out",
+              callback_data: `att:${params.intent}:${params.userId}`,
+            },
+          ],
+        ]
+      : undefined;
+
   // Sent with the dedicated reminder bot (TELEGRAM_REMINDER_TOKEN), so the
   // employee must have started a conversation with THAT bot.
-  return sendTelegramDirectMessage("reminder", params.chatId, lines.join("\n"));
+  return sendTelegramDirectMessage("reminder", params.chatId, lines.join("\n"), {
+    inlineKeyboard,
+  });
 }
 
 /**

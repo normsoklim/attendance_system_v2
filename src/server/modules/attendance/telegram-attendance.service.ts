@@ -1,0 +1,460 @@
+// src/server/modules/attendance/telegram-attendance.service.ts
+// Check-in / check-out straight from the Telegram reminder bot.
+//
+// When a staff member taps the inline "Check in" / "Check out" button on their
+// attendance reminder, the Telegram webhook calls this service. It records the
+// matching attendance event WITHOUT a GPS fix or QR scan (the employee is not
+// on the attendance screen), using method = TELEGRAM so reports can tell a
+// Telegram button tap apart from a quick dashboard tap or a QR scan.
+//
+// The which-event logic mirrors the quick-attendance flow: the event is
+// constrained to the CURRENT Phnom Penh time window and must match the tapped
+// intent (check-in vs check-out). Duplicate events in the same window are
+// rejected. The recorded event is a normal AttendanceEvent so duplicate
+// detection, reports, working-hour calculations and Telegram alerts all keep
+// working.
+
+import {
+  AttendanceEventType,
+  AttendanceMethod,
+  AttendanceStatus,
+  Prisma,
+  RoleName,
+} from "@prisma/client";
+import { prisma } from "@/server/database/prisma";
+import { sendAttendanceTelegramAlert } from "@/server/integrations/telegram";
+import { calculateMobileAttendanceStatus } from "./attendance-status";
+import {
+  ATTENDANCE_ACTION_LABELS,
+  DEFAULT_ATTENDANCE_SCHEDULE,
+  type AttendanceScheduleTimes,
+} from "./utils/attendanceAction";
+import {
+  formatPhnomPenhDate,
+  formatPhnomPenhTime,
+  getPhnomPenhMinutes,
+  getPhnomPenhWorkDate,
+  timeToMinutes,
+} from "./utils/phnomPenhTime";
+
+/** Error codes returned to the Telegram webhook. */
+export enum TelegramAttendanceErrorCode {
+  EMPLOYEE_NOT_FOUND = "EMPLOYEE_NOT_FOUND",
+  ACCOUNT_INACTIVE = "ACCOUNT_INACTIVE",
+  NON_WORKING_DAY = "NON_WORKING_DAY",
+  NO_ACTION = "NO_ACTION",
+  ALREADY_RECORDED = "ALREADY_RECORDED",
+  INTERNAL_ERROR = "INTERNAL_ERROR",
+}
+
+export type TelegramAttendanceSuccess = {
+  success: true;
+  message: string;
+  data: {
+    eventType: AttendanceEventType;
+    scannedAt: string;
+    status: AttendanceStatus;
+  };
+};
+
+export type TelegramAttendanceFailure = {
+  success: false;
+  code: TelegramAttendanceErrorCode;
+  message: string;
+};
+
+export type TelegramAttendanceResult =
+  | TelegramAttendanceSuccess
+  | TelegramAttendanceFailure;
+
+/** Roles allowed to record their own attendance via Telegram. */
+const EMPLOYEE_ROLES: RoleName[] = [
+  RoleName.STAFF,
+  RoleName.HR,
+  RoleName.INTERNSHIP,
+  RoleName.NOT_YET_ROLE,
+  RoleName.SUPER_ADMIN,
+  RoleName.BOSS,
+  RoleName.ADMIN,
+];
+
+class TelegramAttendanceError extends Error {
+  constructor(
+    readonly code: TelegramAttendanceErrorCode,
+    message: string,
+  ) {
+    super(message);
+    this.name = "TelegramAttendanceError";
+  }
+}
+
+function failure(
+  code: TelegramAttendanceErrorCode,
+  message: string,
+): TelegramAttendanceFailure {
+  return { success: false, code, message };
+}
+
+function getEmployeeRoleName(
+  user: { userRoles: { role: { name: RoleName } }[] } | null,
+): RoleName | null {
+  return user?.userRoles?.[0]?.role?.name ?? null;
+}
+
+/** Load the active company schedule, falling back to sensible defaults. */
+async function getSchedule(): Promise<
+  AttendanceScheduleTimes & {
+    lateAfter: string;
+    absentDetectionTime: string;
+    workingDays: string;
+  }
+> {
+  const schedule = await prisma.companySchedule.findFirst({
+    where: { isActive: true },
+  });
+
+  if (!schedule) {
+    return {
+      ...DEFAULT_ATTENDANCE_SCHEDULE,
+      lateAfter: "08:15",
+      absentDetectionTime: "09:00",
+      workingDays: "1,2,3,4,5",
+    };
+  }
+
+  return {
+    morningCheckInTime: schedule.morningCheckInTime,
+    lunchCheckOutTime: schedule.lunchCheckOutTime,
+    afternoonCheckInTime: schedule.afternoonCheckInTime,
+    endOfDayCheckOutTime: schedule.endOfDayCheckOutTime,
+    lateAfter: schedule.lateAfter,
+    absentDetectionTime: schedule.absentDetectionTime,
+    workingDays: schedule.workingDays,
+  };
+}
+
+/** Check whether the given Phnom Penh work date is a configured working day. */
+function isWorkingDay(workingDays: string, workDate: Date): boolean {
+  const weekday = new Intl.DateTimeFormat("en-US", {
+    timeZone: "Asia/Phnom_Penh",
+    weekday: "long",
+  }).format(workDate);
+
+  const dayMap: Record<string, number> = {
+    Monday: 1,
+    Tuesday: 2,
+    Wednesday: 3,
+    Thursday: 4,
+    Friday: 5,
+    Saturday: 6,
+    Sunday: 0,
+  };
+
+  const dayNumber = dayMap[weekday] ?? 0;
+  return workingDays
+    .split(",")
+    .map((value) => Number(value.trim()))
+    .filter((value) => Number.isFinite(value))
+    .includes(dayNumber);
+}
+
+/** Collect the events already recorded today (events table + legacy fields). */
+function getRecordedEventTypes(attendance: {
+  morningIn: Date | null;
+  lunchOut: Date | null;
+  afternoonIn: Date | null;
+  endOut: Date | null;
+  events: { eventType: AttendanceEventType }[];
+}): Set<AttendanceEventType> {
+  const recorded = new Set<AttendanceEventType>(
+    attendance.events.map((event) => event.eventType),
+  );
+  if (attendance.morningIn) recorded.add(AttendanceEventType.MORNING_IN);
+  if (attendance.lunchOut) recorded.add(AttendanceEventType.LUNCH_OUT);
+  if (attendance.afternoonIn) recorded.add(AttendanceEventType.AFTERNOON_IN);
+  if (attendance.endOut) recorded.add(AttendanceEventType.END_OF_DAY_OUT);
+  return recorded;
+}
+
+/**
+ * Decide which event a Telegram button tap should record.
+ *
+ * Same window rules as quick attendance: the current window's event must match
+ * the tapped intent and must not already be recorded.
+ */
+function determineTelegramEvent(
+  recorded: Set<AttendanceEventType>,
+  intent: "check-in" | "check-out",
+  scanMinutes: number,
+  schedule: AttendanceScheduleTimes,
+): AttendanceEventType | null {
+  const morningStart = timeToMinutes(schedule.morningCheckInTime);
+  const lunchStart = timeToMinutes(schedule.lunchCheckOutTime);
+  const afternoonStart = timeToMinutes(schedule.afternoonCheckInTime);
+  const endOfDayStart = timeToMinutes(schedule.endOfDayCheckOutTime);
+
+  let currentWindowEvent: AttendanceEventType | null;
+  if (scanMinutes >= morningStart && scanMinutes < lunchStart) {
+    currentWindowEvent = AttendanceEventType.MORNING_IN;
+  } else if (scanMinutes >= lunchStart && scanMinutes < afternoonStart) {
+    currentWindowEvent = AttendanceEventType.LUNCH_OUT;
+  } else if (scanMinutes >= afternoonStart && scanMinutes < endOfDayStart) {
+    currentWindowEvent = AttendanceEventType.AFTERNOON_IN;
+  } else if (scanMinutes >= endOfDayStart) {
+    currentWindowEvent = AttendanceEventType.END_OF_DAY_OUT;
+  } else {
+    currentWindowEvent = null;
+  }
+
+  if (!currentWindowEvent) return null;
+
+  const isCheckInEvent =
+    currentWindowEvent === AttendanceEventType.MORNING_IN ||
+    currentWindowEvent === AttendanceEventType.AFTERNOON_IN;
+  if (intent === "check-in" && !isCheckInEvent) return null;
+  if (intent === "check-out" && isCheckInEvent) return null;
+
+  if (recorded.has(currentWindowEvent)) return null;
+
+  return currentWindowEvent;
+}
+
+function mapEventTypeToTelegramAction(
+  eventType: AttendanceEventType,
+): "morningIn" | "lunchOut" | "afternoonIn" | "endOut" {
+  switch (eventType) {
+    case AttendanceEventType.MORNING_IN:
+      return "morningIn";
+    case AttendanceEventType.LUNCH_OUT:
+      return "lunchOut";
+    case AttendanceEventType.AFTERNOON_IN:
+      return "afternoonIn";
+    case AttendanceEventType.END_OF_DAY_OUT:
+    default:
+      return "endOut";
+  }
+}
+
+/**
+ * Record one attendance action triggered from a Telegram reminder button.
+ *
+ * `employeeId` is the linked FaceAttend user id (resolved by the webhook from
+ * the Telegram chat the button was tapped in). No GPS / QR is required.
+ */
+export async function recordTelegramAttendance(params: {
+  employeeId: string;
+  intent: "check-in" | "check-out";
+}): Promise<TelegramAttendanceResult> {
+  const { employeeId, intent } = params;
+
+  // 1. Identify the employee and verify the account is active.
+  const user = await prisma.user.findUnique({
+    where: { id: employeeId },
+    include: { userRoles: { include: { role: true } } },
+  });
+
+  if (!user) {
+    return failure(
+      TelegramAttendanceErrorCode.EMPLOYEE_NOT_FOUND,
+      "Employee not found.",
+    );
+  }
+
+  const roleName = getEmployeeRoleName(user);
+  if (!roleName || !EMPLOYEE_ROLES.includes(roleName)) {
+    return failure(
+      TelegramAttendanceErrorCode.ACCOUNT_INACTIVE,
+      "Only active employee accounts can record attendance.",
+    );
+  }
+
+  // 2. Load the schedule and confirm today is a working day.
+  const schedule = await getSchedule();
+  const workDate = getPhnomPenhWorkDate();
+
+  if (!isWorkingDay(schedule.workingDays, workDate)) {
+    return failure(
+      TelegramAttendanceErrorCode.NON_WORKING_DAY,
+      "Today is not a working day according to the company schedule.",
+    );
+  }
+
+  const scannedAt = new Date();
+
+  // 3. Persist the event transactionally (with a retry on serialization conflicts).
+  const MAX_ATTEMPTS = 2;
+  let lastConflict: unknown = null;
+
+  for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
+    try {
+      const result = await prisma.$transaction(
+        async (tx) => {
+          let attendance = await tx.attendance.findUnique({
+            where: { userId_workDate: { userId: employeeId, workDate } },
+            include: { events: true },
+          });
+
+          if (!attendance) {
+            attendance = await tx.attendance.create({
+              data: {
+                userId: employeeId,
+                workDate,
+                status: AttendanceStatus.INCOMPLETE,
+              },
+              include: { events: true },
+            });
+          }
+
+          const recorded = getRecordedEventTypes(attendance);
+          const scanMinutes = getPhnomPenhMinutes(scannedAt);
+          const action = determineTelegramEvent(
+            recorded,
+            intent,
+            scanMinutes,
+            schedule,
+          );
+
+          if (!action) {
+            throw new TelegramAttendanceError(
+              TelegramAttendanceErrorCode.ALREADY_RECORDED,
+              intent === "check-in"
+                ? "You have already checked in for this window."
+                : "You have already checked out for this window.",
+            );
+          }
+
+          const event = await tx.attendanceEvent.create({
+            data: {
+              attendanceId: attendance.id,
+              eventType: action,
+              scannedAt,
+              method: AttendanceMethod.TELEGRAM,
+            },
+          });
+
+          const morningIn =
+            action === AttendanceEventType.MORNING_IN
+              ? scannedAt
+              : attendance.morningIn;
+          const lunchOut =
+            action === AttendanceEventType.LUNCH_OUT
+              ? scannedAt
+              : attendance.lunchOut;
+          const afternoonIn =
+            action === AttendanceEventType.AFTERNOON_IN
+              ? scannedAt
+              : attendance.afternoonIn;
+          const endOut =
+            action === AttendanceEventType.END_OF_DAY_OUT
+              ? scannedAt
+              : attendance.endOut;
+
+          const recordedEventTypes = [
+            ...attendance.events.map((existing) => existing.eventType),
+            action,
+          ];
+
+          const status = calculateMobileAttendanceStatus({
+            hasMorningIn: recordedEventTypes.includes(
+              AttendanceEventType.MORNING_IN,
+            ),
+            morningInTime: morningIn,
+            hasLunchOut: recordedEventTypes.includes(
+              AttendanceEventType.LUNCH_OUT,
+            ),
+            hasAfternoonIn: recordedEventTypes.includes(
+              AttendanceEventType.AFTERNOON_IN,
+            ),
+            hasEndOfDayOut: recordedEventTypes.includes(
+              AttendanceEventType.END_OF_DAY_OUT,
+            ),
+            lateAfterMinutes: timeToMinutes(schedule.lateAfter),
+            absentDetectionMinutes: timeToMinutes(schedule.absentDetectionTime),
+            currentTime: scannedAt,
+            workSchedule: attendance.workSchedule,
+          });
+
+          await tx.attendance.update({
+            where: { id: attendance.id },
+            data: {
+              morningIn,
+              lunchOut,
+              afternoonIn,
+              endOut,
+              status,
+            },
+          });
+
+          return { event, status };
+        },
+        { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
+      );
+
+      // 4. Send the Telegram office alert after the transaction commits.
+      const label = ATTENDANCE_ACTION_LABELS[result.event.eventType];
+      sendAttendanceTelegramAlert({
+        action: mapEventTypeToTelegramAction(result.event.eventType),
+        staffName: user.name,
+        time: formatPhnomPenhTime(result.event.scannedAt),
+        date: formatPhnomPenhDate(result.event.scannedAt),
+        status: result.status.toLowerCase(),
+        note: `${label} recorded (Telegram reminder).`,
+        source: "quick",
+      }).catch((error) => {
+        console.error("[telegram-attendance] Telegram notification failed:", error);
+      });
+
+      return {
+        success: true,
+        message: `${label} recorded successfully.`,
+        data: {
+          eventType: result.event.eventType,
+          scannedAt: result.event.scannedAt.toISOString(),
+          status: result.status,
+        },
+      };
+    } catch (error) {
+      if (error instanceof TelegramAttendanceError) {
+        return failure(error.code, error.message);
+      }
+
+      if (
+        error instanceof Error &&
+        ((error as { code?: string }).code === "P2002" ||
+          error.message.includes("Unique constraint"))
+      ) {
+        return failure(
+          TelegramAttendanceErrorCode.ALREADY_RECORDED,
+          "This attendance event has already been recorded.",
+        );
+      }
+
+      if ((error as { code?: string })?.code === "P2034") {
+        lastConflict = error;
+        continue;
+      }
+
+      console.error("[telegram-attendance] recordTelegramAttendance failed:", error);
+      return failure(
+        TelegramAttendanceErrorCode.INTERNAL_ERROR,
+        "Attendance could not be recorded. Please try again.",
+      );
+    }
+  }
+
+  if (lastConflict) {
+    console.error(
+      "[telegram-attendance] transaction serialization conflict:",
+      lastConflict,
+    );
+    return failure(
+      TelegramAttendanceErrorCode.INTERNAL_ERROR,
+      "Another request was recorded at the same time. Please try again.",
+    );
+  }
+
+  return failure(
+    TelegramAttendanceErrorCode.INTERNAL_ERROR,
+    "Attendance could not be recorded. Please try again.",
+  );
+}
