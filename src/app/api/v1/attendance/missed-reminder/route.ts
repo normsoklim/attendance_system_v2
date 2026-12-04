@@ -33,7 +33,6 @@ import { prisma } from "@/server/database/prisma";
 import { sendAttendanceReminderEmail } from "@/server/modules/auth/emailService";
 import {
   sendAttendanceQrTelegram,
-  sendAttendanceReminderTelegram,
   sendTelegramMessage,
 } from "@/server/integrations/telegram";
 import { isKhmerNonWorkingHoliday } from "@/server/modules/attendance/utils/attendanceData";
@@ -304,26 +303,17 @@ async function runReminders() {
           entry.eventType === AttendanceEventType.AFTERNOON_IN
             ? "check-in"
             : "check-out";
-        const textOk = await sendAttendanceReminderTelegram({
+        // Single message: the scannable QR image AND the one-tap Check in / out
+        // button together, so the employee can either scan or tap in the same card.
+        const ok = await sendAttendanceQrTelegram({
           chatId: telegramChatId as string,
           staffName: user.name,
           eventTypeLabel: label,
-          date: prettyDate,
+          qrPng,
           appUrl,
           userId: user.id,
           intent,
         });
-
-        let ok = textOk;
-        if (textOk) {
-          ok = await sendAttendanceQrTelegram({
-            chatId: telegramChatId as string,
-            staffName: user.name,
-            eventTypeLabel: label,
-            qrPng,
-            appUrl,
-          });
-        }
 
         if (ok) {
           channels.push("telegram");

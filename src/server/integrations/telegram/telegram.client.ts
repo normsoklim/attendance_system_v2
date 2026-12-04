@@ -215,6 +215,7 @@ export async function sendTelegramDirectPhoto(
   chatId: string,
   photo: Buffer,
   caption?: string,
+  options?: { inlineKeyboard?: TelegramInlineKeyboard },
 ): Promise<boolean> {
   const resolved = resolveTelegramBot(bot);
   if (!resolved || !chatId || !photo?.length) return false;
@@ -226,6 +227,12 @@ export async function sendTelegramDirectPhoto(
     if (caption) {
       form.append("caption", caption);
       form.append("parse_mode", "HTML");
+    }
+    if (options?.inlineKeyboard) {
+      form.append(
+        "reply_markup",
+        JSON.stringify({ inline_keyboard: options.inlineKeyboard }),
+      );
     }
     form.append(
       "photo",

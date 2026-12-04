@@ -146,21 +146,41 @@ export async function sendAttendanceQrTelegram(params: {
   eventTypeLabel: string;
   qrPng: Buffer;
   appUrl?: string;
+  /** Linked user id — enables the one-tap Check in / Check out button. */
+  userId?: string;
+  /** Which half of the day this reminder is about (drives the button label). */
+  intent?: "check-in" | "check-out";
 }): Promise<boolean> {
   const appUrl = params.appUrl || process.env.NEXT_PUBLIC_APP_URL || "";
   const caption = [
-    `🔳 <b>Attendance QR Code</b>`,
+    `🔳 <b>Attendance Reminder</b>`,
     ``,
     `Hi ${escapeHtml(params.staffName)},`,
-    `Here is your <b>${escapeHtml(params.eventTypeLabel)}</b> QR code.`,
+    `You have not recorded your <b>${escapeHtml(params.eventTypeLabel)}</b>.`,
     ``,
-    `Scan it to record your attendance.`,
+    `Scan the QR below, or tap the button to record it instantly.`,
     ...(appUrl ? [``, `👉 <a href="${escapeHtml(appUrl)}">Open Attendance App</a>`] : []),
   ].join("\n");
 
+  // Attach the one-tap Check in / Check out button to the QR photo so the
+  // employee can either scan the code OR tap the button in the same message.
+  const inlineKeyboard: TelegramInlineKeyboard | undefined =
+    params.userId && params.intent
+      ? [
+          [
+            {
+              text: params.intent === "check-in" ? "✅ Check in" : "✅ Check out",
+              callback_data: `att:${params.intent}:${params.userId}`,
+            },
+          ],
+        ]
+      : undefined;
+
   // Sent with the dedicated reminder bot (TELEGRAM_REMINDER_TOKEN), matching the
   // text reminder above so both arrive from the same bot the employee connected.
-  return sendTelegramDirectPhoto("reminder", params.chatId, params.qrPng, caption);
+  return sendTelegramDirectPhoto("reminder", params.chatId, params.qrPng, caption, {
+    inlineKeyboard,
+  });
 }
 
 /** Minimal HTML escaping for values interpolated into Telegram HTML messages. */
