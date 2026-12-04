@@ -32,6 +32,11 @@ function buildCsp(nonce: string): string {
     `'nonce-${nonce}'`,
     // Next.js dev runtime + MediaPipe/face-api need eval in development only.
     ...(isDev ? ["'unsafe-eval'"] : []),
+    // MediaPipe / TFLite compile WebAssembly at runtime. Modern browsers require
+    // 'wasm-unsafe-eval' in script-src to allow WASM instantiation (this is NOT
+    // covered by 'unsafe-eval'), so it must be present in every environment or
+    // face detection / liveness breaks.
+    "'wasm-unsafe-eval'",
     // Telegram login widget + Vercel Speed Insights.
     "https://oauth.telegram.org",
     "https://va.vercel-scripts.com",
@@ -40,6 +45,9 @@ function buildCsp(nonce: string): string {
   const directives = [
     "default-src 'self'",
     `script-src ${scriptSrc}`,
+    // MediaPipe / face-api may spawn blob: workers; without this they fall back
+    // to default-src ('self') and the worker fails to load.
+    "worker-src 'self' blob:",
     // The app uses inline style attributes + Google Fonts extensively; styles
     // are not the primary XSS vector so 'unsafe-inline' is retained here.
     "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
