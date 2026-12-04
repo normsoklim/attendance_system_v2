@@ -4,8 +4,8 @@
 // When a staff member taps the inline "Check in" / "Check out" button on their
 // attendance reminder, the Telegram webhook calls this service. It records the
 // matching attendance event WITHOUT a GPS fix or QR scan (the employee is not
-// on the attendance screen), using method = TELEGRAM so reports can tell a
-// Telegram button tap apart from a quick dashboard tap or a QR scan.
+// on the attendance screen). It reuses the existing QUICK method so no database
+// migration is required for the button to work.
 //
 // The which-event logic mirrors the quick-attendance flow: the event is
 // constrained to the CURRENT Phnom Penh time window and must match the tapped
@@ -328,7 +328,8 @@ export async function recordTelegramAttendance(params: {
               attendanceId: attendance.id,
               eventType: action,
               scannedAt,
-              method: AttendanceMethod.TELEGRAM,
+              // Reuse QUICK so the Telegram button works without a DB migration.
+              method: AttendanceMethod.QUICK,
             },
           });
 

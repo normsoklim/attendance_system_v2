@@ -436,15 +436,12 @@ enum LocationVerificationStatus {
 //   AUTO  - written automatically by the end-of-day auto check-out job when the
 //           employee forgot to check out. Recorded at the scheduled end-of-day
 //           time so reports and working-hour calculations stay consistent.
-//   TELEGRAM - recorded by the employee tapping the inline Check in / Check out
-//           button on their Telegram attendance reminder (no GPS, no QR scan).
 enum AttendanceMethod {
   GPS
   QR
   FACE
   QUICK
   AUTO
-  TELEGRAM
 }
 
 // Which daily work schedule an employee is assigned to.
