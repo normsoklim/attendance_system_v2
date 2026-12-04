@@ -23,7 +23,12 @@
 
 import { NextResponse } from "next/server";
 import QRCode from "qrcode";
-import { AttendanceEventType, RoleName, WorkSchedule } from "@prisma/client";
+import {
+  AttendanceEventType,
+  AttendanceStatus,
+  RoleName,
+  WorkSchedule,
+} from "@prisma/client";
 import { prisma } from "@/server/database/prisma";
 import { sendAttendanceReminderEmail } from "@/server/modules/auth/emailService";
 import {
@@ -77,6 +82,17 @@ function isWorkingDay(weekday: string, workingDays: string): boolean {
 
 /** Only these employment statuses should ever be reminded. */
 const REMINDABLE_STATUSES = new Set(["active"]);
+
+/**
+ * Attendance statuses for which the employee should NOT be reminded today:
+ *   - JOINED_EVENT : the employee is attending an event, not working.
+ *   - DAY_OFF      : a halted / non-working day for this employee.
+ * These are per-day statuses stored on the Attendance record.
+ */
+const NON_REMINDABLE_ATTENDANCE_STATUSES = new Set<AttendanceStatus>([
+  AttendanceStatus.JOINED_EVENT,
+  AttendanceStatus.DAY_OFF,
+]);
 
 async function runReminders() {
   const currentDate = getPhnomPenhDateString();
@@ -165,6 +181,16 @@ async function runReminders() {
     if (user.leaveRequests.length > 0) continue;
 
     const attendance = user.attendances[0];
+
+    // Skip staff whose attendance for today is a "joined event" or a halted /
+    // day-off status — they are not expected to work and must not be reminded.
+    if (
+      attendance &&
+      NON_REMINDABLE_ATTENDANCE_STATUSES.has(attendance.status)
+    ) {
+      continue;
+    }
+
     // Effective work schedule: an approved WorkScheduleRequest for today wins,
     // otherwise fall back to the schedule stored on the attendance record.
     const effectiveSchedule: WorkSchedule =
