@@ -38,6 +38,36 @@ const securityHeaders = [
   { key: "X-Content-Type-Options", value: "nosniff" },
   { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
   { key: "X-Frame-Options", value: "DENY" },
+  // ── Permissions Policy ────────────────────────────────────────────────────
+  // Control which powerful browser features the page (and any embedded
+  // cross-origin iframe, e.g. the document preview) may use. Only the features
+  // the app genuinely needs are allowed, and only for same-origin content:
+  //   • camera      → face recognition / face attendance scanning
+  //   • geolocation → mobile GPS attendance
+  //   • clipboard-write → copying the scan URL / QR link
+  // Everything else that can be abused (mic, payment, USB, sensors, capture,
+  // etc.) is explicitly disabled with an empty allowlist.
+  {
+    key: "Permissions-Policy",
+    value: [
+      "camera=(self)",
+      "geolocation=(self)",
+      "clipboard-write=(self)",
+      "microphone=()",
+      "payment=()",
+      "usb=()",
+      "serial=()",
+      "bluetooth=()",
+      "hid=()",
+      "display-capture=()",
+      "picture-in-picture=()",
+      "accelerometer=()",
+      "gyroscope=()",
+      "magnetometer=()",
+      "ambient-light-sensor=()",
+      "interest-cohort=()",
+    ].join(", "),
+  },
   // HSTS only makes sense once the production domain is served over HTTPS.
   ...(process.env.NODE_ENV === "production"
     ? [{
