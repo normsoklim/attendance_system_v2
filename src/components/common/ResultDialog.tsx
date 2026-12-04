@@ -61,6 +61,8 @@ export interface ResultDialogProps {
   denyColor?: string;
   showClose?: boolean;
   allowOutsideClick?: boolean;
+  /** Override the icon/spinner color (e.g. a theme CSS variable). */
+  iconColor?: string;
   /** Auto-close delay in milliseconds. */
   timer?: number;
   timerProgressBar?: boolean;
@@ -141,6 +143,7 @@ export default function ResultDialog({
   denyColor,
   showClose,
   allowOutsideClick,
+  iconColor,
   timer,
   timerProgressBar,
   width,
@@ -221,7 +224,7 @@ export default function ResultDialog({
 
         <div
           className="result-dialog-icon"
-          style={{ background: theme.bg, color: theme.color }}
+          style={{ background: theme.bg, color: iconColor || theme.color }}
         >
           <IconFor type={type} />
         </div>

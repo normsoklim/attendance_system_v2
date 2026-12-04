@@ -44,6 +44,8 @@ export interface DialogOptions {
   denyButtonColor?: string;
   showCloseButton?: boolean;
   allowOutsideClick?: boolean;
+  /** Override the icon/spinner color (e.g. a theme CSS variable). */
+  iconColor?: string;
   /** Auto-close delay in milliseconds. */
   timer?: number;
   timerProgressBar?: boolean;
@@ -173,6 +175,7 @@ export function DialogHost() {
       denyColor={current.denyButtonColor}
       showClose={current.showCloseButton}
       allowOutsideClick={current.allowOutsideClick}
+      iconColor={current.iconColor}
       timer={current.timer}
       timerProgressBar={current.timerProgressBar}
       width={current.width}

@@ -444,6 +444,16 @@ export default function AttendancePage({
     }
 
     setBusy(true);
+    // Show a loading dialog while the attendance request is being submitted so
+    // the user gets clear feedback after checking in / out. It is replaced by
+    // the success/error dialog shown below (every code path shows one).
+    void dialog.show({
+      icon: "loading",
+      title: t("att.submitting"),
+      html: `<p style="color:var(--muted);font-size:0.9rem;">${t("att.pleaseWait")}</p>`,
+      allowOutsideClick: false,
+      iconColor: "var(--company)",
+    });
     try {
       const response = await fetch("/api/v1/attendance/scan", {
         method: "POST",
@@ -830,6 +840,15 @@ export default function AttendancePage({
       }
 
       setBusy(true);
+      // Loading dialog shown while the quick check-in / check-out is submitted.
+      // It is replaced by the success/error dialog below (every path shows one).
+      void dialog.show({
+        icon: "loading",
+        title: t("att.submitting"),
+        html: `<p style="color:var(--muted);font-size:0.9rem;">${t("att.pleaseWait")}</p>`,
+        allowOutsideClick: false,
+        iconColor: "var(--company)",
+      });
       try {
         const location = await getCurrentLocation();
         const response = await fetch("/api/v1/attendance/quick", {
