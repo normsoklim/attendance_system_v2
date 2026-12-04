@@ -33,9 +33,10 @@ export async function applyCorrection(body: {
     requestedLunchOut: Date | null;
     requestedAfternoonIn: Date | null;
     requestedCheckOut: Date | null;
+    returnTime: string | null;
     reason: string;
   }>>`
-    SELECT id, "userId", date, "requestedCheckIn", "requestedLunchOut", "requestedAfternoonIn", "requestedCheckOut", reason
+    SELECT id, "userId", date, "requestedCheckIn", "requestedLunchOut", "requestedAfternoonIn", "requestedCheckOut", "returnTime", reason
     FROM "AttendanceCorrection"
     WHERE id = ${body.id}
     LIMIT 1
@@ -70,10 +71,25 @@ export async function applyCorrection(body: {
     return { error: "A check-in time is required before check-out can be corrected.", status: 409 };
   }
 
+  // Half-day event correction where the employee returns in the afternoon
+  // (1:00 PM session): they only worked the morning, so the day must NOT get an
+  // auto-assigned 5:00 PM end-of-day check-out — only the 08:00 check-in and the
+  // 12:00 lunch break apply.
+  const halfDayAfternoonReturn =
+    halfDayCorrection && correction.returnTime === "afternoon";
+
   const checkIn = correction.requestedCheckIn || existing?.morningIn || (specialCorrection ? dateTimeInCambodia(date, WORK_RULES.start) : undefined);
-  const lunchOut = correction.requestedLunchOut || existing?.lunchOut || null;
+  const lunchOut =
+    correction.requestedLunchOut ||
+    existing?.lunchOut ||
+    (halfDayAfternoonReturn ? dateTimeInCambodia(date, WORK_RULES.lunch) : null);
   const afternoonIn = correction.requestedAfternoonIn || existing?.afternoonIn || null;
-  const checkOut = correction.requestedCheckOut || existing?.endOut || (eventCorrection ? dateTimeInCambodia(date, WORK_RULES.end) : null);
+  const checkOut =
+    correction.requestedCheckOut ||
+    existing?.endOut ||
+    (eventCorrection && !halfDayAfternoonReturn
+      ? dateTimeInCambodia(date, WORK_RULES.end)
+      : null);
   if (!checkIn) return { error: "Check-in time is required.", status: 409 };
 
   const checkInTime = new Intl.DateTimeFormat("en-US", {
