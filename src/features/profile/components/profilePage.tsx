@@ -13,15 +13,6 @@ import AppearanceCard from "./AppearanceCard";
 import { formatDateDisplay } from "@/lib/format/dates";
 import GlobalLoading from "@/components/layout/global-loading";
 
-const WORK_ROLE_OPTIONS = [
-  { value: "Staff", labelKey: "staff.staffRole" },
-  { value: "Admin", labelKey: "staff.admin" },
-  { value: "Manager", labelKey: "staff.manager" },
-  { value: "Supervisor", labelKey: "staff.supervisor" },
-  { value: "Super Admin", labelKey: "staff.superAdmin" },
-  { value: "Internship", labelKey: "staff.internship" },
-] as const;
-
 const STATUS_OPTIONS: { value: EmploymentStatus; color: string; label: string }[] = [
   { value: "active", color: "#228822", label: "Active" },
   { value: "on_leave", color: "#d97706", label: "On Leave" },
@@ -79,21 +70,6 @@ export default function ProfilePage({
   const fileRef = useRef<HTMLInputElement>(null);
 
   const roleLabel = getRoleLabel(profile?.role ?? currentUser.role);
-  // HR, boss, admin and super_admin can change employment status.
-  const canChangeStatus =
-    currentUser.role === "boss" ||
-    currentUser.role === "admin" ||
-    currentUser.role === "hr" ||
-    currentUser.role === "super_admin";
-
-  const currentPosition = profile?.position ?? "";
-  const standardWorkRoleValues = WORK_ROLE_OPTIONS.map((option) => option.value as string);
-  const workRoleOptions = [
-    ...(currentPosition && !standardWorkRoleValues.includes(currentPosition)
-      ? [{ value: currentPosition, label: currentPosition }]
-      : []),
-    ...WORK_ROLE_OPTIONS.map((option) => ({ value: option.value as string, label: t(option.labelKey) })),
-  ];
 
   useEffect(() => {
     fetch(`/api/v1/profiles?userId=${currentUser.id}`, { cache: "no-store" })
@@ -316,31 +292,24 @@ export default function ProfilePage({
               </div>
               <div className="field" style={{ flex: 1 }}>
                 <label htmlFor="profile-position">{t("profile.workRole")}</label>
-                <select
+                <input
                   id="profile-position"
-                  value={profile.position || ""}
-                  onChange={(event) => updateField("position", event.target.value)}
-                >
-                  {workRoleOptions.map((option) => (
-                    <option key={option.value} value={option.value}>{option.label}</option>
-                  ))}
-                </select>
+                  value={isIntern ? t("profile.internship") : (profile.position || roleLabel)}
+                  disabled
+                  readOnly
+                />
               </div>
             </div>
 
             <div className="field">
               <label htmlFor="profile-employment-status">{t("profile.employmentStatus")}</label>
-              <select
+              <input
                 id="profile-employment-status"
-                value={profile.employmentStatus || "active"}
-                onChange={(event) => updateField("employmentStatus", event.target.value as EmploymentStatus)}
-                disabled={!canChangeStatus}
+                value={statusLabel(profile.employmentStatus)}
+                disabled
+                readOnly
                 style={{ color: statusColor(profile.employmentStatus), fontWeight: 700 }}
-              >
-                {STATUS_OPTIONS.map((option) => (
-                  <option key={option.value} value={option.value}>{option.label}</option>
-                ))}
-              </select>
+              />
             </div>
 
             <div className="form-row">
