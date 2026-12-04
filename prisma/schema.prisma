@@ -433,11 +433,15 @@ enum LocationVerificationStatus {
 //   QUICK - one-tap self-service button on the attendance dashboard (no QR
 //           token, no face scan, no GPS). Its own method so reports can tell a
 //           deliberate tap apart from an actual QR scan.
+//   AUTO  - written automatically by the end-of-day auto check-out job when the
+//           employee forgot to check out. Recorded at the scheduled end-of-day
+//           time so reports and working-hour calculations stay consistent.
 enum AttendanceMethod {
   GPS
   QR
   FACE
   QUICK
+  AUTO
 }
 
 // Which daily work schedule an employee is assigned to.

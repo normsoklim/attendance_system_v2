@@ -130,11 +130,6 @@ function formatLongDate(iso: string) {
   }).format(parseIsoDate(iso));
 }
 
-function isWeekend(dateStr: string): boolean {
-  const day = parseIsoDate(dateStr).toLocaleDateString("en-US", { weekday: "long" });
-  return day === "Saturday" || day === "Sunday";
-}
-
 function statusClass(status: string) {
   return status.replace(/\s+/g, "-");
 }
@@ -467,14 +462,6 @@ export default function Dashboard({ snapshot }: { snapshot: AttendanceSnapshot }
       active = false;
     };
   }, [snapshot.staff]);
-
-  // All unique dates from records, plus today so the date filter always
-  // includes the current day even when no attendance records exist yet.
-  const allDates = useMemo(() => {
-    const dateSet = new Set(snapshot.records.map((r) => r.date));
-    dateSet.add(todayIso());
-    return Array.from(dateSet).sort();
-  }, [snapshot.records]);
 
   // Filter staff by department and search
   const filteredStaff = useMemo(() => {
@@ -949,20 +936,17 @@ export default function Dashboard({ snapshot }: { snapshot: AttendanceSnapshot }
         </div>
         <div className="filter-select">
           <CalendarDays size={16} />
-          <select
+          <input
+            type="date"
             value={selectedDate}
             onChange={(e) => {
+              if (!e.target.value) return;
               setSelectedDate(e.target.value);
               setCurrentPage(1);
             }}
             className="filter-select-input"
-          >
-            {allDates.map((date) => (
-              <option key={date} value={date}>
-                {formatLongDate(date)}{isWeekend(date) ? t("dash.weekend") : ""}
-              </option>
-            ))}
-          </select>
+            aria-label={t("dash.date")}
+          />
         </div>
         <div className="filter-select">
           <Clock3 size={16} />

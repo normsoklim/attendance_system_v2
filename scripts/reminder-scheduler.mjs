@@ -52,6 +52,10 @@ try {
 const BASE_URL =
   process.env.REMINDER_BASE_URL || "https://attendancesystemv2.vercel.app";
 const ENDPOINT = `${BASE_URL}/api/v1/attendance/missed-reminder`;
+// End-of-day auto check-out for employees who forgot to check out. The endpoint
+// is idempotent and only acts after the company's end-of-day time, so it is
+// safe to call on every tick.
+const AUTO_CHECKOUT_ENDPOINT = `${BASE_URL}/api/v1/attendance/auto-checkout`;
 const CRON_SECRET = process.env.CRON_SECRET;
 const INTERVAL_MIN = Number(process.env.REMINDER_INTERVAL_MIN) || 5;
 const START_HOUR = Number(process.env.REMINDER_START_HOUR) || 8;
@@ -104,6 +108,26 @@ async function fire() {
     console.log(`[${now.label}] HTTP ${res.status} -> ${summary}`);
   } catch (error) {
     console.error(`[${now.label}] request failed:`, error?.message || error);
+  }
+
+  // Also trigger the end-of-day auto check-out. It self-skips before the
+  // end-of-day time and is idempotent, so calling it on every tick is safe.
+  try {
+    const res = await fetch(AUTO_CHECKOUT_ENDPOINT, {
+      headers,
+      signal: AbortSignal.timeout(120000),
+    });
+    const text = await res.text();
+    let summary = text;
+    try {
+      const j = JSON.parse(text);
+      summary = `checkedOut=${j.checkedOut ?? "?"} ${j.message ?? ""}`.trim();
+    } catch {
+      // keep raw text
+    }
+    console.log(`[${now.label}] auto-checkout HTTP ${res.status} -> ${summary}`);
+  } catch (error) {
+    console.error(`[${now.label}] auto-checkout request failed:`, error?.message || error);
   }
 }
 
