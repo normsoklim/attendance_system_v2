@@ -9,10 +9,15 @@ import {
   Coffee,
   FileText,
   Moon,
+  Pencil,
+  RefreshCw,
+  Search,
   Sun,
   Users,
+  X,
 } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { useSession } from "@/app/lib/session-context";
 import {
   getKhmerPublicHolidaysForYear,
   isKhmerPublicHoliday,
@@ -20,6 +25,7 @@ import {
 } from "@/server/modules/attendance/utils/attendanceData";
 import { LEAVE_TYPE_LABELS } from "@/shared/types";
 import type {
+  AttendanceCorrectionRequest,
   AttendanceSnapshot,
   PermissionRequest,
   SessionUser,
@@ -28,8 +34,12 @@ import { useLanguage } from "@/app/lib/language-context";
 import type { TranslationKey } from "@/app/lib/i18n/translations";
 import type { KhmerHoliday } from "khmer-chhankitek-calendar";
 
-type ViewMode = "weekly" | "monthly";
+type ViewMode = "weekly" | "monthly" | "daily" | "requests";
+type RequestFilter = "all" | "pending" | "approved" | "rejected";
 type Translate = (key: TranslationKey) => string;
+
+const REQUESTS_PER_PAGE = 10;
+const DAILY_PER_PAGE = 10;
 
 function todayIso() {
   return new Intl.DateTimeFormat("en-CA", {
@@ -80,6 +90,12 @@ function leaveTypeLabel(lt: string | undefined, t: Translate): string {
   return LEAVE_TYPE_LABELS[lt as keyof typeof LEAVE_TYPE_LABELS] || lt;
 }
 
+function correctionStatusLabel(status: string, t: Translate): string {
+  if (status === "approved") return t("sched.statusApproved");
+  if (status === "rejected") return t("sched.statusRejected");
+  return t("sched.statusPending");
+}
+
 /* ── Shared sub-components ─────────────────────────────────── */
 
 function PermissionBox({ permission }: { permission: PermissionRequest }) {
@@ -100,11 +116,43 @@ function PermissionBox({ permission }: { permission: PermissionRequest }) {
   );
 }
 
+function CorrectionBox({ correction }: { correction: AttendanceCorrectionRequest }) {
+  const { t } = useLanguage();
+  const lines = [
+    correction.requestedCheckIn ? `${t("sched.checkIn")}: ${correction.requestedCheckIn}` : "",
+    correction.requestedLunchOut ? `${t("sched.lunch")}: ${correction.requestedLunchOut}` : "",
+    correction.requestedAfternoonIn ? `${t("sched.afternoonSession")}: ${correction.requestedAfternoonIn}` : "",
+    correction.requestedCheckOut ? `${t("sched.checkOut")}: ${correction.requestedCheckOut}` : "",
+    correction.returnTime ? `${t("sched.returnTime")}: ${correction.returnTime}` : "",
+  ].filter(Boolean);
+
+  return (
+    <div className="schedule-corr-box">
+      <div className="schedule-corr-box-head">
+        <Pencil size={14} />
+        <span>{t("sched.correction")}</span>
+        <span className={`schedule-corr-status schedule-corr-status--${correction.status}`}>
+          {correctionStatusLabel(correction.status, t)}
+        </span>
+      </div>
+      <div className="schedule-corr-box-body">
+        {lines.map((line) => (
+          <span key={line} className="schedule-corr-time">{line}</span>
+        ))}
+        {correction.reason && (
+          <p className="schedule-corr-reason">{correction.reason}</p>
+        )}
+      </div>
+    </div>
+  );
+}
+
 /* ── Weekly day card ───────────────────────────────────────── */
 
 function WeekDayCard({
   date,
   permission,
+  corrections,
   holiday,
   isDayOff,
   isToday,
@@ -113,6 +161,7 @@ function WeekDayCard({
 }: {
   date: Date;
   permission: PermissionRequest | undefined;
+  corrections: AttendanceCorrectionRequest[];
   holiday: KhmerHoliday | null;
   isDayOff: boolean;
   isToday: boolean;
@@ -159,6 +208,9 @@ function WeekDayCard({
           <span className="schedule-work-time">{WORK_RULES.start} – {WORK_RULES.end}</span>
           <span className="schedule-work-label">{t("sched.workingTime")}</span>
           {permission && <PermissionBox permission={permission} />}
+          {corrections.map((correction) => (
+            <CorrectionBox key={correction.id} correction={correction} />
+          ))}
         </div>
       )}
     </div>
@@ -199,19 +251,41 @@ export default function SchedulePage({
 }) {
   const { t, language } = useLanguage();
   const locale = language === "km" ? "km" : "en-US";
+  const { refresh } = useSession();
 
-  const isPrivileged = currentUser?.role === "boss" || currentUser?.role === "super_admin";
+  const role = currentUser?.role;
+  const isPrivileged =
+    role === "boss" || role === "super_admin" || role === "admin" || role === "hr";
   const ownStaffId = currentUser?.staffId || "";
 
   const [viewMode, setViewMode] = useState<ViewMode>("weekly");
+  const [requestFilter, setRequestFilter] = useState<RequestFilter>("pending");
+  const [autoRefresh, setAutoRefresh] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [lastRefreshed, setLastRefreshed] = useState<string>(todayIso());
   const [anchorDate, setAnchorDate] = useState(todayIso());
   const [selectedDate, setSelectedDate] = useState(todayIso());
   const [selectedStaffId, setSelectedStaffId] = useState(
     isPrivileged ? snapshot.staff[0]?.id || ownStaffId : ownStaffId
   );
+  const [staffSearch, setStaffSearch] = useState("");
+  const [requestSearch, setRequestSearch] = useState("");
+  const [requestPage, setRequestPage] = useState(1);
+  const [dailyPage, setDailyPage] = useState(1);
+  const [dailySearch, setDailySearch] = useState("");
 
   const today = todayIso();
   const selectedStaff = snapshot.staff.find((s) => s.id === selectedStaffId);
+
+  // Staff options filtered by the search box (name / department / role).
+  const filteredStaff = useMemo(() => {
+    const query = staffSearch.trim().toLowerCase();
+    if (!query) return snapshot.staff;
+    return snapshot.staff.filter((staff) =>
+      [staff.name, staff.department, staff.role]
+        .some((value) => (value || "").toLowerCase().includes(query))
+    );
+  }, [snapshot.staff, staffSearch]);
   const selectedYear = parseIsoDate(anchorDate).getFullYear();
   const currentYear = parseIsoDate(today).getFullYear();
 
@@ -259,6 +333,18 @@ export default function SchedulePage({
     }
     return map;
   }, [snapshot.permissions, selectedStaffId]);
+
+  // Corrections for selected staff indexed by their target date.
+  const correctionByDate = useMemo(() => {
+    const map = new Map<string, AttendanceCorrectionRequest[]>();
+    for (const correction of snapshot.corrections) {
+      if (correction.staffId !== selectedStaffId) continue;
+      const list = map.get(correction.date) || [];
+      list.push(correction);
+      map.set(correction.date, list);
+    }
+    return map;
+  }, [snapshot.corrections, selectedStaffId]);
 
   // Public holidays for the selected year.
   const publicHolidays = useMemo(
@@ -310,6 +396,47 @@ export default function SchedulePage({
     return first.getDay() === 0 ? 6 : first.getDay() - 1;
   }, [monthDays]);
 
+  // ── Daily view data (all users, day-by-day) ───────────────
+  const dailyStaff = useMemo(
+    () => (isPrivileged ? snapshot.staff : snapshot.staff.filter((s) => s.id === ownStaffId)),
+    [isPrivileged, snapshot.staff, ownStaffId]
+  );
+
+  const dailyRows = useMemo(() => {
+    const query = dailySearch.trim().toLowerCase();
+    return dailyStaff
+      .filter((staff) => {
+        if (!query) return true;
+        return [staff.name, staff.department, staff.role]
+          .some((value) => (value || "").toLowerCase().includes(query));
+      })
+      .map((staff) => {
+        const permission = snapshot.permissions.find(
+          (p) =>
+            p.staffId === staff.id &&
+            p.status === "approved" &&
+            selectedDate >= p.fromDate &&
+            selectedDate <= (p.toDate || p.fromDate)
+        );
+        const corrections = snapshot.corrections.filter(
+          (c) => c.staffId === staff.id && c.date === selectedDate
+        );
+        return { staff, permission, corrections };
+      });
+  }, [dailyStaff, snapshot.permissions, snapshot.corrections, selectedDate, dailySearch]);
+
+  // Reset to the first page whenever the selected day or search changes.
+  useEffect(() => {
+    setDailyPage(1);
+  }, [selectedDate, dailySearch]);
+
+  const dailyPageCount = Math.max(1, Math.ceil(dailyRows.length / DAILY_PER_PAGE));
+  const currentDailyPage = Math.min(dailyPage, dailyPageCount);
+  const pagedDailyRows = useMemo(() => {
+    const start = (currentDailyPage - 1) * DAILY_PER_PAGE;
+    return dailyRows.slice(start, start + DAILY_PER_PAGE);
+  }, [dailyRows, currentDailyPage]);
+
   // ── Navigation handlers ───────────────────────────────────
   function changeViewMode(next: ViewMode) {
     setViewMode(next);
@@ -317,6 +444,10 @@ export default function SchedulePage({
 
   function changeStaff(next: string) {
     setSelectedStaffId(next);
+  }
+
+  function changeStaffSearch(next: string) {
+    setStaffSearch(next);
   }
 
   function selectYear(year: number) {
@@ -348,6 +479,114 @@ export default function SchedulePage({
     setAnchorDate(toIsoDate(next));
   }
 
+  function moveDay(delta: number) {
+    setSelectedDate(toIsoDate(addDays(parseIsoDate(selectedDate), delta)));
+  }
+
+  function changeDay(next: string) {
+    if (next) setSelectedDate(next);
+  }
+
+  // Manual refresh of the underlying snapshot (used by the Requests view).
+  async function manualRefresh() {
+    setRefreshing(true);
+    await refresh({ showLoader: false, scope: "full" });
+    setRefreshing(false);
+    setLastRefreshed(
+      new Intl.DateTimeFormat(locale, {
+        hour: "2-digit",
+        minute: "2-digit",
+        second: "2-digit",
+      }).format(new Date())
+    );
+  }
+
+  // Auto-fetch new requests every 30s while the Requests view is open.
+  useEffect(() => {
+    if (viewMode !== "requests" || !autoRefresh) return;
+    const interval = setInterval(() => {
+      refresh({ showLoader: false, scope: "full" }).then(() => {
+        setLastRefreshed(
+          new Intl.DateTimeFormat(locale, {
+            hour: "2-digit",
+            minute: "2-digit",
+            second: "2-digit",
+          }).format(new Date())
+        );
+      });
+    }, 30000);
+    return () => clearInterval(interval);
+  }, [viewMode, autoRefresh, refresh, locale]);
+
+  // ── Requests view data (all permission + correction requests) ──
+  const staffNameById = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const staff of snapshot.staff) map.set(staff.id, staff.name);
+    return map;
+  }, [snapshot.staff]);
+
+  const allRequests = useMemo(() => {
+    const permissions = snapshot.permissions.map((permission) => ({
+      id: permission.id,
+      kind: "permission" as const,
+      staffId: permission.staffId,
+      staffName: permission.staffName || staffNameById.get(permission.staffId) || "",
+      date: permission.fromDate,
+      status: permission.status as string,
+      leaveType: permission.leaveType as string | undefined,
+      reason: permission.reason,
+      createdAt: permission.createdAt,
+    }));
+    const corrections = snapshot.corrections.map((correction) => ({
+      id: correction.id,
+      kind: "correction" as const,
+      staffId: correction.staffId,
+      staffName: correction.staffName || staffNameById.get(correction.staffId) || "",
+      date: correction.date,
+      status: correction.status as string,
+      leaveType: undefined as string | undefined,
+      reason: correction.reason,
+      createdAt: correction.createdAt,
+    }));
+    return [...permissions, ...corrections].sort((a, b) => {
+      const aTime = Date.parse(a.createdAt) || 0;
+      const bTime = Date.parse(b.createdAt) || 0;
+      return bTime - aTime;
+    });
+  }, [snapshot.permissions, snapshot.corrections, staffNameById]);
+
+  const filteredRequests = useMemo(() => {
+    const query = requestSearch.trim().toLowerCase();
+    return allRequests.filter((request) => {
+      const matchesStatus = requestFilter === "all" || request.status === requestFilter;
+      if (!matchesStatus) return false;
+      if (!query) return true;
+      return [request.staffName, request.reason, request.date, request.kind]
+        .some((value) => (value || "").toLowerCase().includes(query));
+    });
+  }, [allRequests, requestFilter, requestSearch]);
+
+  // Reset to the first page whenever the filter or search changes.
+  useEffect(() => {
+    setRequestPage(1);
+  }, [requestFilter, requestSearch]);
+
+  const requestPageCount = Math.max(1, Math.ceil(filteredRequests.length / REQUESTS_PER_PAGE));
+  const currentRequestPage = Math.min(requestPage, requestPageCount);
+  const pagedRequests = useMemo(() => {
+    const start = (currentRequestPage - 1) * REQUESTS_PER_PAGE;
+    return filteredRequests.slice(start, start + REQUESTS_PER_PAGE);
+  }, [filteredRequests, currentRequestPage]);
+
+  const requestCounts = useMemo(() => {
+    return {
+      all: allRequests.length,
+      pending: allRequests.filter((r) => r.status === "pending").length,
+      approved: allRequests.filter((r) => r.status === "approved").length,
+      rejected: allRequests.filter((r) => r.status === "rejected").length,
+    };
+  }, [allRequests]);
+
   const weekEnd = addDays(weekStart, 6);
   const fmtShort = (d: Date) => new Intl.DateTimeFormat(locale, { month: "short", day: "numeric" }).format(d);
   const weekLabel = `${fmtShort(weekStart)} – ${fmtShort(weekEnd)}, ${weekStart.getFullYear()}`;
@@ -359,13 +598,17 @@ export default function SchedulePage({
     return map;
   }, [publicHolidays]);
 
-  function dayInfo(date: Date) {
-    const iso = toIsoDate(date);
+  function dayInfo(iso: string) {
+    const date = parseIsoDate(iso);
     const holiday = holidayByDate.get(iso) || isKhmerPublicHoliday(iso);
     const isWeekendDay = date.getDay() === 0 || date.getDay() === 6;
     const isOff = isWeekendDay || !!holiday;
-    return { iso, holiday, isOff };
+    return { iso, date, holiday, isOff, isWeekendDay };
   }
+
+  // Resolved after `holidayByDate` / `dayInfo` are defined to avoid a
+  // temporal-dead-zone access during render.
+  const dailySelectedInfo = dayInfo(selectedDate);
 
   return (
     <section className="schedule-page">
@@ -404,25 +647,77 @@ export default function SchedulePage({
             >
               {t("sched.monthly")}
             </button>
+            <button
+              type="button"
+              className={viewMode === "daily" ? "active" : ""}
+              onClick={() => changeViewMode("daily")}
+            >
+              {t("sched.daily")}
+            </button>
+            {isPrivileged && (
+              <button
+                type="button"
+                className={viewMode === "requests" ? "active" : ""}
+                onClick={() => changeViewMode("requests")}
+              >
+                {t("sched.requests")}
+              </button>
+            )}
           </div>
         </div>
       </header>
 
-      {/* Staff selector for privileged roles */}
-      {isPrivileged && (
+      {/* Staff selector for privileged roles (weekly / monthly) */}
+      {isPrivileged && viewMode !== "daily" && viewMode !== "requests" && (
         <div className="card schedule-staff-card">
           <div className="schedule-staff-selector">
-            <Users size={16} />
-            <label htmlFor="schedule-staff">{t("sched.staff")}</label>
-            <select
-              id="schedule-staff"
-              value={selectedStaffId}
-              onChange={(e) => changeStaff(e.target.value)}
-            >
-              {snapshot.staff.map((staff) => (
-                <option key={staff.id} value={staff.id}>{staff.name}</option>
-              ))}
-            </select>
+            <span className="schedule-staff-avatar" aria-hidden="true">
+              {selectedStaff?.photoUrl ? (
+                <img src={selectedStaff.photoUrl} alt="" />
+              ) : (
+                (selectedStaff?.name || "?")
+                  .split(" ")
+                  .map((part) => part[0])
+                  .slice(0, 2)
+                  .join("")
+                  .toUpperCase()
+              )}
+            </span>
+            <div className="schedule-staff-search">
+              <Search size={15} className="schedule-staff-search-icon" />
+              <input
+                type="text"
+                value={staffSearch}
+                onChange={(e) => changeStaffSearch(e.target.value)}
+                placeholder={t("sched.searchStaff")}
+                aria-label={t("sched.searchStaff")}
+              />
+              {staffSearch && (
+                <button
+                  type="button"
+                  className="schedule-staff-search-clear"
+                  onClick={() => changeStaffSearch("")}
+                  aria-label={t("sched.clearSearch")}
+                >
+                  <X size={13} />
+                </button>
+              )}
+            </div>
+            <div className="schedule-staff-field">
+              <label htmlFor="schedule-staff">{t("sched.staff")}</label>
+              <select
+                id="schedule-staff"
+                value={selectedStaffId}
+                onChange={(e) => changeStaff(e.target.value)}
+              >
+                {filteredStaff.length === 0 && (
+                  <option value={selectedStaffId} disabled>{t("sched.noStaff")}</option>
+                )}
+                {filteredStaff.map((staff) => (
+                  <option key={staff.id} value={staff.id}>{staff.name}</option>
+                ))}
+              </select>
+            </div>
             {selectedStaff && (
               <span className="schedule-staff-meta">
                 {selectedStaff.department} · {selectedStaff.role}
@@ -437,6 +732,7 @@ export default function SchedulePage({
         <span><Sun size={13} /> {t("sched.morningSession")}</span>
         <span><Coffee size={13} /> {t("sched.afternoonSession")}</span>
         <span><FileText size={13} /> {t("sched.permission")}</span>
+        <span><Pencil size={13} /> {t("sched.correction")}</span>
         <span><Moon size={13} /> {t("sched.officeClosed")}</span>
       </div>
 
@@ -494,12 +790,13 @@ export default function SchedulePage({
 
           <div className="schedule-week-grid">
             {weekDays.map((day) => {
-              const info = dayInfo(day);
+              const info = dayInfo(toIsoDate(day));
               return (
                 <WeekDayCard
                   key={info.iso}
                   date={day}
                   permission={permissionByDate.get(info.iso)}
+                  corrections={correctionByDate.get(info.iso) || []}
                   holiday={info.holiday}
                   isDayOff={info.isOff}
                   isToday={info.iso === today}
@@ -569,11 +866,11 @@ export default function SchedulePage({
               <span key={`blank-${i}`} className="schedule-month-cell schedule-month-cell--blank" />
             ))}
             {monthDays.map((day) => {
-              const info = dayInfo(day);
+              const info = dayInfo(toIsoDate(day));
               const isSelected = info.iso === selectedDate;
-              const isWeekendDay = day.getDay() === 0 || day.getDay() === 6;
-              const isOff = isWeekendDay || !!info.holiday;
+              const isOff = info.isWeekendDay || !!info.holiday;
               const hasPermission = permissionByDate.has(info.iso);
+              const hasCorrection = correctionByDate.has(info.iso);
               return (
                 <button
                   key={info.iso}
@@ -586,7 +883,7 @@ export default function SchedulePage({
                     <span className="schedule-month-cell-status schedule-month-cell-status--holiday" lang="km" title={info.holiday.nameEn || info.holiday.nameKm}>
                       {info.holiday.nameKm}
                     </span>
-                  ) : isWeekendDay ? (
+                  ) : info.isWeekendDay ? (
                     <span className="schedule-month-cell-status schedule-month-cell-status--off">{t("sched.weekend")}</span>
                   ) : (
                     <span className="schedule-month-cell-status schedule-month-cell-status--work">{t("sched.working")}</span>
@@ -594,9 +891,276 @@ export default function SchedulePage({
                   {hasPermission && !isOff && (
                     <span className="schedule-month-cell-perm-dot" title={t("sched.permission")} />
                   )}
+                  {hasCorrection && !isOff && (
+                    <span className="schedule-month-cell-corr-dot" title={t("sched.correction")} />
+                  )}
                 </button>
               );
             })}
+          </div>
+        </div>
+      )}
+
+      {/* ── Daily view (all users, day-by-day) ──────────────── */}
+      {viewMode === "daily" && (
+        <div className="schedule-daily-view">
+          <div className="schedule-day-toolbar">
+            <button
+              type="button"
+              className="schedule-nav-btn"
+              onClick={() => moveDay(-1)}
+              aria-label={t("sched.prevDay")}
+              title={t("sched.prevDay")}
+            >
+              <ChevronLeft size={18} />
+            </button>
+            <label className="schedule-day-picker">
+              <span>{t("sched.filterByDay")}</span>
+              <input
+                type="date"
+                value={selectedDate}
+                onChange={(e) => changeDay(e.target.value)}
+              />
+            </label>
+            <button
+              type="button"
+              className="schedule-nav-btn"
+              onClick={() => moveDay(1)}
+              aria-label={t("sched.nextDay")}
+              title={t("sched.nextDay")}
+            >
+              <ChevronRight size={18} />
+            </button>
+            <button
+              type="button"
+              className="btn secondary schedule-today-btn"
+              onClick={() => setSelectedDate(today)}
+            >
+              {t("sched.today")}
+            </button>
+            <span className="schedule-day-summary">
+              {new Intl.DateTimeFormat(locale, {
+                weekday: "long",
+                year: "numeric",
+                month: "long",
+                day: "numeric",
+              }).format(dailySelectedInfo.date)}
+              {dailySelectedInfo.holiday && (
+                <span className="schedule-holiday-badge" lang="km">
+                  {dailySelectedInfo.holiday.nameKm}
+                </span>
+              )}
+              {!dailySelectedInfo.holiday && dailySelectedInfo.isOff && (
+                <span className="schedule-day-off-badge">{t("sched.dayOff")}</span>
+              )}
+            </span>
+            <div className="schedule-request-search schedule-daily-search">
+              <Search size={15} className="schedule-request-search-icon" />
+              <input
+                type="text"
+                value={dailySearch}
+                onChange={(e) => setDailySearch(e.target.value)}
+                placeholder={t("sched.searchStaff")}
+                aria-label={t("sched.searchStaff")}
+              />
+              {dailySearch && (
+                <button
+                  type="button"
+                  className="schedule-request-search-clear"
+                  onClick={() => setDailySearch("")}
+                  aria-label={t("sched.clearSearch")}
+                >
+                  <X size={13} />
+                </button>
+              )}
+            </div>
+          </div>
+
+          <div className="card schedule-daily-card">
+            <div className="schedule-daily-head">
+              <span>{t("sched.staff")}</span>
+              <span>{t("sched.permission")}</span>
+              <span>{t("sched.correction")}</span>
+            </div>
+            {dailyRows.length === 0 && (
+              <p className="muted schedule-daily-empty">{t("sched.noStaff")}</p>
+            )}
+            {pagedDailyRows.map(({ staff, permission, corrections }) => (
+              <div className="schedule-daily-row" key={staff.id}>
+                <div className="schedule-daily-staff">
+                  <span className="schedule-daily-staff-name">{staff.name}</span>
+                  <span className="schedule-daily-staff-meta">
+                    {staff.department} · {staff.role}
+                  </span>
+                </div>
+                <div className="schedule-daily-cell">
+                  {permission ? (
+                    <PermissionBox permission={permission} />
+                  ) : (
+                    <span className="schedule-daily-none">{t("sched.noPermission")}</span>
+                  )}
+                </div>
+                <div className="schedule-daily-cell">
+                  {corrections.length > 0 ? (
+                    corrections.map((correction) => (
+                      <CorrectionBox key={correction.id} correction={correction} />
+                    ))
+                  ) : (
+                    <span className="schedule-daily-none">{t("sched.noCorrection")}</span>
+                  )}
+                </div>
+              </div>
+            ))}
+            {dailyRows.length > 0 && (
+              <div className="schedule-requests-pagination">
+                <button
+                  type="button"
+                  className="schedule-req-page-btn"
+                  onClick={() => setDailyPage((p) => Math.max(1, p - 1))}
+                  disabled={currentDailyPage <= 1}
+                  aria-label={t("sched.prevPage")}
+                >
+                  <ChevronLeft size={16} />
+                </button>
+                <span className="schedule-requests-page-status">
+                  {t("sched.page")} <strong>{currentDailyPage}</strong> {t("sched.of")} {dailyPageCount}
+                </span>
+                <button
+                  type="button"
+                  className="schedule-req-page-btn"
+                  onClick={() => setDailyPage((p) => Math.min(dailyPageCount, p + 1))}
+                  disabled={currentDailyPage >= dailyPageCount}
+                  aria-label={t("sched.nextPage")}
+                >
+                  <ChevronRight size={16} />
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* ── Requests view (all permission + correction requests) ── */}
+      {viewMode === "requests" && isPrivileged && (
+        <div className="schedule-requests-view">
+          <div className="schedule-requests-toolbar">
+            <div className="schedule-req-filters" role="group" aria-label={t("sched.filterByStatus")}>
+              {(["pending", "approved", "rejected", "all"] as RequestFilter[]).map((filter) => (
+                <button
+                  key={filter}
+                  type="button"
+                  className={`schedule-req-filter${requestFilter === filter ? " active" : ""}`}
+                  onClick={() => setRequestFilter(filter)}
+                >
+                  {filter === "all" ? t("sched.filterAll") : correctionStatusLabel(filter, t)}
+                  <span className="schedule-req-count">{requestCounts[filter]}</span>
+                </button>
+              ))}
+            </div>
+            <div className="schedule-request-search">
+              <Search size={15} className="schedule-request-search-icon" />
+              <input
+                type="text"
+                value={requestSearch}
+                onChange={(e) => setRequestSearch(e.target.value)}
+                placeholder={t("sched.searchRequests")}
+                aria-label={t("sched.searchRequests")}
+              />
+              {requestSearch && (
+                <button
+                  type="button"
+                  className="schedule-request-search-clear"
+                  onClick={() => setRequestSearch("")}
+                  aria-label={t("sched.clearSearch")}
+                >
+                  <X size={13} />
+                </button>
+              )}
+            </div>
+            <div className="schedule-requests-actions">
+              <label className="schedule-auto-refresh">
+                <input
+                  type="checkbox"
+                  checked={autoRefresh}
+                  onChange={(e) => setAutoRefresh(e.target.checked)}
+                />
+                <span>{t("sched.autoRefresh")}</span>
+              </label>
+              <span className="schedule-requests-updated">
+                {t("sched.lastUpdated")}: {lastRefreshed}
+              </span>
+              <button
+                type="button"
+                className="btn secondary schedule-refresh-btn"
+                onClick={manualRefresh}
+                disabled={refreshing}
+              >
+                <RefreshCw size={15} className={refreshing ? "schedule-refresh-spin" : ""} />
+                {t("sched.refreshNow")}
+              </button>
+            </div>
+          </div>
+
+          <div className="card schedule-requests-card">
+            <div className="schedule-requests-head">
+              <span>{t("sched.staff")}</span>
+              <span>{t("sched.type")}</span>
+              <span>{t("sched.date")}</span>
+              <span>{t("sched.status")}</span>
+              <span>{t("sched.reason")}</span>
+            </div>
+            {filteredRequests.length === 0 && (
+              <p className="muted schedule-requests-empty">{t("sched.noRequests")}</p>
+            )}
+            {pagedRequests.map((request) => (
+              <div className="schedule-requests-row" key={`${request.kind}-${request.id}`}>
+                <div className="schedule-requests-staff">
+                  <span className="schedule-requests-staff-name">{request.staffName}</span>
+                </div>
+                <div className="schedule-requests-cell">
+                  <span className={`schedule-req-kind schedule-req-kind--${request.kind}`}>
+                    {request.kind === "permission" ? <FileText size={13} /> : <Pencil size={13} />}
+                    {request.kind === "permission" ? t("sched.permission") : t("sched.correction")}
+                  </span>
+                </div>
+                <div className="schedule-requests-cell">
+                  <span className="schedule-requests-date">{request.date}</span>
+                </div>
+                <div className="schedule-requests-cell">
+                  <span className={`schedule-corr-status schedule-corr-status--${request.status}`}>
+                    {correctionStatusLabel(request.status, t)}
+                  </span>
+                </div>
+                <div className="schedule-requests-cell">
+                  <span className="schedule-requests-reason">{request.reason || "—"}</span>
+                </div>
+              </div>
+            ))}
+            {filteredRequests.length > 0 && (
+              <div className="schedule-requests-pagination">
+                <button
+                  type="button"
+                  className="schedule-req-page-btn"
+                  onClick={() => setRequestPage((p) => Math.max(1, p - 1))}
+                  disabled={currentRequestPage <= 1}
+                  aria-label={t("sched.prevPage")}
+                >
+                  <ChevronLeft size={16} />
+                </button>
+                <span className="schedule-requests-page-status">
+                  {t("sched.page")} <strong>{currentRequestPage}</strong> {t("sched.of")} {requestPageCount}
+                </span>
+                <button
+                  type="button"
+                  className="schedule-req-page-btn"
+                  onClick={() => setRequestPage((p) => Math.min(requestPageCount, p + 1))}
+                  disabled={currentRequestPage >= requestPageCount}
+                  aria-label={t("sched.nextPage")}
+                >
+                  <ChevronRight size={16} />
+                </button>
+              </div>
+            )}
           </div>
         </div>
       )}

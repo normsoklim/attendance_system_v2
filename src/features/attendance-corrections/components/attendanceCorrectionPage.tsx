@@ -37,6 +37,53 @@ function formatRecordedTime(value?: string) {
   }).format(parsed);
 }
 
+// Auto-calculate worked minutes from the four corrected time fields, using the
+// same clamped windows as the server attendance calculator:
+//   Morning  = min(LunchOut, 12:00) - max(MorningIn, 08:00)
+//   Afternoon= min(EndOut,   17:00) - max(AfternoonIn, 13:00)
+// Lunch (12:00-13:00) is always excluded. Mirrors calculateWorkingHours so the
+// preview matches the value the server computes on approval.
+function calcCorrectionWorkMinutes(
+  morningIn: string,
+  lunchOut: string,
+  afternoonIn: string,
+  endOut: string,
+) {
+  const MORNING_START = 8 * 60;
+  const LUNCH_START = 12 * 60;
+  const AFTERNOON_START = 13 * 60;
+  const DAY_END = 17 * 60;
+  const toMin = (value: string) => {
+    if (!value) return null;
+    const match = value.match(/(\d{1,2}):(\d{2})/);
+    if (!match) return null;
+    const h = parseInt(match[1], 10);
+    const m = parseInt(match[2], 10);
+    if (h < 0 || h > 23 || m < 0 || m > 59) return null;
+    return h * 60 + m;
+  };
+  const mi = toMin(morningIn);
+  const loRaw = toMin(lunchOut);
+  const lo = loRaw === null ? LUNCH_START : loRaw;
+  const ai = toMin(afternoonIn);
+  const eo = toMin(endOut);
+  // Required scans for a complete day (lunch check-out is auto-filled to 12:00).
+  const isComplete = mi !== null && ai !== null && eo !== null;
+  let morning = 0;
+  let afternoon = 0;
+  if (mi !== null) morning = Math.max(0, Math.min(lo, LUNCH_START) - Math.max(mi, MORNING_START));
+  if (ai !== null && eo !== null) afternoon = Math.max(0, Math.min(eo, DAY_END) - Math.max(ai, AFTERNOON_START));
+  const totalMinutes = isComplete ? morning + afternoon : 0;
+  return { totalMinutes, isComplete };
+}
+
+function formatMinutesHm(minutes: number) {
+  const safe = Math.max(0, Math.round(minutes));
+  const h = Math.floor(safe / 60);
+  const m = safe % 60;
+  return `${h}h ${m}m`;
+}
+
 const CORRECTION_DRAFT_KEY = "ann-attendance-correction-draft";
 
 // Standard daily schedule (see DEFAULT_ATTENDANCE_SCHEDULE / Attendance Rules).
@@ -95,6 +142,13 @@ export default function AttendanceCorrectionPage({
   const [reviewQuery, setReviewQuery] = useState("");
 
   const corrections = snapshot.corrections || [];
+  // Auto-calculated working hours for the "fix attendance time" preview.
+  const correctionWork = calcCorrectionWorkMinutes(
+    correctionMorningIn,
+    correctionLunchOut,
+    correctionAfternoonIn,
+    correctionEndOut,
+  );
   const ownCorrections = corrections
     .filter((request) => request.staffId === userStaffId)
     .slice(0, 8);
@@ -463,6 +517,19 @@ export default function AttendanceCorrectionPage({
                   onChange={(e) => setCorrectionEndOut(e.target.value)}
                 />
               </div>
+            </div>
+          )}
+          {correctionKind === "time" && (
+            <div className="corr-workhours" aria-live="polite">
+              <span className="corr-workhours-icon">⏱️</span>
+              <span className="corr-workhours-label">{t("corr.workingHours")}</span>
+              {correctionWork.isComplete ? (
+                <strong className="corr-workhours-value">
+                  {formatMinutesHm(correctionWork.totalMinutes)}
+                </strong>
+              ) : (
+                <span className="corr-workhours-hint">{t("corr.workingHoursHint")}</span>
+              )}
             </div>
           )}
           <div className="field correction-reason">
