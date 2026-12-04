@@ -17767,3 +17767,9 @@ html[data-custom-background="true"] .login-shell {
   background: var(--app-bg) !important;
 }
 
+/* Ensure loading screen always matches body background for all tint themes */
+html[data-background] .system-loader-shell,
+html[data-theme="dark"][data-background] .system-loader-shell {
+  background: transparent !important;
+}
+
