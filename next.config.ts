@@ -28,44 +28,13 @@ const allowedDevOrigins = [
   ...extraDevOrigins,
 ];
 
-// ── Phase 4: Content Security Policy + security headers ───────────────────────
+// ── Security headers ──────────────────────────────────────────────────────────
 //
-// Report-Only by default so we can watch the browser console for violations and
-// tune the policy WITHOUT breaking Google login, Telegram login, face
-// recognition (MediaPipe WASM), or the document-preview iframe.
-//
-// Flip to enforcement by setting `CSP_ENFORCE=1` in the environment once the
-// console is clean. When enforcing, the inline allowances ('unsafe-inline' /
-// 'unsafe-eval') should ideally be replaced with a per-request nonce.
-const cspEnforce = process.env.CSP_ENFORCE === "1";
-
-const cspDirectives = [
-  "default-src 'self'",
-  // Next.js bootstrap + MediaPipe/face-api need inline + eval in dev; the
-  // Telegram login widget loads from oauth.telegram.org; Vercel Speed Insights
-  // loads its script from va.vercel-scripts.com.
-  "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://oauth.telegram.org https://va.vercel-scripts.com",
-  // The app uses inline style attributes extensively + Google Fonts.
-  "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
-  "font-src 'self' https://fonts.gstatic.com data:",
-  // Staff photos may be served from external storage (e.g. Cloudinary).
-  "img-src 'self' data: blob: https:",
-  // Same-origin API + external services (auth, face, storage).
-  "connect-src 'self' https:",
-  // The hospital-document preview embeds an external https document.
-  "frame-src 'self' https:",
-  "object-src 'none'",
-  "base-uri 'self'",
-  "form-action 'self' https://accounts.google.com https://oauth.telegram.org https://telegram.org",
-  "frame-ancestors 'none'",
-  "upgrade-insecure-requests",
-].join("; ");
-
+// The Content-Security-Policy is issued per-request (with a fresh nonce) by
+// src/proxy.ts so it can allow the first-party inline bootstrap script without
+// resorting to 'unsafe-inline'. Only the static, non-CSP hardening headers live
+// here; they apply to every route (including API + static assets).
 const securityHeaders = [
-  {
-    key: cspEnforce ? "Content-Security-Policy" : "Content-Security-Policy-Report-Only",
-    value: cspDirectives,
-  },
   { key: "X-Content-Type-Options", value: "nosniff" },
   { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
   { key: "X-Frame-Options", value: "DENY" },
