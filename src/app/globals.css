@@ -17821,3 +17821,734 @@ html[data-theme="dark"][data-background] .system-loader-shell {
   background: transparent !important;
 }
 
+/* ══════════════════════════════════════════════════════════════════════
+   DASHBOARD · MODERN PROFESSIONAL MOBILE REDESIGN
+   A cohesive, phone-first refresh scoped to .dashboard-page. Builds on
+   the shared design tokens (light + dark + accent aware): a cleaner
+   header, tactile stat cards, single-column charts, a thumb-friendly
+   filter bar, refined attendance cards and edge-to-edge pagination.
+   Loaded last so it wins over the earlier dashboard rules.
+   ══════════════════════════════════════════════════════════════════════ */
+
+.dashboard-page {
+  display: grid;
+  gap: 1rem;
+  min-width: 0;
+  overflow-x: hidden;
+  animation: fadeInUp 0.42s var(--face-scan-ease, cubic-bezier(0.16, 1, 0.3, 1));
+}
+
+/* ── Header · layered gradient, stacked copy + meta chips ── */
+.dashboard-page .dashboard-header-copy {
+  min-width: 0;
+}
+
+.dashboard-page .dashboard-header-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+  min-width: 0;
+}
+
+.dashboard-page .dashboard-clock-chip,
+.dashboard-page .dashboard-live-chip {
+  flex: 1 1 10rem;
+  min-width: 0;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.14);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+}
+
+.dashboard-page .dashboard-live-row {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  font-size: 0.82rem;
+  font-weight: 650;
+  color: #ffffff;
+}
+
+.dashboard-page .dashboard-live-dot {
+  width: 8px;
+  height: 8px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background: #34d399;
+  box-shadow: 0 0 0 3px rgba(52, 211, 153, 0.22);
+  animation: liveDotPulse 1.8s ease-in-out infinite;
+}
+
+.dashboard-page .dashboard-sync-refresh {
+  margin-left: auto;
+  display: inline-grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.12);
+  color: #ffffff;
+  cursor: pointer;
+  transition: background var(--transition-fast), transform var(--transition-fast);
+}
+
+.dashboard-page .dashboard-sync-refresh:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.24);
+}
+
+.dashboard-page .dashboard-sync-refresh:active:not(:disabled) {
+  transform: scale(0.94);
+}
+
+.dashboard-page .is-spinning {
+  animation: spin 0.8s linear infinite;
+}
+
+/* ── Stat cards · tactile, accent top bar (columns set per breakpoint) ── */
+.dashboard-page .stats-grid {
+  gap: 0.65rem;
+  margin-bottom: 0.25rem;
+}
+
+.dashboard-page .stat-card {
+  padding: 0.95rem 1rem;
+  border-radius: 16px;
+  border: 1px solid var(--line-light);
+  background:
+    radial-gradient(120% 100% at 100% 0%, var(--company-subtle), transparent 60%),
+    var(--surface);
+  box-shadow: var(--shadow-sm);
+  transition: transform var(--transition-base), box-shadow var(--transition-base),
+    border-color var(--transition-base);
+}
+
+.dashboard-page .stat-card::after {
+  height: 3px;
+  border-radius: 16px 16px 0 0;
+  background: var(--muted-light);
+}
+
+.dashboard-page .stat-present::after { background: linear-gradient(90deg, #059669, #34d399); }
+.dashboard-page .stat-late::after { background: linear-gradient(90deg, #d97706, #fbbf24); }
+.dashboard-page .stat-absent::after { background: linear-gradient(90deg, #dc2626, #f87171); }
+.dashboard-page .stat-rate::after { background: linear-gradient(90deg, var(--company), var(--company-light)); }
+
+.dashboard-page .stat-card:hover {
+  transform: translateY(-2px);
+  box-shadow: var(--shadow-md);
+  border-color: var(--line);
+}
+
+.dashboard-page .stat-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.dashboard-page .stat-label {
+  font-size: 0.74rem;
+  font-weight: 600;
+  color: var(--muted);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dashboard-page .stat-icon {
+  width: 2rem;
+  height: 2rem;
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  border-radius: 10px;
+  background: var(--surface-2);
+  color: var(--muted);
+}
+
+.dashboard-page .stat-present .stat-icon { background: var(--success-bg); color: var(--success); }
+.dashboard-page .stat-late .stat-icon { background: var(--warning-bg); color: var(--warning); }
+.dashboard-page .stat-absent .stat-icon { background: var(--danger-bg); color: var(--danger); }
+.dashboard-page .stat-rate .stat-icon { background: var(--company-subtle); color: var(--company); }
+
+.dashboard-page .stat-value {
+  margin: 0.5rem 0 0;
+  font-size: 1.55rem;
+  font-weight: 800;
+  line-height: 1.05;
+  letter-spacing: -0.03em;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.dashboard-page .stat-foot {
+  margin-top: 0.15rem;
+}
+
+.dashboard-page .stat-change {
+  font-size: 0.68rem;
+  font-weight: 600;
+  color: var(--muted);
+  line-height: 1.35;
+}
+
+.dashboard-page .stat-progress {
+  margin-top: 0.55rem;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--surface-3);
+  overflow: hidden;
+}
+
+.dashboard-page .stat-progress > span {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--company), var(--company-light));
+  transition: width 0.6s var(--face-scan-ease, cubic-bezier(0.16, 1, 0.3, 1));
+}
+
+/* ── Charts · tighter cards, readable legends (columns per breakpoint) ── */
+.dashboard-page .dashboard-chart-grid {
+  gap: 0.75rem;
+  margin-bottom: 0.25rem;
+}
+
+.dashboard-page .dashboard-chart-card {
+  padding: 1rem;
+  border-radius: 18px;
+  border: 1px solid var(--line-light);
+  box-shadow: var(--shadow-card);
+}
+
+.dashboard-page .chart-card-header {
+  margin-bottom: 0.65rem;
+}
+
+.dashboard-page .chart-card-header .section-title {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-bottom: 0.2rem;
+  font-size: 1rem;
+}
+
+.dashboard-page .dashboard-chart-box {
+  min-height: 210px;
+}
+
+.dashboard-page .dashboard-donut-center strong {
+  font-size: 1.5rem;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+}
+
+.dashboard-page .dashboard-chart-legend {
+  justify-content: flex-start;
+  gap: 0.4rem 0.7rem;
+  padding-top: 0.55rem;
+  font-size: 0.74rem;
+}
+
+/* ── Filter bar · card surface (layout per breakpoint) ── */
+.dashboard-page .dashboard-filter-bar {
+  gap: 0.7rem;
+  padding: 0.9rem;
+  border: 1px solid var(--line-light);
+  border-radius: 18px;
+  background: var(--surface);
+  box-shadow: var(--shadow-card);
+}
+
+.dashboard-page .dashboard-filter-controls {
+  gap: 0.55rem;
+}
+
+.dashboard-page .filter-search,
+.dashboard-page .filter-select {
+  width: 100%;
+  min-height: 2.9rem;
+  padding: 0 0.85rem;
+  border: 1.5px solid var(--line);
+  border-radius: 13px;
+  background: var(--surface);
+  color: var(--muted);
+  transition: border-color var(--transition-fast), box-shadow var(--transition-fast);
+}
+
+.dashboard-page .filter-search:focus-within,
+.dashboard-page .filter-select:focus-within {
+  border-color: var(--company);
+  box-shadow: 0 0 0 3px var(--company-glow);
+}
+
+.dashboard-page .filter-search {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+}
+
+.dashboard-page .filter-search > svg,
+.dashboard-page .filter-select > svg {
+  flex-shrink: 0;
+  color: var(--muted-light);
+}
+
+.dashboard-page .filter-search-input,
+.dashboard-page .filter-select-input {
+  width: 100%;
+  min-width: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-size: 0.9rem;
+  font-weight: 500;
+}
+
+.dashboard-page .filter-select {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+}
+
+/* Status chips · horizontal scroll rail with edge fade */
+.dashboard-page .dashboard-filter-chips {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 0.45rem;
+  overflow-x: auto;
+  padding-bottom: 0.25rem;
+  scroll-snap-type: x proximity;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+}
+
+.dashboard-page .dashboard-filter-chips::-webkit-scrollbar {
+  display: none;
+}
+
+.dashboard-page .filter-chip {
+  flex: 0 0 auto;
+  scroll-snap-align: start;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-height: 2.5rem;
+  padding: 0 0.85rem;
+  border: 1.5px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--ink-soft);
+  font-size: 0.82rem;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background var(--transition-fast), border-color var(--transition-fast),
+    color var(--transition-fast), box-shadow var(--transition-fast);
+}
+
+.dashboard-page .filter-chip:hover {
+  background: var(--surface-2);
+}
+
+.dashboard-page .filter-chip.is-active {
+  background: var(--company-subtle);
+  border-color: var(--company);
+  color: var(--company-dark);
+  box-shadow: 0 0 0 1px var(--company) inset;
+}
+
+.dashboard-page .filter-chip-dot {
+  width: 8px;
+  height: 8px;
+  flex-shrink: 0;
+  border-radius: 50%;
+}
+
+.dashboard-page .filter-chip-count {
+  display: inline-grid;
+  place-items: center;
+  min-width: 1.35rem;
+  height: 1.35rem;
+  padding: 0 0.35rem;
+  border-radius: 999px;
+  background: var(--surface-3);
+  color: var(--muted);
+  font-size: 0.66rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.dashboard-page .filter-chip.is-active .filter-chip-count {
+  background: var(--company);
+  color: #ffffff;
+}
+
+/* Export button full-width inside the filter card */
+.dashboard-page .report-export-menu,
+.dashboard-page .report-export-btn {
+  width: 100%;
+}
+
+.dashboard-page .report-export-btn {
+  min-height: 2.9rem;
+  justify-content: center;
+  border-radius: 13px;
+  font-weight: 650;
+}
+
+.dashboard-page .report-export-options {
+  left: 0;
+  right: 0;
+  min-width: 0;
+}
+
+/* ── Records card · header + mobile attendance cards ── */
+.dashboard-page .dashboard-records-card {
+  padding: 1rem;
+  border-radius: 18px;
+  border: 1px solid var(--line-light);
+  box-shadow: var(--shadow-card);
+}
+
+.dashboard-page .dashboard-records-card .card-header {
+  margin-bottom: 0.85rem;
+}
+
+.dashboard-page .dashboard-attendance-mobile-list {
+  gap: 0.7rem;
+}
+
+.dashboard-page .dashboard-attendance-mobile-card {
+  gap: 0.7rem;
+  padding: 0.9rem 1rem;
+  border: 1px solid var(--line-light);
+  border-radius: 16px;
+  background: var(--surface);
+  box-shadow: var(--shadow-sm);
+  transition: box-shadow var(--transition-base), border-color var(--transition-base),
+    transform var(--transition-base);
+}
+
+.dashboard-page .dashboard-attendance-mobile-card:hover {
+  border-color: var(--line);
+  box-shadow: var(--shadow-md);
+}
+
+.dashboard-page .dashboard-attendance-mobile-card.is-expanded {
+  border-color: var(--company);
+  box-shadow: 0 0 0 1px var(--company) inset, var(--shadow-md);
+}
+
+.dashboard-page .dashboard-attendance-mobile-side {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-shrink: 0;
+}
+
+.dashboard-page .dashboard-mobile-chevron {
+  display: inline-grid;
+  place-items: center;
+  color: var(--muted-light);
+  transition: transform var(--transition-fast);
+}
+
+.dashboard-page .dashboard-attendance-mobile-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.5rem;
+}
+
+.dashboard-page .dashboard-attendance-mobile-grid > div {
+  padding: 0.6rem 0.7rem;
+  border-radius: 12px;
+  background: var(--surface-2);
+}
+
+.dashboard-page .dashboard-attendance-mobile-grid > div:last-child {
+  grid-column: 1 / -1;
+}
+
+.dashboard-page .dashboard-mobile-details {
+  padding-top: 0.15rem;
+}
+
+.dashboard-page .dashboard-mobile-late-note {
+  margin-top: 0.1rem;
+}
+
+/* ── Pagination · edge-to-edge tap targets ── */
+.dashboard-page .dashboard-pagination {
+  justify-content: space-between;
+  margin-top: 0.85rem;
+  padding-top: 0.85rem;
+  border-top: 1px solid var(--line-light);
+}
+
+.dashboard-page .dashboard-pagination .perm-page-btn {
+  width: 2.8rem;
+  height: 2.8rem;
+  border-radius: 12px;
+}
+
+/* ── Stat drill-down modal · bottom sheet on phones ── */
+@media (max-width: 640px) {
+  .dashboard-page .stat-detail-modal {
+    align-items: flex-end;
+    padding: 0;
+  }
+
+  .dashboard-page .stat-detail-dialog {
+    width: 100%;
+    max-height: 88vh;
+    max-height: 88dvh;
+    border-radius: 22px 22px 0 0;
+    padding-bottom: env(safe-area-inset-bottom);
+    animation: faceScanSheetIn 0.32s var(--face-scan-ease, cubic-bezier(0.16, 1, 0.3, 1));
+  }
+}
+
+/* ── Phones / tablets (<= 768px) · the mobile redesign layout ── */
+@media (max-width: 768px) {
+  .dashboard-page .stats-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .dashboard-page .dashboard-chart-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .dashboard-page .dashboard-filter-bar {
+    display: grid;
+  }
+
+  .dashboard-page .dashboard-filter-controls {
+    display: grid;
+    grid-template-columns: 1fr;
+  }
+
+  .dashboard-page .dashboard-attendance-mobile-list {
+    display: grid;
+  }
+}
+
+/* ── Small tablets (641–768px) · roomier 2-up filter row ── */
+@media (min-width: 641px) and (max-width: 768px) {
+  .dashboard-page .dashboard-filter-controls {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .dashboard-page .filter-search {
+    grid-column: 1 / -1;
+  }
+}
+
+/* ── Small phones (<= 400px) · tighten spacing & type ── */
+@media (max-width: 400px) {
+  .dashboard-page {
+    gap: 0.85rem;
+  }
+
+  .dashboard-page .stat-card {
+    padding: 0.8rem 0.85rem;
+  }
+
+  .dashboard-page .stat-value {
+    font-size: 1.35rem;
+  }
+
+  .dashboard-page .stat-icon {
+    width: 1.85rem;
+    height: 1.85rem;
+  }
+
+  .dashboard-page .dashboard-chart-card,
+  .dashboard-page .dashboard-records-card,
+  .dashboard-page .dashboard-filter-bar {
+    padding: 0.85rem;
+  }
+
+  .dashboard-page .dashboard-attendance-mobile-grid {
+    gap: 0.4rem;
+  }
+}
+
+/* ── Mobile overflow guards · keep everything inside the viewport ── */
+@media (max-width: 768px) {
+  .dashboard-page .page-header {
+    padding: 1rem 0.75rem;
+    border-radius: 0 0 14px 14px;
+  }
+
+  .dashboard-page .page-title {
+    font-size: 1.35rem;
+    word-break: break-word;
+  }
+
+  .dashboard-page .page-subtitle {
+    font-size: 0.8rem;
+    word-break: break-word;
+  }
+
+  /* Header meta chips stack on narrow screens */
+  .dashboard-page .dashboard-header-meta {
+    flex-direction: column;
+    gap: 0.5rem;
+  }
+
+  .dashboard-page .dashboard-clock-chip,
+  .dashboard-page .dashboard-live-chip {
+    flex: 1 1 auto;
+    min-width: 0;
+    width: 100%;
+  }
+
+  .dashboard-page .dashboard-live-row {
+    flex-wrap: wrap;
+    gap: 0.3rem;
+    font-size: 0.78rem;
+  }
+
+  .dashboard-page .dashboard-sync-refresh {
+    width: 24px;
+    height: 24px;
+  }
+
+  /* Filter controls: each control full-width, no overflow */
+  .dashboard-page .dashboard-filter-controls {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 0.5rem;
+  }
+
+  .dashboard-page .filter-search,
+  .dashboard-page .filter-select {
+    width: 100%;
+    min-width: 0;
+  }
+
+  .dashboard-page .filter-select-input {
+    min-width: 0;
+    width: 100%;
+  }
+
+  /* Chips rail: horizontal scroll inside the card, not the page */
+  .dashboard-page .dashboard-filter-chips {
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .dashboard-page .dashboard-filter-chips::-webkit-scrollbar {
+    display: none;
+  }
+
+  .dashboard-page .filter-chip {
+    white-space: nowrap;
+    flex: 0 0 auto;
+  }
+
+  /* Stat cards: 2-up, no overflow */
+  .dashboard-page .stats-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.6rem;
+  }
+
+  /* Charts: single column */
+  .dashboard-page .dashboard-chart-grid {
+    grid-template-columns: 1fr;
+  }
+
+  /* Mobile attendance list visible */
+  .dashboard-page .dashboard-attendance-mobile-list {
+    display: grid;
+  }
+}
+
+/* ── Small tablets (641–768px) · roomier 2-up filter row ── */
+@media (min-width: 641px) and (max-width: 768px) {
+  .dashboard-page .dashboard-filter-controls {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .dashboard-page .filter-search {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dashboard-page {
+    animation: none;
+  }
+
+  .dashboard-page .stat-card,
+  .dashboard-page .dashboard-attendance-mobile-card,
+  .dashboard-page .filter-chip {
+    transition: none;
+  }
+
+  .dashboard-page .stat-card:hover {
+    transform: none;
+  }
+
+  .dashboard-page .dashboard-live-dot {
+    animation: none;
+  }
+}
+
+/* ══════════════════════════════════════════════════════════════════════
+   GLOBAL MOBILE OVERFLOW CONTAINMENT
+   Prevents horizontal scroll on all screens by clamping wide elements
+   inside the viewport. Loaded last so it wins over earlier rules.
+   ══════════════════════════════════════════════════════════════════════ */
+
+@media (max-width: 768px) {
+  /* Contain all page content within the viewport */
+  .main-panel > section {
+    overflow-x: hidden;
+  }
+
+  /* Data tables must not force a min-width wider than the phone.
+     .table-wrap already provides overflow-x: auto for horizontal
+     scrolling *inside* the table; the table itself must not exceed
+     the viewport. */
+  .data-table {
+    min-width: 100% !important;
+    width: 100% !important;
+  }
+
+  /* History combined table — 62rem is far too wide for phones */
+  .attendance-history-combined-table--all {
+    min-width: 100% !important;
+  }
+
+  /* Search fields: never wider than the viewport */
+  .dept-search,
+  .staff-search-field,
+  .schedule-request-search,
+  .schedule-staff-field {
+    min-width: 0 !important;
+    max-width: 100% !important;
+    flex: 1 1 100% !important;
+  }
+
+  /* Topbar search results dropdown — full width on phones */
+  .topbar-search-results {
+    width: 100% !important;
+    max-width: 100vw !important;
+    left: 0 !important;
+    right: 0 !important;
+  }
+
+  /* Ensure no element can push the page wider than 100vw */
+  * {
+    max-width: 100vw !important;
+  }
+}
+
