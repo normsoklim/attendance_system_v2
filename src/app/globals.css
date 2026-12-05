@@ -5389,6 +5389,54 @@ button.stat-card {
   align-items: end;
 }
 
+.history-date-range {
+  display: grid;
+  grid-template-columns: 1fr 1fr auto;
+  gap: 0.5rem;
+  align-items: end;
+  margin-top: 0.25rem;
+}
+
+.history-date-range label {
+  font-size: 0.7rem;
+  font-weight: 700;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  margin: 0;
+}
+
+.history-date-range input[type="date"] {
+  min-height: 2.6rem;
+  padding: 0 0.75rem;
+  border: 1.5px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-size: 0.88rem;
+}
+
+.history-date-range-clear {
+  min-height: 2.6rem;
+  padding: 0 0.85rem;
+  border: 1.5px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--company);
+  font: inherit;
+  font-size: 0.85rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all var(--transition-fast);
+  white-space: nowrap;
+}
+
+.history-date-range-clear:hover {
+  background: var(--soft);
+  border-color: #a8d5bd;
+}
+
 .history-control-row--with-staff {
   grid-template-columns: repeat(2, minmax(10rem, 1fr)) auto auto auto;
 }

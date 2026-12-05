@@ -288,6 +288,10 @@ export default function AttendanceHistoryPage({
   );
   const [userSearch, setUserSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<AttendanceStatus | "all">("all");
+  // Custom date range filter — when both ends are set it overrides the
+  // mode-based range so users can view an arbitrary span of history.
+  const [dateFrom, setDateFrom] = useState("");
+  const [dateTo, setDateTo] = useState("");
   const [savingStatusId, setSavingStatusId] = useState<string | null>(null);
   // Shows a loading overlay over the yearly report while fresh data is fetched.
   // A token guards against races so only the latest request clears the loader.
@@ -382,6 +386,14 @@ export default function AttendanceHistoryPage({
   }, [snapshot.staff, userSearch]);
 
   const { start, end, dates } = useMemo(() => getRange(anchorDate, mode), [anchorDate, mode]);
+  // When a custom date range is set it overrides the mode-based range so users
+  // can view an arbitrary span of history.
+  const filterDates = useMemo(() => {
+    if (dateFrom && dateTo && dateFrom <= dateTo) {
+      return datesBetween(dateFrom, dateTo);
+    }
+    return dates;
+  }, [dates, dateFrom, dateTo]);
   const canRequestCorrection = !canViewAllStaff && !!ownStaffId;
 
   // Index records and permissions once so per-day lookups stay O(1) even for a
@@ -428,7 +440,7 @@ export default function AttendanceHistoryPage({
     [absenceStartByStaff]
   );
 
-  const rows = useMemo(() => dates.map((date) => {
+  const rows = useMemo(() => filterDates.map((date) => {
     const record = recordByKey.get(`${staffId}|${date}`);
     const permission = findPermission(staffId, date);
     const dayOff = isWeekend(date);
@@ -444,7 +456,7 @@ export default function AttendanceHistoryPage({
 
     const workingHours = record ? calculateWorkingHours(record as AttendanceRecord) : null;
     return { date, record, permission, dayOff, status, note, workingHours };
-  }), [dates, recordByKey, findPermission, countsAbsence, selectedStaff, staffId]);
+  }), [filterDates, recordByKey, findPermission, countsAbsence, selectedStaff, staffId]);
 
   // Apply the status filter to the whole range first, then paginate the filtered
   // set with a fixed offset page size. Yearly mode keeps ~31 rows per page;
@@ -503,6 +515,9 @@ export default function AttendanceHistoryPage({
   function changeMode(next: HistoryMode) {
     setMode(next);
     setPage(0);
+    // Switching range mode clears any custom date range.
+    setDateFrom("");
+    setDateTo("");
     // Switching into the yearly report loads a large range — show the loader.
     if (next === "year") void loadYearData();
   }
@@ -514,9 +529,25 @@ export default function AttendanceHistoryPage({
     setPage(0);
   }
 
+  function changeDateRange(from: string, to: string) {
+    setDateFrom(from);
+    setDateTo(to);
+    setPage(0);
+  }
+
+  function clearDateRange() {
+    setDateFrom("");
+    setDateTo("");
+    setPage(0);
+  }
+
   function changeAnchor(next: string) {
     setAnchorDate(next);
     setPage(0);
+    // Changing the anchor clears any custom date range so the view returns
+    // to the mode-based range.
+    setDateFrom("");
+    setDateTo("");
     // Changing the anchor while in year mode re-fetches a full year of data.
     if (mode === "year") void loadYearData();
   }
@@ -538,7 +569,7 @@ export default function AttendanceHistoryPage({
     [canViewAllStaff, selectedStaff, snapshot.staff]
   );
 
-  const dailyReport = useMemo(() => dates.map((date) => {
+  const dailyReport = useMemo(() => filterDates.map((date) => {
     let present = 0;
     let late = 0;
     let absent = 0;
@@ -578,7 +609,7 @@ export default function AttendanceHistoryPage({
       expected,
       rate,
     };
-  }), [dailyReportStaff, dates, recordByKey, findPermission, countsAbsence, mode]);
+  }), [dailyReportStaff, filterDates, recordByKey, findPermission, countsAbsence, mode]);
 
   const dailyReportTotals = useMemo(() => dailyReport.reduce((acc, day) => ({
     present: acc.present + day.present,
@@ -884,7 +915,9 @@ export default function AttendanceHistoryPage({
             <span className="avatar">{selectedStaff ? getStaffInitials(selectedStaff.name) : "?"}</span>
             <div>
               <p className="item-title">{selectedStaff?.name || currentUser?.name || t("hist.myAttendance")}</p>
-              <p className="muted">{t("hist.viewing")} {formatRange(start, end, mode)}</p>
+              <p className="muted">
+                {t("hist.viewing")} {dateFrom && dateTo ? formatIsoRange(dateFrom, dateTo) : formatRange(start, end, mode)}
+              </p>
             </div>
           </div>
 
@@ -923,6 +956,30 @@ export default function AttendanceHistoryPage({
               <ChevronDown size={16} />
             </button>
           </div>
+
+          {(dateFrom || dateTo) && (
+            <div className="field history-date-range">
+              <label htmlFor="history-date-from">{t("hist.dateFrom")}</label>
+              <input
+                id="history-date-from"
+                type="date"
+                value={dateFrom}
+                max={dateTo || undefined}
+                onChange={(event) => changeDateRange(event.target.value, dateTo)}
+              />
+              <label htmlFor="history-date-to">{t("hist.dateTo")}</label>
+              <input
+                id="history-date-to"
+                type="date"
+                value={dateTo}
+                min={dateFrom || undefined}
+                onChange={(event) => changeDateRange(dateFrom, event.target.value)}
+              />
+              <button type="button" className="btn secondary history-date-range-clear" onClick={clearDateRange}>
+                {t("hist.clearRange")}
+              </button>
+            </div>
+          )}
 
           <div className="history-summary">
             <div><strong>{summary.present}</strong><span>{t("hist.present")}</span></div>

@@ -7,7 +7,6 @@
 import {
   AlertTriangle,
   CalendarDays,
-  CheckCircle2,
   ChevronDown,
   ChevronUp,
   Clock3,
@@ -19,12 +18,10 @@ import {
   Search,
   TrendingUp,
   UserCheck,
-  UserX,
-  Users,
   X,
 } from "lucide-react";
 import Image from "next/image";
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import {
   CartesianGrid,
   Cell,
@@ -53,7 +50,6 @@ import type {
   AttendanceRecord,
   AttendanceSnapshot,
 } from "@/shared/types";
-import { LEAVE_TYPE_LABELS } from "@/shared/types";
 import { useSession } from "@/app/lib/session-context";
 import { useLanguage } from "@/app/lib/language-context";
 import type { TranslationKey } from "@/app/lib/i18n/translations";
@@ -85,17 +81,6 @@ function phnomPenhNow() {
     minute: "2-digit",
     second: "2-digit",
   });
-}
-
-function phnomPenhTime24() {
-  return new Intl.DateTimeFormat("en-CA", {
-    timeZone: "Asia/Phnom_Penh",
-    hour: "2-digit",
-    minute: "2-digit",
-    hourCycle: "h23",
-  })
-    .formatToParts(new Date())
-    .reduce((acc, p) => ({ ...acc, [p.type]: p.value }), {} as Record<string, string>);
 }
 
 function parseIsoDate(value: string) {
@@ -142,16 +127,6 @@ const STATUS_META: Record<string, { labelKey: TranslationKey; color: string; bg:
   permission: { labelKey: "dash.permission", color: "#6d28d9", bg: "#ede9fe" },
   pending: { labelKey: "dash.pending", color: "#475569", bg: "#f1f5f9" },
   joined_event: { labelKey: "dash.joinedEvent", color: "#0369a1", bg: "#e0f2fe" },
-};
-
-const STATUS_ICONS: Record<string, React.ElementType> = {
-  present: UserCheck,
-  late: Clock3,
-  early: Clock3,
-  absent: UserX,
-  permission: FileText,
-  pending: AlertTriangle,
-  joined_event: Users,
 };
 
 /*──────────────────────────────────────────────────────────────*/
@@ -225,17 +200,31 @@ function TooltipRow({ color, label, value }: { color: string; label: string; val
   );
 }
 
-function DonutTooltip({ active, payload }: { active?: boolean; payload?: any[] }) {
+type TooltipDatum = {
+  name?: string;
+  value?: number | string;
+  color?: string;
+  xValue?: string;
+  payload?: {
+    name?: string;
+    value?: number | string;
+    color?: string;
+    xValue?: string;
+  };
+};
+
+function DonutTooltip({ active, payload }: { active?: boolean; payload?: TooltipDatum[] }) {
   if (!active || !payload?.length) return null;
   const item = payload[0].payload;
+  if (!item) return null;
   return (
     <div className="dashboard-tooltip">
-      <TooltipRow color={item.color} label={item.name} value={item.value} />
+      <TooltipRow color={item.color || "#64748b"} label={item.name || ""} value={item.value ?? 0} />
     </div>
   );
 }
 
-function LineTooltip({ active, payload }: { active?: boolean; payload?: any[] }) {
+function LineTooltip({ active, payload }: { active?: boolean; payload?: TooltipDatum[] }) {
   if (!active || !payload?.length) return null;
 
   // Recharts tooltip payload items have .payload with name/value/color, and xValue at top level
@@ -254,6 +243,93 @@ function LineTooltip({ active, payload }: { active?: boolean; payload?: any[] })
           <TooltipRow key={`tooltip-${index}-${item.name}`} color={item.color} label={item.name} value={item.value} />
         ))}
       </div>
+    </div>
+  );
+}
+
+/*──────────────────────────────────────────────────────────────*/
+//  Shared detail panel (desktop expanded row + mobile card)
+/*──────────────────────────────────────────────────────────────*/
+
+type WorkingHoursResult = ReturnType<typeof calculateWorkingHours>;
+
+function StaffDetailPanel({
+  staffName,
+  record,
+  selectedDate,
+  workingHours,
+  t,
+}: {
+  staffName: string;
+  record?: AttendanceRecord;
+  selectedDate: string;
+  workingHours: WorkingHoursResult | null;
+  t: (key: TranslationKey) => string;
+}) {
+  return (
+    <div className="dashboard-expand-panel">
+      <p className="dashboard-expand-title">
+        {t("dash.details")} — {staffName}
+      </p>
+      <div className="dashboard-expand-grid">
+        <div className="dashboard-expand-item">
+          <span className="dashboard-expand-label">{t("dash.date")}</span>
+          <span className="dashboard-expand-value">{formatDateDisplay(record?.date || selectedDate)}</span>
+        </div>
+        <div className="dashboard-expand-item">
+          <span className="dashboard-expand-label">{t("dash.morningCheckIn")}</span>
+          <span className="dashboard-expand-value">{formatTime(record?.morningIn || record?.checkIn)}</span>
+        </div>
+        <div className="dashboard-expand-item">
+          <span className="dashboard-expand-label">{t("dash.lunchCheckOut")}</span>
+          <span className="dashboard-expand-value">{formatTime(record?.lunchOut)}</span>
+        </div>
+        <div className="dashboard-expand-item">
+          <span className="dashboard-expand-label">{t("dash.afternoonCheckIn")}</span>
+          <span className="dashboard-expand-value">{formatTime(record?.afternoonIn)}</span>
+        </div>
+        <div className="dashboard-expand-item">
+          <span className="dashboard-expand-label">{t("dash.endCheckOut")}</span>
+          <span className="dashboard-expand-value">{formatTime(record?.endOut || record?.checkOut)}</span>
+        </div>
+        <div className="dashboard-expand-item">
+          <span className="dashboard-expand-label">{t("dash.workingHours")}</span>
+          <span className="dashboard-expand-value">
+            {workingHours && workingHours.isComplete
+              ? formatWorkingHours(workingHours.totalMinutes)
+              : "—"}
+          </span>
+        </div>
+        <div className="dashboard-expand-item">
+          <span className="dashboard-expand-label">{t("dash.lunchBreak")}</span>
+          <span className="dashboard-expand-value">
+            {workingHours && workingHours.isComplete
+              ? formatWorkingHours(workingHours.lunchBreakMinutes)
+              : "—"}
+          </span>
+        </div>
+      </div>
+      {workingHours && !workingHours.isComplete && (
+        <p className="dashboard-expand-note">
+          {t("dash.incomplete")} {workingHours.missingScans.join(", ")}
+        </p>
+      )}
+      {record?.note && (
+        <p className="dashboard-expand-note">
+          {t("dash.note")} {record.note}
+        </p>
+      )}
+    </div>
+  );
+}
+
+function DashboardEmptyState({ message }: { message: string }) {
+  return (
+    <div className="dashboard-empty-state">
+      <span className="dashboard-empty-state-icon" aria-hidden="true">
+        <Search size={18} />
+      </span>
+      <p>{message}</p>
     </div>
   );
 }
@@ -903,100 +979,104 @@ export default function Dashboard({ snapshot }: { snapshot: AttendanceSnapshot }
 
       {/* 4.3 Filter Bar */}
       <div className="dashboard-filter-bar" role="group" aria-label="Filter attendance records">
-        <div className="filter-search">
-          <Search size={16} />
-          <input
-            type="text"
-            placeholder={t("dash.searchPlaceholder")}
-            value={searchQuery}
-            onChange={(e) => {
-              setSearchQuery(e.target.value);
-              setCurrentPage(1);
-            }}
-            className="filter-search-input"
-          />
-        </div>
-        <div className="filter-select">
-          <Filter size={16} />
-          <select
-            value={departmentFilter || "all"}
-            onChange={(e) => {
-              setDepartmentFilter(e.target.value === "all" ? null : e.target.value);
-              setCurrentPage(1);
-            }}
-            className="filter-select-input"
-          >
-            <option value="all">{t("dash.allDepartments")}</option>
-            {departments.map((dept) => (
-              <option key={dept} value={dept}>
-                {dept}
-              </option>
-            ))}
-          </select>
-        </div>
-        <div className="filter-select">
-          <CalendarDays size={16} />
-          <input
-            type="date"
-            value={selectedDate}
-            onChange={(e) => {
-              if (!e.target.value) return;
-              setSelectedDate(e.target.value);
-              setCurrentPage(1);
-            }}
-            className="filter-select-input"
-            aria-label={t("dash.date")}
-          />
-        </div>
-        <div className="filter-select">
-          <Clock3 size={16} />
-          <select
-            value={workingHoursFilter}
-            onChange={(e) => setWorkingHoursFilter(e.target.value as "all" | "full" | "under" | "incomplete")}
-            className="filter-select-input"
-            aria-label={t("dash.workingHoursFilter")}
-          >
-            <option value="all">{t("dash.whAll")}</option>
-            <option value="full">{t("dash.whFull")}</option>
-            <option value="under">{t("dash.whUnder")}</option>
-            <option value="incomplete">{t("dash.whIncomplete")}</option>
-          </select>
-        </div>
-        {FILTER_CHIPS.map((chip) => {
-          const count =
-            chip.key === null
-              ? totalStaff
-              : chip.key === "present"
-                ? counts.present
-                : chip.key === "late"
-                  ? counts.late
-                  : chip.key === "absent"
-                    ? counts.absent
-                    : chip.key === "early"
-                      ? counts.early
-                      : chip.key === "permission"
-                        ? counts.permission
-                        : chip.key === "joined_event"
-                          ? counts.joined_event
-                          : counts.none;
-          const active = filterStatus === chip.key;
-          return (
-            <button
-              key={chip.labelKey}
-              type="button"
-              className={`filter-chip ${active ? "is-active" : ""}`}
-              onClick={() => {
-                setFilterStatus(chip.key);
+        <div className="dashboard-filter-controls">
+          <div className="filter-search">
+            <Search size={16} />
+            <input
+              type="text"
+              placeholder={t("dash.searchPlaceholder")}
+              value={searchQuery}
+              onChange={(e) => {
+                setSearchQuery(e.target.value);
                 setCurrentPage(1);
               }}
-              aria-pressed={active}
+              className="filter-search-input"
+            />
+          </div>
+          <div className="filter-select">
+            <Filter size={16} />
+            <select
+              value={departmentFilter || "all"}
+              onChange={(e) => {
+                setDepartmentFilter(e.target.value === "all" ? null : e.target.value);
+                setCurrentPage(1);
+              }}
+              className="filter-select-input"
             >
-              <span className="filter-chip-dot" style={{ background: chip.color }} />
-              {t(chip.labelKey)}
-              <span className="filter-chip-count">{count}</span>
-            </button>
-          );
-        })}
+              <option value="all">{t("dash.allDepartments")}</option>
+              {departments.map((dept) => (
+                <option key={dept} value={dept}>
+                  {dept}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="filter-select">
+            <CalendarDays size={16} />
+            <input
+              type="date"
+              value={selectedDate}
+              onChange={(e) => {
+                if (!e.target.value) return;
+                setSelectedDate(e.target.value);
+                setCurrentPage(1);
+              }}
+              className="filter-select-input"
+              aria-label={t("dash.date")}
+            />
+          </div>
+          <div className="filter-select">
+            <Clock3 size={16} />
+            <select
+              value={workingHoursFilter}
+              onChange={(e) => setWorkingHoursFilter(e.target.value as "all" | "full" | "under" | "incomplete")}
+              className="filter-select-input"
+              aria-label={t("dash.workingHoursFilter")}
+            >
+              <option value="all">{t("dash.whAll")}</option>
+              <option value="full">{t("dash.whFull")}</option>
+              <option value="under">{t("dash.whUnder")}</option>
+              <option value="incomplete">{t("dash.whIncomplete")}</option>
+            </select>
+          </div>
+        </div>
+        <div className="dashboard-filter-chips" role="group" aria-label={t("dash.status")}>
+          {FILTER_CHIPS.map((chip) => {
+            const count =
+              chip.key === null
+                ? totalStaff
+                : chip.key === "present"
+                  ? counts.present
+                  : chip.key === "late"
+                    ? counts.late
+                    : chip.key === "absent"
+                      ? counts.absent
+                      : chip.key === "early"
+                        ? counts.early
+                        : chip.key === "permission"
+                          ? counts.permission
+                          : chip.key === "joined_event"
+                            ? counts.joined_event
+                            : counts.none;
+            const active = filterStatus === chip.key;
+            return (
+              <button
+                key={chip.labelKey}
+                type="button"
+                className={`filter-chip ${active ? "is-active" : ""}`}
+                onClick={() => {
+                  setFilterStatus(chip.key);
+                  setCurrentPage(1);
+                }}
+                aria-pressed={active}
+              >
+                <span className="filter-chip-dot" style={{ background: chip.color }} />
+                {t(chip.labelKey)}
+                <span className="filter-chip-count">{count}</span>
+              </button>
+            );
+          })}
+        </div>
         <div className="report-export-menu">
           <button className="btn secondary report-export-btn" onClick={() => setExportMenuOpen((open) => !open)}>
             <Download size={16} /> {t("dash.export")} <ChevronDown size={16} />
@@ -1043,7 +1123,7 @@ export default function Dashboard({ snapshot }: { snapshot: AttendanceSnapshot }
               </tr>
             </thead>
             <tbody>
-              {paginatedRows.map(({ staff, record, finalStatus, noteText, workingHours }) => {
+              {paginatedRows.map(({ staff, record, finalStatus, workingHours }) => {
                 const isExpanded = expandedStaffId === staff.id;
                 return (
                   <React.Fragment key={staff.id}>
@@ -1118,124 +1198,127 @@ export default function Dashboard({ snapshot }: { snapshot: AttendanceSnapshot }
                     {isExpanded && (
                       <tr>
                         <td colSpan={8} className="dashboard-expand-cell">
-                          <div className="dashboard-expand-panel">
-                            <p className="dashboard-expand-title">{t("dash.details")} — {staff.name}</p>
-                            <div className="dashboard-expand-grid">
-                              <div className="dashboard-expand-item">
-                                <span className="dashboard-expand-label">{t("dash.date")}</span>
-                                <span className="dashboard-expand-value">{formatDateDisplay(record?.date || selectedDate)}</span>
-                              </div>
-                              <div className="dashboard-expand-item">
-                                <span className="dashboard-expand-label">{t("dash.morningCheckIn")}</span>
-                                <span className="dashboard-expand-value">{formatTime(record?.morningIn || record?.checkIn)}</span>
-                              </div>
-                              <div className="dashboard-expand-item">
-                                <span className="dashboard-expand-label">{t("dash.lunchCheckOut")}</span>
-                                <span className="dashboard-expand-value">{formatTime(record?.lunchOut)}</span>
-                              </div>
-                              <div className="dashboard-expand-item">
-                                <span className="dashboard-expand-label">{t("dash.afternoonCheckIn")}</span>
-                                <span className="dashboard-expand-value">{formatTime(record?.afternoonIn)}</span>
-                              </div>
-                              <div className="dashboard-expand-item">
-                                <span className="dashboard-expand-label">{t("dash.endCheckOut")}</span>
-                                <span className="dashboard-expand-value">{formatTime(record?.endOut || record?.checkOut)}</span>
-                              </div>
-                              <div className="dashboard-expand-item">
-                                <span className="dashboard-expand-label">{t("dash.workingHours")}</span>
-                                <span className="dashboard-expand-value">
-                                  {workingHours && workingHours.isComplete
-                                    ? formatWorkingHours(workingHours.totalMinutes)
-                                    : "—"}
-                                </span>
-                              </div>
-                              <div className="dashboard-expand-item">
-                                <span className="dashboard-expand-label">{t("dash.lunchBreak")}</span>
-                                <span className="dashboard-expand-value">
-                                  {workingHours && workingHours.isComplete
-                                    ? formatWorkingHours(workingHours.lunchBreakMinutes)
-                                    : "—"}
-                                </span>
-                              </div>
-                            </div>
-                            {workingHours && !workingHours.isComplete && (
-                              <p className="dashboard-expand-note">
-                                {t("dash.incomplete")} {workingHours.missingScans.join(", ")}
-                              </p>
-                            )}
-                            {record?.note && (
-                              <p className="dashboard-expand-note">{t("dash.note")} {record.note}</p>
-                            )}
-                          </div>
+                          <StaffDetailPanel
+                            staffName={staff.name}
+                            record={record}
+                            selectedDate={selectedDate}
+                            workingHours={workingHours}
+                            t={t}
+                          />
                         </td>
                       </tr>
                     )}
                   </React.Fragment>
                 );
               })}
+              {paginatedRows.length === 0 && (
+                <tr>
+                  <td colSpan={8}>
+                    <DashboardEmptyState message={t("dash.noData")} />
+                  </td>
+                </tr>
+              )}
             </tbody>
           </table>
         </div>
 
         {/* 4.3 Attendance Table — mobile card list (shown instead of the table on small screens) */}
         <div className="dashboard-attendance-mobile-list">
-          {paginatedRows.map(({ staff, record, finalStatus, workingHours }) => (
-            <article key={staff.id} className="dashboard-attendance-mobile-card">
-              <div className="dashboard-attendance-mobile-head">
-                <div className="staff-line">
-                  {staff.photoUrl ? (
-                    <Image
-                      className="avatar-photo"
-                      src={staff.photoUrl}
-                      alt={staff.name}
-                      width={40}
-                      height={40}
-                    />
-                  ) : (
-                    <span className="avatar">{getStaffInitials(staff.name)}</span>
-                  )}
-                  <div className="staff-line-meta">
-                    <p className="item-title">{staff.name}</p>
-                    <p className="muted staff-line-dept">{staff.department}</p>
+          {paginatedRows.length === 0 && <DashboardEmptyState message={t("dash.noData")} />}
+          {paginatedRows.map(({ staff, record, finalStatus, workingHours }) => {
+            const isExpanded = expandedStaffId === staff.id;
+            return (
+              <article
+                key={staff.id}
+                className={`dashboard-attendance-mobile-card${isExpanded ? " is-expanded" : ""}`}
+                role="button"
+                tabIndex={0}
+                aria-expanded={isExpanded}
+                onClick={() => setExpandedStaffId(isExpanded ? null : staff.id)}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter" || event.key === " ") {
+                    event.preventDefault();
+                    setExpandedStaffId(isExpanded ? null : staff.id);
+                  }
+                }}
+              >
+                <div className="dashboard-attendance-mobile-head">
+                  <div className="staff-line">
+                    {staff.photoUrl ? (
+                      <Image
+                        className="avatar-photo"
+                        src={staff.photoUrl}
+                        alt={staff.name}
+                        width={40}
+                        height={40}
+                      />
+                    ) : (
+                      <span className="avatar">{getStaffInitials(staff.name)}</span>
+                    )}
+                    <div className="staff-line-meta">
+                      <p className="item-title">{staff.name}</p>
+                      <p className="muted staff-line-dept">{staff.department}</p>
+                    </div>
+                  </div>
+                  <div className="dashboard-attendance-mobile-side">
+                    <span className={`pill ${finalStatus !== "-" ? statusClass(finalStatus) : "pending"}`}>
+                      {statusLabel(finalStatus)}
+                    </span>
+                    <span className="dashboard-mobile-chevron" aria-hidden="true">
+                      {isExpanded ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
+                    </span>
                   </div>
                 </div>
-                <span className={`pill ${finalStatus !== "-" ? statusClass(finalStatus) : "pending"}`}>
-                  {statusLabel(finalStatus)}
-                </span>
-              </div>
-              <div className="dashboard-attendance-mobile-grid">
-                <div>
-                  <span>{t("dash.checkIn")}</span>
-                  <strong>{formatTime(record?.morningIn || record?.checkIn)}</strong>
+                <div className="dashboard-attendance-mobile-grid">
+                  <div>
+                    <span>{t("dash.checkIn")}</span>
+                    <strong>{formatTime(record?.morningIn || record?.checkIn)}</strong>
+                  </div>
+                  <div>
+                    <span>{t("dash.lunchOut")}</span>
+                    <strong>{formatTime(record?.lunchOut)}</strong>
+                  </div>
+                  <div>
+                    <span>{t("dash.afternoonIn")}</span>
+                    <strong>{formatTime(record?.afternoonIn)}</strong>
+                  </div>
+                  <div>
+                    <span>{t("dash.checkOut")}</span>
+                    <strong>{formatTime(record?.endOut || record?.checkOut)}</strong>
+                  </div>
+                  <div>
+                    <span>{t("dash.workingHours")}</span>
+                    <strong>
+                      {workingHours && workingHours.isComplete
+                        ? formatWorkingHours(workingHours.totalMinutes)
+                        : "—"}
+                    </strong>
+                  </div>
                 </div>
-                <div>
-                  <span>{t("dash.lunchOut")}</span>
-                  <strong>{formatTime(record?.lunchOut)}</strong>
-                </div>
-                <div>
-                  <span>{t("dash.afternoonIn")}</span>
-                  <strong>{formatTime(record?.afternoonIn)}</strong>
-                </div>
-                <div>
-                  <span>{t("dash.checkOut")}</span>
-                  <strong>{formatTime(record?.endOut || record?.checkOut)}</strong>
-                </div>
-                <div>
-                  <span>{t("dash.workingHours")}</span>
-                  <strong>
-                    {workingHours && workingHours.isComplete
-                      ? formatWorkingHours(workingHours.totalMinutes)
-                      : "—"}
-                  </strong>
-                </div>
-              </div>
-            </article>
-          ))}
+                {record?.morningIn && isLate(record.morningIn) && (
+                  <p className="alert-inline dashboard-late-note dashboard-mobile-late-note">
+                    {t("dash.late")} {getLateMinutes(record.morningIn)} {t("dash.min")}
+                  </p>
+                )}
+                {isExpanded && (
+                  <div className="dashboard-mobile-details">
+                    <StaffDetailPanel
+                      staffName={staff.name}
+                      record={record}
+                      selectedDate={selectedDate}
+                      workingHours={workingHours}
+                      t={t}
+                    />
+                  </div>
+                )}
+              </article>
+            );
+          })}
         </div>
 
         {/* Pagination */}
         {totalPages > 1 && (
-          <div className="perm-pagination" style={{ padding: "1rem 1.4rem" }}>
+          <div className="perm-pagination dashboard-pagination">
             <button
               type="button"
               className="perm-page-btn"
