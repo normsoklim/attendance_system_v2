@@ -18552,3 +18552,152 @@ html[data-theme="dark"][data-background] .system-loader-shell {
   }
 }
 
+/* ═══════════════════════════════════════════════════════════════════════
+   ATTENDANCE SCREEN · MOBILE OVERFLOW GUARDS
+   Fixes horizontal scroll on the attendance screen (check-in / check-out
+   dashboard) by clamping wide elements inside the viewport.
+   ═══════════════════════════════════════════════════════════════════════ */
+
+@media (max-width: 768px) {
+  /* Contain the whole attendance page within the viewport */
+  .attendance-page {
+    overflow-x: hidden;
+  }
+
+  /* Tighten header padding so title + clock fit on narrow phones */
+  .att-header {
+    padding: 1rem 1.15rem !important;
+    border-radius: 14px !important;
+  }
+
+  .att-header-title {
+    font-size: 1.35rem !important;
+    word-break: break-word;
+    overflow-wrap: anywhere;
+  }
+
+  .att-header-sub {
+    font-size: 0.82rem !important;
+    word-break: break-word;
+    overflow-wrap: anywhere;
+  }
+
+  .att-header-clock {
+    padding: 0.5rem 0.85rem !important;
+    gap: 0.4rem !important;
+  }
+
+  .clock-time {
+    font-size: 1rem !important;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  /* QR images must not exceed the card width */
+  .attendance-page .qr-card-image img {
+    max-width: 100% !important;
+    width: auto !important;
+    height: auto !important;
+  }
+
+  /* Timeline grid: remove the 3rem left padding that was meant for the
+     desktop avatar column — on phones it pushes content off-screen. */
+  .today-item-timeline {
+    padding-left: 0 !important;
+    gap: 0.3rem !important;
+  }
+
+  .timeline-slot {
+    padding: 0.35rem 0.5rem !important;
+    font-size: 0.72rem !important;
+  }
+
+  .timeline-label {
+    font-size: 0.55rem !important;
+  }
+
+  .timeline-time {
+    font-size: 0.72rem !important;
+  }
+
+  .timeline-timing {
+    font-size: 0.5rem !important;
+    padding: 0.05rem 0.35rem !important;
+  }
+
+  /* Stat chips: keep text from overflowing the chip */
+  .stat-chip .stat-label {
+    font-size: 0.55rem !important;
+  }
+
+  .stat-chip .stat-value {
+    font-size: 1rem !important;
+  }
+
+  /* Scanner action buttons: full width, no overflow */
+  .scanner-actions .btn {
+    min-height: 2.9rem !important;
+    padding: 0.65rem 1rem !important;
+    font-size: 0.88rem !important;
+  }
+
+  /* Status card: keep avatar + name from overflowing */
+  .status-avatar {
+    width: 2.6rem !important;
+    height: 2.6rem !important;
+    font-size: 0.85rem !important;
+  }
+
+  .status-name {
+    font-size: 0.95rem !important;
+  }
+
+  /* Today list item: keep name + dept from overflowing */
+  .staff-name {
+    font-size: 0.85rem !important;
+  }
+
+  .staff-dept {
+    font-size: 0.7rem !important;
+  }
+
+  /* Late warning: compact on phones */
+  .late-warning {
+    padding: 0.6rem 0.75rem !important;
+    gap: 0.5rem !important;
+  }
+
+  .late-warning-title {
+    font-size: 0.85rem !important;
+  }
+
+  .late-warning-sub {
+    font-size: 0.72rem !important;
+  }
+}
+
+@media (max-width: 400px) {
+  .att-header {
+    padding: 0.9rem 1rem !important;
+  }
+
+  .att-header-title {
+    font-size: 1.2rem !important;
+  }
+
+  .today-item-timeline {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 0.25rem !important;
+  }
+
+  .timeline-slot {
+    padding: 0.3rem 0.4rem !important;
+  }
+
+  .scanner-actions {
+    grid-template-columns: 1fr !important;
+    gap: 0.5rem !important;
+  }
+}
+
