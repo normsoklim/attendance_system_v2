@@ -69,6 +69,47 @@ export default async function QrDisplayPage() {
   const { checkIn, checkOut } =
     await getOrCreatePermanentCheckInCheckOutTokens();
 
+  // Fetch all staff users so the QR display station can show everyone who is
+  // registered to check in / out. Mirrors the staff filter used on the
+  // attendance dashboard (STAFF, HR, INTERNSHIP, NOT_YET_ROLE).
+  const allUsers = await prisma.user.findMany({
+    select: {
+      id: true,
+      name: true,
+      phone: true,
+      department: { select: { name: true } },
+      profile: {
+        select: {
+          name: true,
+          email: true,
+          phone: true,
+          position: true,
+          photoUrl: true,
+          employeeType: true,
+        },
+      },
+      userRoles: { include: { role: true } },
+    },
+    orderBy: { name: "asc" },
+  });
+
+  const STAFF_ROLES = ["STAFF", "HR", "INTERNSHIP", "NOT_YET_ROLE"] as const;
+
+  const users = allUsers
+    .filter((user) => {
+      const roleName = user.userRoles?.[0]?.role?.name;
+      return STAFF_ROLES.includes(roleName as any);
+    })
+    .map((user) => ({
+      id: user.id,
+      name: user.profile?.name || user.name,
+      role: user.profile?.position || (user.userRoles?.[0]?.role?.name?.toLowerCase() || "staff"),
+      department: user.department?.name || "General",
+      photoUrl: user.profile?.photoUrl || undefined,
+      email: user.profile?.email || undefined,
+      phone: user.profile?.phone || user.phone || undefined,
+    }));
+
   const initialData = {
     checkIn: {
       token: checkIn.token,
@@ -95,6 +136,10 @@ export default async function QrDisplayPage() {
     undefined;
 
   return (
-    <QrCodeDisplay initialData={initialData} preferredOrigin={preferredOrigin} />
+    <QrCodeDisplay
+      initialData={initialData}
+      preferredOrigin={preferredOrigin}
+      users={users}
+    />
   );
 }

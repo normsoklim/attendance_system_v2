@@ -8,6 +8,7 @@ import { NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import { prisma } from "@/server/database/prisma";
 import { SESSION_COOKIE_KEY } from "@/app/lib/session";
+import { RoleName } from "@prisma/client";
 import {
   getOrCreatePermanentCheckInCheckOutTokens,
 } from "@/server/modules/attendance/attendance-token.service";
@@ -28,6 +29,47 @@ async function getAuthenticatedUserId(): Promise<string | null> {
   } catch {
     return null;
   }
+}
+
+function getUserRoleName(
+  user: { userRoles: { role: { name: RoleName } }[] } | null
+): RoleName | null {
+  return user?.userRoles?.[0]?.role?.name ?? null;
+}
+
+const STAFF_ROLES: RoleName[] = [
+  RoleName.STAFF,
+  RoleName.HR,
+  RoleName.INTERNSHIP,
+  RoleName.NOT_YET_ROLE,
+];
+
+function mapUserToQrUser(user: {
+  id: string;
+  name: string;
+  phone?: string | null;
+  department: { name: string } | null;
+  profile: {
+    name?: string | null;
+    email?: string | null;
+    phone?: string | null;
+    position?: string | null;
+    photoUrl?: string | null;
+    employeeType?: string | null;
+  } | null;
+  userRoles: { role: { name: RoleName } }[];
+}) {
+  const userRoleName = getUserRoleName(user);
+  const profile = user.profile;
+  return {
+    id: user.id,
+    name: profile?.name || user.name,
+    role: profile?.position || userRoleName?.toLowerCase() || "staff",
+    department: user.department?.name || "General",
+    photoUrl: profile?.photoUrl || undefined,
+    email: profile?.email || undefined,
+    phone: profile?.phone || user.phone || undefined,
+  };
 }
 
 export async function GET() {
@@ -60,6 +102,34 @@ export async function GET() {
     const { checkIn, checkOut } =
       await getOrCreatePermanentCheckInCheckOutTokens();
 
+    // Fetch all staff users so the QR display station can show everyone who is
+    // registered to check in / out. Mirrors the staff filter used on the
+    // attendance dashboard (STAFF, HR, INTERNSHIP, NOT_YET_ROLE).
+    const allUsers = await prisma.user.findMany({
+      select: {
+        id: true,
+        name: true,
+        phone: true,
+        department: { select: { name: true } },
+        profile: {
+          select: {
+            name: true,
+            email: true,
+            phone: true,
+            position: true,
+            photoUrl: true,
+            employeeType: true,
+          },
+        },
+        userRoles: { include: { role: true } },
+      },
+      orderBy: { name: "asc" },
+    });
+
+    const users = allUsers
+      .filter((user) => STAFF_ROLES.includes(getUserRoleName(user)))
+      .map(mapUserToQrUser);
+
     const checkInExpiresInSeconds = Math.max(
       0,
       Math.ceil((checkIn.expiresAt.getTime() - Date.now()) / 1000)
@@ -84,6 +154,7 @@ export async function GET() {
         expiresAt: checkOut.expiresAt,
         expiresInSeconds: checkOutExpiresInSeconds,
       },
+      users,
       message: "Two QR codes: one for check-in, one for check-out.",
     });
   } catch (error) {

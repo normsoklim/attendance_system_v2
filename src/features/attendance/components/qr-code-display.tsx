@@ -14,6 +14,16 @@ export interface QrTokenData {
   expiresInSeconds: number;
 }
 
+export interface QrUser {
+  id: string;
+  name: string;
+  role: string;
+  department: string;
+  photoUrl?: string;
+  email?: string;
+  phone?: string;
+}
+
 export interface QrCodeDisplayProps {
   /** Optional initial data to avoid a fetch on mount */
   initialData?: { checkIn: QrTokenData; checkOut: QrTokenData };
@@ -24,6 +34,8 @@ export interface QrCodeDisplayProps {
    * downloaded on a localhost dev machine still scans against production.
    */
   preferredOrigin?: string;
+  /** All registered staff users to display on the QR display station. */
+  users?: QrUser[];
 }
 
 type Category = "check-in" | "check-out";
@@ -106,7 +118,36 @@ function LogOutIcon() {
   );
 }
 
-export function QrCodeDisplay({ initialData, preferredOrigin }: QrCodeDisplayProps) {
+/** Single staff member card shown in the "All users" list on the QR display. */
+function QrUserCard({ user }: { user: QrUser }) {
+  const initials = user.name
+    .split(" ")
+    .map((part) => part[0])
+    .filter(Boolean)
+    .slice(0, 2)
+    .join("")
+    .toUpperCase();
+
+  return (
+    <div className="qrd-user-card">
+      <div className="qrd-user-avatar">
+        {user.photoUrl ? (
+          <img src={user.photoUrl} alt={user.name} className="qrd-user-avatar-img" />
+        ) : (
+          <span className="qrd-user-avatar-initials">{initials}</span>
+        )}
+      </div>
+      <div className="qrd-user-info">
+        <p className="qrd-user-name">{user.name}</p>
+        <p className="qrd-user-meta">
+          {user.department} · {user.role}
+        </p>
+      </div>
+    </div>
+  );
+}
+
+export function QrCodeDisplay({ initialData, preferredOrigin, users: usersProp }: QrCodeDisplayProps) {
   const [tokens, setTokens] = useState<{
     checkIn: QrTokenData | null;
     checkOut: QrTokenData | null;
@@ -115,6 +156,7 @@ export function QrCodeDisplay({ initialData, preferredOrigin }: QrCodeDisplayPro
     checkIn: string | null;
     checkOut: string | null;
   }>({ checkIn: null, checkOut: null });
+  const [users, setUsers] = useState<QrUser[]>(usersProp ?? []);
   const [error, setError] = useState<string | null>(null);
   const [downloadSuccess, setDownloadSuccess] = useState(false);
 
@@ -205,7 +247,22 @@ export function QrCodeDisplay({ initialData, preferredOrigin }: QrCodeDisplayPro
         console.error("[qr-code-display] Could not render initial QR codes:", err);
         setError("Could not render the attendance QR codes.");
       });
-  }, [generateQR, initialData, loadTokens]);
+
+    // Load users from the API when not provided via props (client-side refresh).
+    if (!usersProp || usersProp.length === 0) {
+      void fetch("/api/v1/attendance/qr/display", { cache: "no-store" })
+        .then(async (res) => {
+          if (!res.ok) throw new Error("Failed to fetch users.");
+          return res.json();
+        })
+        .then((data) => {
+          if (data?.users) setUsers(data.users);
+        })
+        .catch((err) => {
+          console.error("[qr-code-display] Could not load users:", err);
+        });
+    }
+  }, [generateQR, initialData, loadTokens, usersProp]);
 
   const handleDownload = useCallback(async () => {
     const checkInUrl = qrDataUrls.checkIn;
@@ -503,6 +560,17 @@ export function QrCodeDisplay({ initialData, preferredOrigin }: QrCodeDisplayPro
           qrDataUrl={qrDataUrls.checkOut}
         />
       </div>
+
+      {users.length > 0 && (
+        <section className="qrd-users">
+          <h2 className="qrd-users-title">All Users</h2>
+          <div className="qrd-user-list">
+            {users.map((user) => (
+              <QrUserCard key={user.id} user={user} />
+            ))}
+          </div>
+        </section>
+      )}
 
       <footer className="qrd-footer">
         <p className="qrd-note">
