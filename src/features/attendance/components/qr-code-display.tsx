@@ -2,7 +2,7 @@
 
 import Image from "next/image";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { QrCode, ScanLine, AlertCircle, Radio, Infinity as InfinityIcon } from "lucide-react";
+import { QrCode, ScanLine, AlertCircle, Radio, Infinity as InfinityIcon, Download } from "lucide-react";
 import QRCode from "qrcode";
 import { buildAttendanceScanUrl } from "@/features/attendance/utils/scan-url";
 
@@ -193,6 +193,59 @@ export function QrCodeDisplay({ initialData }: QrCodeDisplayProps) {
       });
   }, [generateQR, initialData, loadTokens]);
 
+  const handleDownload = useCallback(async () => {
+    const checkInUrl = qrDataUrls.checkIn;
+    const checkOutUrl = qrDataUrls.checkOut;
+    if (!checkInUrl && !checkOutUrl) return;
+
+    // Load both QR images
+    const loadImage = (src: string): Promise<HTMLImageElement> =>
+      new Promise((resolve, reject) => {
+        const img = new window.Image();
+        img.onload = () => resolve(img);
+        img.onerror = reject;
+        img.src = src;
+      });
+
+    const images = await Promise.all(
+      [
+        checkInUrl ? loadImage(checkInUrl) : Promise.resolve(null),
+        checkOutUrl ? loadImage(checkOutUrl) : Promise.resolve(null),
+      ],
+    );
+
+    // Draw both QR codes side-by-side onto one canvas so a single
+    // download always contains BOTH codes (browsers block multi-downloads).
+    const size = 512;
+    const gap = 48;
+    const padding = 48;
+    const count = images.filter(Boolean).length;
+    const canvas = document.createElement("canvas");
+    canvas.width = padding * 2 + size * count + gap * (count - 1);
+    canvas.height = padding * 2 + size;
+
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.imageSmoothingEnabled = false;
+
+    let x = padding;
+    images.forEach((img) => {
+      if (!img) return;
+      ctx.drawImage(img, x, padding, size, size);
+      x += size + gap;
+    });
+
+    const link = document.createElement("a");
+    link.href = canvas.toDataURL("image/png");
+    link.download = "attendance-qr-codes.png";
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+  }, [qrDataUrls]);
+
   if (error && (!tokens.checkIn || !tokens.checkOut)) {
     return (
       <div className="qrd-page">
@@ -238,6 +291,17 @@ export function QrCodeDisplay({ initialData }: QrCodeDisplayProps) {
           <Radio size={14} />
           Live · permanent QR codes
         </span>
+        <button
+          type="button"
+          onClick={handleDownload}
+          className="qrd-print-btn"
+          title="Download QR codes"
+        >
+          <span className="qrd-print-btn-icon">
+            <Download size={16} />
+          </span>
+          <span className="qrd-print-btn-label">Download QR</span>
+        </button>
       </header>
 
       {error && (

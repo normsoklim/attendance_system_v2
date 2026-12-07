@@ -362,11 +362,11 @@ export default function SuperAdminRolesPage({
           <p className="page-subtitle">{t("sroles.subtitle")}</p>
         </div>
         <div className="metric-chip">
-          <span className="metric-value" style={{ color: "#ffffff" }}>
+          <span className="metric-value" style={{ color: "var(--ink)" }}>
             <ShieldCheck size={18} />
             {users.length}
           </span>
-          <p className="muted" style={{ color: "rgba(255,255,255,0.7)" }}>{t("sroles.totalUsers")}</p>
+          <p className="muted" style={{ color: "var(--muted)" }}>{t("sroles.totalUsers")}</p>
         </div>
       </header>
 

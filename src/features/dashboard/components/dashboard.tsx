@@ -359,6 +359,8 @@ export default function Dashboard({ snapshot }: { snapshot: AttendanceSnapshot }
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [exportMenuOpen, setExportMenuOpen] = useState(false);
+  const [departmentDropdownOpen, setDepartmentDropdownOpen] = useState(false);
+  const [workingHoursDropdownOpen, setWorkingHoursDropdownOpen] = useState(false);
   const [selectedStat, setSelectedStat] = useState<"present" | "late" | "absent" | "rate" | null>(null);
   const ROWS_PER_PAGE = 10;
 
@@ -508,6 +510,23 @@ export default function Dashboard({ snapshot }: { snapshot: AttendanceSnapshot }
   useEffect(() => {
     setCurrentPage(1);
   }, [selectedDate, departmentFilter, workingHoursFilter]);
+
+  // Close custom dropdowns when clicking outside
+  useEffect(() => {
+    function handleDocumentClick(event: MouseEvent) {
+      const target = event.target as Node;
+      if (!target) return;
+      const isInsideFilterBar = document
+        .querySelector(".dashboard-filter-bar")
+        ?.contains(target);
+      if (!isInsideFilterBar) {
+        setDepartmentDropdownOpen(false);
+        setWorkingHoursDropdownOpen(false);
+      }
+    }
+    document.addEventListener("mousedown", handleDocumentClick);
+    return () => document.removeEventListener("mousedown", handleDocumentClick);
+  }, [departmentDropdownOpen, workingHoursDropdownOpen]);
 
   /*──────────────────────────────────────────*/
   //  Derived data
@@ -772,11 +791,11 @@ export default function Dashboard({ snapshot }: { snapshot: AttendanceSnapshot }
         </div>
         <div className="dashboard-header-meta">
           <div className="metric-chip dashboard-clock-chip">
-            <span className="metric-value">{activeTime}</span>
-            <p className="muted">{t("dash.phnomPenhTime")}</p>
+            <span className="metric-value" style={{ color: "var(--ink)" }}>{activeTime}</span>
+            <p className="muted" style={{ color: "var(--ink)" }}>{t("dash.phnomPenhTime")}</p>
           </div>
           <div className="metric-chip dashboard-live-chip">
-            <span className="dashboard-live-row">
+            <span className="dashboard-live-row" style={{ color: "var(--ink)" }}>
               <span className="dashboard-live-dot" aria-hidden="true" />
               {loading || refreshing ? t("dash.updating") : t("dash.liveData")}
               <button
@@ -789,7 +808,7 @@ export default function Dashboard({ snapshot }: { snapshot: AttendanceSnapshot }
                 <RefreshCw size={14} className={refreshing ? "is-spinning" : undefined} />
               </button>
             </span>
-            <p className="muted">
+            <p className="muted" style={{ color: "var(--ink)" }}>
               {lastUpdated
                 ? `${t("dash.updated")} ${lastUpdated.toLocaleTimeString("en-US", {
                     timeZone: "Asia/Phnom_Penh",
@@ -993,23 +1012,58 @@ export default function Dashboard({ snapshot }: { snapshot: AttendanceSnapshot }
               className="filter-search-input"
             />
           </div>
-          <div className="filter-select">
-            <Filter size={16} />
-            <select
-              value={departmentFilter || "all"}
-              onChange={(e) => {
-                setDepartmentFilter(e.target.value === "all" ? null : e.target.value);
-                setCurrentPage(1);
+          <div className="filter-select filter-select-custom">
+            <button
+              type="button"
+              className="filter-select-trigger"
+              onClick={(e) => {
+                e.stopPropagation();
+                setDepartmentDropdownOpen(!departmentDropdownOpen);
+                setWorkingHoursDropdownOpen(false);
               }}
-              className="filter-select-input"
+              aria-expanded={departmentDropdownOpen}
+              aria-label="Select department"
             >
-              <option value="all">{t("dash.allDepartments")}</option>
-              {departments.map((dept) => (
-                <option key={dept} value={dept}>
-                  {dept}
-                </option>
-              ))}
-            </select>
+              <Filter size={16} />
+              <span className="filter-select-value">
+                {departmentFilter ? departmentFilter : t("dash.allDepartments")}
+              </span>
+              <ChevronDown
+                size={14}
+                className={`filter-select-chevron ${departmentDropdownOpen ? "is-open" : ""}`}
+              />
+            </button>
+            {departmentDropdownOpen && (
+              <div className="filter-select-options">
+                <button
+                  type="button"
+                  className={`filter-select-option ${!departmentFilter ? "is-active" : ""}`}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setDepartmentFilter(null);
+                    setDepartmentDropdownOpen(false);
+                    setCurrentPage(1);
+                  }}
+                >
+                  {t("dash.allDepartments")}
+                </button>
+                {departments.map((dept) => (
+                  <button
+                    key={dept}
+                    type="button"
+                    className={`filter-select-option ${departmentFilter === dept ? "is-active" : ""}`}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setDepartmentFilter(dept);
+                      setDepartmentDropdownOpen(false);
+                      setCurrentPage(1);
+                    }}
+                  >
+                    {dept}
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
           <div className="filter-select">
             <CalendarDays size={16} />
@@ -1025,19 +1079,99 @@ export default function Dashboard({ snapshot }: { snapshot: AttendanceSnapshot }
               aria-label={t("dash.date")}
             />
           </div>
-          <div className="filter-select">
-            <Clock3 size={16} />
-            <select
-              value={workingHoursFilter}
-              onChange={(e) => setWorkingHoursFilter(e.target.value as "all" | "full" | "under" | "incomplete")}
-              className="filter-select-input"
-              aria-label={t("dash.workingHoursFilter")}
+          <div className="filter-select filter-select-custom">
+            <button
+              type="button"
+              className="filter-select-trigger"
+              onClick={(e) => {
+                e.stopPropagation();
+                setWorkingHoursDropdownOpen(!workingHoursDropdownOpen);
+                setDepartmentDropdownOpen(false);
+              }}
+              aria-expanded={workingHoursDropdownOpen}
+              aria-label="Working hours filter"
             >
-              <option value="all">{t("dash.whAll")}</option>
-              <option value="full">{t("dash.whFull")}</option>
-              <option value="under">{t("dash.whUnder")}</option>
-              <option value="incomplete">{t("dash.whIncomplete")}</option>
-            </select>
+              <Clock3 size={16} />
+              <span className="filter-select-value">
+                {workingHoursFilter === "all"
+                  ? t("dash.whAll")
+                  : workingHoursFilter === "full"
+                    ? t("dash.whFull")
+                    : workingHoursFilter === "under"
+                      ? t("dash.whUnder")
+                      : t("dash.whIncomplete")}
+              </span>
+              <ChevronDown
+                size={14}
+                className={`filter-select-chevron ${workingHoursDropdownOpen ? "is-open" : ""}`}
+              />
+            </button>
+            {workingHoursDropdownOpen && (
+              <div className="filter-select-options">
+                <button
+                  type="button"
+                  className={`filter-select-option ${workingHoursFilter === "all" ? "is-active" : ""}`}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setWorkingHoursFilter("all");
+                    setWorkingHoursDropdownOpen(false);
+                  }}
+                >
+                  {t("dash.whAll")}
+                </button>
+                <button
+                  type="button"
+                  className={`filter-select-option ${workingHoursFilter === "full" ? "is-active" : ""}`}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setWorkingHoursFilter("full");
+                    setWorkingHoursDropdownOpen(false);
+                  }}
+                >
+                  {t("dash.whFull")}
+                </button>
+                <button
+                  type="button"
+                  className={`filter-select-option ${workingHoursFilter === "under" ? "is-active" : ""}`}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setWorkingHoursFilter("under");
+                    setWorkingHoursDropdownOpen(false);
+                  }}
+                >
+                  {t("dash.whUnder")}
+                </button>
+                <button
+                  type="button"
+                  className={`filter-select-option ${workingHoursFilter === "incomplete" ? "is-active" : ""}`}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setWorkingHoursFilter("incomplete");
+                    setWorkingHoursDropdownOpen(false);
+                  }}
+                >
+                  {t("dash.whIncomplete")}
+                </button>
+              </div>
+            )}
+          </div>
+          <div className="report-export-menu">
+            <button className="btn secondary report-export-btn" onClick={() => setExportMenuOpen((open) => !open)} aria-label={t("dash.export")}>
+              <Download size={16} />
+            </button>
+            {exportMenuOpen && (
+              <div className="report-export-options">
+                <button type="button" onClick={() => handleExport("csv")}>
+                  <Download size={15} /> CSV (.csv)
+                </button>
+                <button type="button" onClick={() => handleExport("excel")}>
+                  <FileSpreadsheet size={15} /> Excel (.xlsx)
+                </button>
+                <button type="button" onClick={() => handleExport("pdf")}>
+                  <FileText size={15} /> PDF (.pdf)
+                </button>
+              </div>
+            )}
           </div>
         </div>
         <div className="dashboard-filter-chips" role="group" aria-label={t("dash.status")}>
@@ -1076,24 +1210,6 @@ export default function Dashboard({ snapshot }: { snapshot: AttendanceSnapshot }
               </button>
             );
           })}
-        </div>
-        <div className="report-export-menu">
-          <button className="btn secondary report-export-btn" onClick={() => setExportMenuOpen((open) => !open)}>
-            <Download size={16} /> {t("dash.export")} <ChevronDown size={16} />
-          </button>
-          {exportMenuOpen && (
-            <div className="report-export-options">
-              <button type="button" onClick={() => handleExport("csv")}>
-                <Download size={15} /> CSV (.csv)
-              </button>
-              <button type="button" onClick={() => handleExport("excel")}>
-                <FileSpreadsheet size={15} /> Excel (.xlsx)
-              </button>
-              <button type="button" onClick={() => handleExport("pdf")}>
-                <FileText size={15} /> PDF (.pdf)
-              </button>
-            </div>
-          )}
         </div>
       </div>
 
@@ -1453,3 +1569,4 @@ const FILTER_CHIPS: { key: string | null; labelKey: TranslationKey; color: strin
   { key: "joined_event", labelKey: "dash.joinedEvent", color: "#0369a1" },
   { key: "none", labelKey: "dash.pending", color: "#475569" },
 ];
+

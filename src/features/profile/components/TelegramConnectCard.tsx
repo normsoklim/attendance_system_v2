@@ -102,7 +102,7 @@ export default function TelegramConnectCard() {
 
   return (
     <div className="card profile-card" style={{ display: "grid", gap: "0.75rem" }}>
-      <div style={{ display: "flex", alignItems: "center", gap: "0.6rem" }}>
+      <div style={{ display: "flex", alignItems: "center", gap: "0.6rem", flexWrap: "wrap" }}>
         <span
           style={{
             display: "grid",
@@ -112,11 +112,12 @@ export default function TelegramConnectCard() {
             borderRadius: 12,
             background: "linear-gradient(135deg, #1d93d2, #229ED9)",
             color: "#fff",
+            flexShrink: 0,
           }}
         >
           <Send size={20} />
         </span>
-        <div>
+        <div style={{ minWidth: 0, flex: "1 1 10rem" }}>
           <p className="item-title" style={{ fontSize: "1.05rem" }}>
             Telegram Notifications
           </p>
