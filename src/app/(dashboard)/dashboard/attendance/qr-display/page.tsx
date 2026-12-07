@@ -86,5 +86,15 @@ export default async function QrDisplayPage() {
     },
   };
 
-  return <QrCodeDisplay initialData={initialData} />;
+  // Resolve the public origin to embed inside the QR codes. We prefer the
+  // configured production URL (NEXTAUTH_URL / NEXT_PUBLIC_APP_URL) so a QR
+  // downloaded on a localhost dev machine still scans against production.
+  const preferredOrigin =
+    process.env.NEXTAUTH_URL?.trim() ||
+    process.env.NEXT_PUBLIC_APP_URL?.trim() ||
+    undefined;
+
+  return (
+    <QrCodeDisplay initialData={initialData} preferredOrigin={preferredOrigin} />
+  );
 }

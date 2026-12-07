@@ -50,3 +50,5 @@ next-env.d.ts
 
 # local database backups
 /backups/
+
+.env.teams

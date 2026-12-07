@@ -17,6 +17,13 @@ export interface QrTokenData {
 export interface QrCodeDisplayProps {
   /** Optional initial data to avoid a fetch on mount */
   initialData?: { checkIn: QrTokenData; checkOut: QrTokenData };
+  /**
+   * Preferred origin (scheme + host) to embed inside the QR codes, e.g.
+   * "https://attendancesystemv2.vercel.app". When set, the QR always points
+   * at this host instead of the display station's live origin — so a QR
+   * downloaded on a localhost dev machine still scans against production.
+   */
+  preferredOrigin?: string;
 }
 
 type Category = "check-in" | "check-out";
@@ -99,7 +106,7 @@ function LogOutIcon() {
   );
 }
 
-export function QrCodeDisplay({ initialData }: QrCodeDisplayProps) {
+export function QrCodeDisplay({ initialData, preferredOrigin }: QrCodeDisplayProps) {
   const [tokens, setTokens] = useState<{
     checkIn: QrTokenData | null;
     checkOut: QrTokenData | null;
@@ -109,14 +116,21 @@ export function QrCodeDisplay({ initialData }: QrCodeDisplayProps) {
     checkOut: string | null;
   }>({ checkIn: null, checkOut: null });
   const [error, setError] = useState<string | null>(null);
+  const [downloadSuccess, setDownloadSuccess] = useState(false);
 
   const refreshingRef = useRef(false);
   const initializedRef = useRef(false);
 
   const buildScanUrl = useCallback(
-    (token: string, category: Category): string =>
-      buildAttendanceScanUrl(token, category, window.location.origin),
-    [],
+    (token: string, category: Category): string => {
+      // Prefer the configured public origin (e.g. production URL) so a QR
+      // downloaded on a localhost dev machine still scans against production.
+      const origin =
+        preferredOrigin?.trim() ||
+        (typeof window !== "undefined" ? window.location.origin : undefined);
+      return buildAttendanceScanUrl(token, category, origin);
+    },
+    [preferredOrigin],
   );
 
   const generateQR = useCallback(
@@ -214,29 +228,187 @@ export function QrCodeDisplay({ initialData }: QrCodeDisplayProps) {
       ],
     );
 
-    // Draw both QR codes side-by-side onto one canvas so a single
-    // download always contains BOTH codes (browsers block multi-downloads).
-    const size = 512;
-    const gap = 48;
-    const padding = 48;
-    const count = images.filter(Boolean).length;
+    // ── Canvas: modern glassmorphism design ──
+    const W = 1400;
+    const H = 1000;
     const canvas = document.createElement("canvas");
-    canvas.width = padding * 2 + size * count + gap * (count - 1);
-    canvas.height = padding * 2 + size;
-
+    canvas.width = W;
+    canvas.height = H;
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
 
-    ctx.fillStyle = "#ffffff";
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
-    ctx.imageSmoothingEnabled = false;
+    // ── Background: premium modern mesh gradient (drawn directly) ──
+    // Base diagonal gradient
+    const bg = ctx.createLinearGradient(0, 0, W, H);
+    bg.addColorStop(0, "#f0fdf4");
+    bg.addColorStop(0.45, "#ecfeff");
+    bg.addColorStop(1, "#eef2ff");
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, W, H);
 
-    let x = padding;
-    images.forEach((img) => {
-      if (!img) return;
-      ctx.drawImage(img, x, padding, size, size);
-      x += size + gap;
+    // Layered radial mesh blobs (modern aurora look)
+    const blob = (x: number, y: number, r: number, color: string) => {
+      const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+      g.addColorStop(0, color);
+      g.addColorStop(1, "rgba(255,255,255,0)");
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(x, y, r, 0, Math.PI * 2);
+      ctx.fill();
+    };
+    blob(W * 0.15, H * 0.12, 420, "rgba(16, 185, 129, 0.28)");
+    blob(W * 0.88, H * 0.10, 380, "rgba(56, 189, 248, 0.22)");
+    blob(W * 0.92, H * 0.85, 460, "rgba(99, 102, 241, 0.20)");
+    blob(W * 0.10, H * 0.90, 400, "rgba(16, 185, 129, 0.20)");
+    blob(W * 0.50, H * 0.50, 520, "rgba(255, 255, 255, 0.55)");
+
+    // Subtle dot-grid texture (premium SaaS feel)
+    ctx.save();
+    ctx.fillStyle = "rgba(15, 23, 42, 0.045)";
+    const gridGap = 44;
+    for (let y = gridGap; y < H; y += gridGap) {
+      for (let x = gridGap; x < W; x += gridGap) {
+        ctx.beginPath();
+        ctx.arc(x, y, 1.6, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+    ctx.restore();
+
+    // Soft vignette to focus the center
+    const vignette = ctx.createRadialGradient(W / 2, H / 2, H * 0.2, W / 2, H / 2, H * 0.75);
+    vignette.addColorStop(0, "rgba(255,255,255,0)");
+    vignette.addColorStop(1, "rgba(15, 23, 42, 0.06)");
+    ctx.fillStyle = vignette;
+    ctx.fillRect(0, 0, W, H);
+
+    // ── Header ──
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+
+    const cx = W / 2;
+
+    // Company badge (glass pill)
+    ctx.save();
+    ctx.shadowColor = "rgba(16, 185, 129, 0.25)";
+    ctx.shadowBlur = 24;
+    ctx.shadowOffsetY = 6;
+    const badgeGrad = ctx.createLinearGradient(cx - 160, 0, cx + 160, 0);
+    badgeGrad.addColorStop(0, "#059669");
+    badgeGrad.addColorStop(1, "#10b981");
+    ctx.fillStyle = badgeGrad;
+    ctx.beginPath();
+    ctx.roundRect(cx - 160, 60, 320, 56, 28);
+    ctx.fill();
+    ctx.restore();
+    ctx.fillStyle = "#ffffff";
+    ctx.font = "800 26px 'Inter', 'Noto Sans Khmer', -apple-system, sans-serif";
+    ctx.fillText("ANN & ASSOCIATES", cx, 89);
+
+    // Title
+    ctx.fillStyle = "#0f172a";
+    ctx.font = "800 72px 'Inter', 'Noto Sans Khmer', -apple-system, sans-serif";
+    ctx.fillText("Scan Attendance", cx, 200);
+
+    // Subtitle
+    ctx.fillStyle = "#64748b";
+    ctx.font = "500 26px 'Inter', 'Noto Sans Khmer', -apple-system, sans-serif";
+    ctx.fillText("Scan the QR code that matches your action", cx, 252);
+
+    // ── Glass cards ──
+    const cardW = 520;
+    const cardH = 600;
+    const cardGap = 80;
+    const totalCardW = cardW * 2 + cardGap;
+    const cardStartX = cx - totalCardW / 2;
+    const cardY = 320;
+
+    const labels = ["Check In", "Check Out"];
+    const accents = ["#059669", "#e11d48"];
+    const accentSoft = ["rgba(16, 185, 129, 0.12)", "rgba(244, 63, 94, 0.12)"];
+
+    images.forEach((img, i) => {
+      const cardX = cardStartX + i * (cardW + cardGap);
+
+      // Glass card (translucent white + blur illusion via layered fills)
+      ctx.save();
+      ctx.shadowColor = "rgba(15, 23, 42, 0.10)";
+      ctx.shadowBlur = 40;
+      ctx.shadowOffsetY = 16;
+      ctx.fillStyle = "rgba(255, 255, 255, 0.72)";
+      ctx.beginPath();
+      ctx.roundRect(cardX, cardY, cardW, cardH, 32);
+      ctx.fill();
+      ctx.restore();
+
+      // Card top accent glow
+      ctx.save();
+      ctx.beginPath();
+      ctx.roundRect(cardX, cardY, cardW, cardH, 32);
+      ctx.clip();
+      const glow = ctx.createRadialGradient(
+        cardX + cardW / 2, cardY, 0,
+        cardX + cardW / 2, cardY, 260,
+      );
+      glow.addColorStop(0, accentSoft[i]);
+      glow.addColorStop(1, "rgba(255,255,255,0)");
+      ctx.fillStyle = glow;
+      ctx.fillRect(cardX, cardY, cardW, 260);
+      ctx.restore();
+
+      // Card border
+      ctx.strokeStyle = "rgba(255, 255, 255, 0.9)";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.roundRect(cardX, cardY, cardW, cardH, 32);
+      ctx.stroke();
+
+      // QR white container with soft shadow
+      const qrSize = 360;
+      const qrX = cardX + (cardW - qrSize) / 2;
+      const qrY = cardY + 70;
+      ctx.save();
+      ctx.shadowColor = "rgba(15, 23, 42, 0.12)";
+      ctx.shadowBlur = 24;
+      ctx.shadowOffsetY = 8;
+      ctx.fillStyle = "#ffffff";
+      ctx.beginPath();
+      ctx.roundRect(qrX - 20, qrY - 20, qrSize + 40, qrSize + 40, 24);
+      ctx.fill();
+      ctx.restore();
+
+      // QR image
+      if (img) {
+        ctx.drawImage(img, qrX, qrY, qrSize, qrSize);
+      } else {
+        ctx.fillStyle = "#f1f5f9";
+        ctx.fillRect(qrX, qrY, qrSize, qrSize);
+      }
+
+      // Pill badge label
+      const pillW = 220;
+      const pillH = 56;
+      const pillX = cardX + (cardW - pillW) / 2;
+      const pillY = qrY + qrSize + 60;
+      ctx.save();
+      ctx.shadowColor = accentSoft[i];
+      ctx.shadowBlur = 20;
+      ctx.shadowOffsetY = 4;
+      ctx.fillStyle = accents[i];
+      ctx.beginPath();
+      ctx.roundRect(pillX, pillY, pillW, pillH, pillH / 2);
+      ctx.fill();
+      ctx.restore();
+
+      ctx.fillStyle = "#ffffff";
+      ctx.font = "700 28px 'Inter', 'Noto Sans Khmer', -apple-system, sans-serif";
+      ctx.fillText(labels[i], cardX + cardW / 2, pillY + pillH / 2 + 1);
     });
+
+    // ── Footer ──
+    ctx.fillStyle = "#94a3b8";
+    ctx.font = "500 22px 'Inter', 'Noto Sans Khmer', -apple-system, sans-serif";
+    ctx.fillText("Permanent QR codes  ·  Never expire", cx, H - 40);
 
     const link = document.createElement("a");
     link.href = canvas.toDataURL("image/png");
@@ -244,6 +416,7 @@ export function QrCodeDisplay({ initialData }: QrCodeDisplayProps) {
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
+    setDownloadSuccess(true);
   }, [qrDataUrls]);
 
   if (error && (!tokens.checkIn || !tokens.checkOut)) {
@@ -337,6 +510,50 @@ export function QrCodeDisplay({ initialData }: QrCodeDisplayProps) {
           These two QR codes are permanent and never expire
         </p>
       </footer>
+
+      {/* Download success dialog — designed background matching the reference */}
+      {downloadSuccess && (
+        <div className="qrd-download-success">
+          <div className="qrd-download-backdrop" onClick={() => setDownloadSuccess(false)} />
+          <div className="qrd-download-card">
+            <button
+              type="button"
+              onClick={() => setDownloadSuccess(false)}
+              className="qrd-download-close"
+              title="Close"
+            >
+              ✕
+            </button>
+            <div className="qrd-download-company">ANN &amp; ASSOCIATES</div>
+            <div className="qrd-download-company-sub">LAW FIRM</div>
+            <h2 className="qrd-download-title">Scan Attendance</h2>
+            <div className="qrd-download-qrs">
+              <div className="qrd-download-qr">
+                <Image
+                  src={qrDataUrls.checkIn!}
+                  alt="Check In QR Code"
+                  width={260}
+                  height={260}
+                  unoptimized
+                />
+                <p className="qrd-download-label">Check In</p>
+              </div>
+              <div className="qrd-download-qr">
+                <Image
+                  src={qrDataUrls.checkOut!}
+                  alt="Check Out QR Code"
+                  width={260}
+                  height={260}
+                  unoptimized
+                />
+                <p className="qrd-download-label">Check Out</p>
+              </div>
+            </div>
+            <div className="qrd-download-bar" />
+          </div>
+        </div>
+      )}
     </div>
   );
 }
+

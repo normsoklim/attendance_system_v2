@@ -15231,6 +15231,181 @@ body,
   z-index: 1;
   white-space: nowrap;
 }
+
+/* ───────────── QR Display · Download Success Dialog ─────────────
+   Designed background matching the reference: light geometric pattern,
+   green company header, "Scan Attendance" title, two QR codes with
+   Check In / Check Out labels, and a green bottom bar. */
+.qrd-download-success {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  display: grid;
+  place-items: center;
+  background: rgba(6, 23, 18, 0.45);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  animation: faceScanBackdropIn 0.2s ease;
+}
+
+.qrd-download-backdrop {
+  position: absolute;
+  inset: 0;
+  background: transparent;
+}
+
+.qrd-download-card {
+  position: relative;
+  z-index: 1;
+  width: min(92vw, 720px);
+  max-height: min(90vh, 820px);
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1rem;
+  padding: 2rem 1.5rem 2.5rem;
+  border-radius: 24px;
+  background: #ffffff;
+  border: 1px solid var(--line-light);
+  box-shadow:
+    0 40px 90px -20px rgba(6, 37, 27, 0.4),
+    0 12px 32px -8px rgba(6, 37, 27, 0.14);
+  animation: faceScanDialogIn 0.32s var(--face-scan-ease, cubic-bezier(0.16, 1, 0.3, 1));
+  overflow: hidden;
+}
+
+/* Light geometric pattern background */
+.qrd-download-card::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background-image: radial-gradient(var(--company-subtle) 0.8px, transparent 0.8px);
+  background-size: 16px 16px;
+  background-color: #fbfdfc;
+  opacity: 0.9;
+  pointer-events: none;
+}
+
+.qrd-download-close {
+  position: absolute;
+  top: 1rem;
+  right: 1rem;
+  width: 36px;
+  height: 36px;
+  display: grid;
+  place-items: center;
+  border-radius: 10px;
+  background: var(--surface-2);
+  border: 1px solid var(--line-light);
+  color: var(--muted);
+  cursor: pointer;
+  transition: all var(--transition-fast);
+  font-size: 1.1rem;
+  line-height: 1;
+}
+
+.qrd-download-close:hover {
+  background: var(--surface-3);
+  color: var(--ink);
+  border-color: var(--line);
+}
+
+.qrd-download-company {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 800;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--company);
+  text-align: center;
+}
+
+.qrd-download-company-sub {
+  margin: 0.1rem 0 0.5rem;
+  font-size: 0.65rem;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--company-dark);
+  text-align: center;
+}
+
+.qrd-download-title {
+  margin: 0 0 1.5rem;
+  font-size: clamp(1.6rem, 4vw, 2rem);
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  line-height: 1.15;
+  color: var(--company);
+  text-align: center;
+}
+
+.qrd-download-qrs {
+  display: flex;
+  gap: 1.5rem;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  max-width: 620px;
+}
+
+.qrd-download-qr {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.qrd-download-qr img {
+  width: 260px;
+  height: 260px;
+  object-fit: contain;
+  border-radius: 12px;
+  background: #ffffff;
+  border: 1px solid var(--line-light);
+  box-shadow: 0 8px 24px rgba(6, 37, 27, 0.08);
+}
+
+.qrd-download-label {
+  margin: 0;
+  font-size: 1.1rem;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+  color: var(--company);
+  text-align: center;
+}
+
+.qrd-download-bar {
+  width: 100%;
+  height: 48px;
+  background: linear-gradient(90deg, var(--company), var(--company-light));
+  border-radius: 0 0 24px 24px;
+  margin-top: 1rem;
+}
+
+@media (max-width: 640px) {
+  .qrd-download-card {
+    width: 92vw;
+    padding: 1.5rem 1rem 2rem;
+    gap: 0.75rem;
+  }
+
+  .qrd-download-qrs {
+    flex-direction: column;
+    gap: 1rem;
+  }
+
+  .qrd-download-qr img {
+    width: 220px;
+    height: 220px;
+  }
+
+  .qrd-download-title {
+    font-size: 1.5rem;
+    margin-bottom: 1rem;
+  }
+}
 /* â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ Face Login Dialog (modern redesign) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
 
 .face-login-dialog {
