@@ -99,6 +99,7 @@ async function getActiveSchedule() {
   if (!schedule) {
     // Return default schedule if none is active
     return {
+      earlyCheckInStartTime: "07:00",
       morningCheckInTime: "08:00",
       lateAfter: "08:15",
       lunchCheckOutTime: "12:00",
@@ -209,7 +210,7 @@ function getScanMessage(
   if (eventType === AttendanceEventType.MORNING_IN) {
     const lateAfter = timeToMinutes(schedule.lateAfter);
     if (scanMinutes < timeToMinutes(schedule.morningCheckInTime)) {
-      return `${label} successful (Early)`;
+      return `${label} successful (Early Checking)`;
     }
     if (scanMinutes <= lateAfter) {
       return `${label} successful (On Time)`;
@@ -269,6 +270,7 @@ function determineEventForScan(
   recorded: Set<AttendanceEventType>,
   scanMinutes: number,
   schedule: {
+    earlyCheckInStartTime: string;
     morningCheckInTime: string;
     lateAfter: string;
     lunchCheckOutTime: string;
@@ -279,6 +281,9 @@ function determineEventForScan(
   category?: "check-in" | "check-out",
   reason?: string
 ): AttendanceEventType | ScanError {
+  // Morning check-in window opens at earlyCheckInStartTime (e.g. 07:00).
+  // morningCheckInTime (08:00) remains the Early / On Time boundary.
+  const earlyCheckInStart = timeToMinutes(schedule.earlyCheckInStartTime); // 07:00
   const morningStart = timeToMinutes(schedule.morningCheckInTime); // 08:00
   const lunchStart = timeToMinutes(schedule.lunchCheckOutTime); // 12:00
   const afternoonStart = timeToMinutes(schedule.afternoonCheckInTime); // 12:30
@@ -286,10 +291,10 @@ function determineEventForScan(
 
   // Determine the event whose time window currently contains the scan time.
   // Only this single event may be recorded right now — this is what prevents a
-  // second "on time" check-in during the 08:00-12:00 morning window (e.g. a
-  // 10:00 scan cannot record AFTERNOON_IN just because MORNING_IN is done).
+  // second "on time" check-in during the morning window (e.g. a 10:00 scan
+  // cannot record AFTERNOON_IN just because MORNING_IN is done).
   let currentWindowEvent: AttendanceEventType;
-  if (scanMinutes >= morningStart && scanMinutes < lunchStart) {
+  if (scanMinutes >= earlyCheckInStart && scanMinutes < lunchStart) {
     currentWindowEvent = AttendanceEventType.MORNING_IN;
   } else if (scanMinutes >= lunchStart && scanMinutes < afternoonStart) {
     currentWindowEvent = AttendanceEventType.LUNCH_OUT;

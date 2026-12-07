@@ -1180,9 +1180,9 @@ export default function SchedulePage({
                 <span>{t("sched.status")}</span>
                 <span>{t("sched.time")}</span>
               </div>
-              <RuleRow type={t("sched.checkIn")} status="early" time="Before 7:30 – 7:50 AM" />
-              <RuleRow type={t("sched.checkIn")} status="normal" time="7:50 – 8:10 AM" />
-              <RuleRow type={t("sched.checkIn")} status="late" time="After 8:10 – 8:30 AM" />
+              <RuleRow type={t("sched.checkIn")} status="early" time="7:00 – 7:59 AM" />
+              <RuleRow type={t("sched.checkIn")} status="normal" time="8:00 – 8:15 AM" />
+              <RuleRow type={t("sched.checkIn")} status="late" time="After 8:15 AM" />
               <RuleRow type={t("sched.lunch")} status="early" time="Before 11:35 AM" />
               <RuleRow type={t("sched.lunch")} status="normal" time="11:50 – 12:10 PM" />
               <RuleRow type={t("sched.lunch")} status="late" time="After 12:20 PM" />

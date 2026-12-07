@@ -296,6 +296,9 @@ model FaceVerificationLog {
 model CompanySchedule {
   id                   String   @id @default(cuid())
   isActive             Boolean  @default(false)
+  // Earliest time a morning check-in is accepted (e.g. "07:00"). Check-ins
+  // between this time and morningCheckInTime are treated as "Early Checking".
+  earlyCheckInStartTime String @default("07:00")
   morningCheckInTime   String   @default("08:00")
   lateAfter            String   @default("08:15")
   lunchCheckOutTime    String   @default("12:00")

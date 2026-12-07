@@ -125,6 +125,7 @@ async function runReminders() {
   }
 
   const scheduleTimes: AttendanceScheduleTimes = {
+    earlyCheckInStartTime: (schedule as unknown as { earlyCheckInStartTime: string }).earlyCheckInStartTime,
     morningCheckInTime: schedule.morningCheckInTime,
     lunchCheckOutTime: schedule.lunchCheckOutTime,
     afternoonCheckInTime: schedule.afternoonCheckInTime,

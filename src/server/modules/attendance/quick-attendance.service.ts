@@ -142,6 +142,7 @@ async function getSchedule(): Promise<
   }
 
   return {
+    earlyCheckInStartTime: (schedule as unknown as { earlyCheckInStartTime: string }).earlyCheckInStartTime,
     morningCheckInTime: schedule.morningCheckInTime,
     lunchCheckOutTime: schedule.lunchCheckOutTime,
     afternoonCheckInTime: schedule.afternoonCheckInTime,
@@ -213,13 +214,16 @@ function determineQuickEvent(
   scanMinutes: number,
   schedule: AttendanceScheduleTimes,
 ): AttendanceEventType | null {
+  // Morning check-in window opens at earlyCheckInStartTime (e.g. 07:00).
+  // morningCheckInTime (08:00) remains the Early / On Time boundary.
+  const earlyCheckInStart = timeToMinutes(schedule.earlyCheckInStartTime); // 07:00
   const morningStart = timeToMinutes(schedule.morningCheckInTime); // 08:00
   const lunchStart = timeToMinutes(schedule.lunchCheckOutTime); // 12:00
   const afternoonStart = timeToMinutes(schedule.afternoonCheckInTime); // 13:00
   const endOfDayStart = timeToMinutes(schedule.endOfDayCheckOutTime); // 17:00
 
   let currentWindowEvent: AttendanceEventType | null;
-  if (scanMinutes >= morningStart && scanMinutes < lunchStart) {
+  if (scanMinutes >= earlyCheckInStart && scanMinutes < lunchStart) {
     currentWindowEvent = AttendanceEventType.MORNING_IN;
   } else if (scanMinutes >= lunchStart && scanMinutes < afternoonStart) {
     currentWindowEvent = AttendanceEventType.LUNCH_OUT;

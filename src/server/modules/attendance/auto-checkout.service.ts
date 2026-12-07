@@ -115,6 +115,7 @@ async function getSchedule(): Promise<
   }
 
   return {
+    earlyCheckInStartTime: (schedule as unknown as { earlyCheckInStartTime: string }).earlyCheckInStartTime,
     morningCheckInTime: schedule.morningCheckInTime,
     lunchCheckOutTime: schedule.lunchCheckOutTime,
     afternoonCheckInTime: schedule.afternoonCheckInTime,

@@ -18,6 +18,8 @@ import { getPhnomPenhMinutes, timeToMinutes } from "./phnomPenhTime";
 export type AttendanceAction = AttendanceEventType;
 
 export type AttendanceScheduleTimes = {
+  /** Earliest time a morning check-in is accepted (e.g. "07:00"). */
+  earlyCheckInStartTime: string;
   morningCheckInTime: string;
   lunchCheckOutTime: string;
   afternoonCheckInTime: string;
@@ -25,6 +27,7 @@ export type AttendanceScheduleTimes = {
 };
 
 export const DEFAULT_ATTENDANCE_SCHEDULE: AttendanceScheduleTimes = {
+  earlyCheckInStartTime: "07:00",
   morningCheckInTime: "08:00",
   lunchCheckOutTime: "12:00",
   afternoonCheckInTime: "12:30",
@@ -55,6 +58,7 @@ export function getAttendanceAction(
 ): AttendanceAction | null {
   const minutes = getPhnomPenhMinutes(date);
 
+  const earlyCheckInStart = timeToMinutes(schedule.earlyCheckInStartTime);
   const morningStart = timeToMinutes(schedule.morningCheckInTime);
   const lunchStart = timeToMinutes(schedule.lunchCheckOutTime);
   const afternoonStart = timeToMinutes(schedule.afternoonCheckInTime);
@@ -67,7 +71,9 @@ export function getAttendanceAction(
     return AttendanceEventType.END_OF_DAY_OUT;
   }
 
-  if (minutes < morningStart) return null;
+  // Morning check-in window opens at earlyCheckInStartTime (e.g. 07:00).
+  // Check-ins before morningCheckInTime (08:00) are "Early Checking".
+  if (minutes < earlyCheckInStart) return null;
   if (minutes < lunchStart) return AttendanceEventType.MORNING_IN;
   if (minutes < afternoonStart) return AttendanceEventType.LUNCH_OUT;
   if (minutes < endOfDayStart) return AttendanceEventType.AFTERNOON_IN;

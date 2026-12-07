@@ -71,14 +71,16 @@ export function getEventWindow(
   eventType: AttendanceEventType,
   schedule: AttendanceScheduleTimes
 ): { start: number; end: number } {
+  const earlyCheckInStart = timeToMinutes(schedule.earlyCheckInStartTime);
   const morningStart = timeToMinutes(schedule.morningCheckInTime);
   const lunchStart = timeToMinutes(schedule.lunchCheckOutTime);
   const afternoonStart = timeToMinutes(schedule.afternoonCheckInTime);
   const endOfDayStart = timeToMinutes(schedule.endOfDayCheckOutTime);
 
   switch (eventType) {
+    // Morning check-in window opens at earlyCheckInStartTime (e.g. 07:00).
     case AttendanceEventType.MORNING_IN:
-      return { start: morningStart, end: lunchStart };
+      return { start: earlyCheckInStart, end: lunchStart };
     case AttendanceEventType.LUNCH_OUT:
       return { start: lunchStart, end: afternoonStart };
     case AttendanceEventType.AFTERNOON_IN:
