@@ -502,20 +502,6 @@ async function handleReviewAction(
   }
 
   const kind = scope === "perm" ? "permission" : "correction";
-  const expected = getTeamsChannelConfig(kind);
-  const conversationId = activityConversationId(activity);
-
-  if (!expected || expected.conversationId !== conversationId) {
-    await updateOrReply(
-      activity,
-      buildTeamsNoticeCard(
-        "Not authorised",
-        `This approval card is not from the configured Teams ${kind} conversation.`,
-        "attention",
-      ),
-    );
-    return;
-  }
 
   if (scope === "perm") {
     const result = await reviewPermissionRequest({
