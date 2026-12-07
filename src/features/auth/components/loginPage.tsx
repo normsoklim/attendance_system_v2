@@ -977,6 +977,7 @@ export default function LoginPage({
             )}
 
             <button className="btn" type="submit" disabled={loading} style={primaryButton(loading)}>
+              {loading && <span className="dept-btn-spinner" aria-hidden="true" />}
               {mode === "login" ? <LogIn size={18} /> : <UserPlus size={18} />}
               {loading
                 ? (mode === "register" ? t("login.creatingAccount") : t("login.signingIn"))

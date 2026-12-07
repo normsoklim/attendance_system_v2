@@ -572,8 +572,8 @@ export default function AttendanceCorrectionPage({
             </p>
           )}
           <button className="btn" type="submit" disabled={busy}>
-            <Send size={17} />
-            {t("corr.submit")}
+            {busy && <span className="dept-btn-spinner" aria-hidden="true" />}
+            {busy ? t("corr.submitting") : t("corr.submit")}
           </button>
         </form>
         {ownCorrections.length > 0 && (

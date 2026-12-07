@@ -268,6 +268,54 @@ export async function sendTelegramDirectPhoto(
   }
 }
 
+export async function sendTelegramPhoto(
+  bot: TelegramBot,
+  photoUrl: string,
+  caption?: string,
+  options?: {
+    inlineKeyboard?: TelegramInlineKeyboard;
+    silent?: boolean;
+  },
+): Promise<boolean> {
+  const resolved = resolveTelegramBot(bot);
+  if (!resolved) return false;
+  const { token, chatId } = resolved;
+
+  try {
+    const form = new FormData();
+    form.append("chat_id", chatId);
+    form.append("photo", photoUrl);
+    if (caption) {
+      form.append("caption", caption);
+      form.append("parse_mode", "HTML");
+    }
+    if (options?.inlineKeyboard) {
+      form.append(
+        "reply_markup",
+        JSON.stringify({ inline_keyboard: options.inlineKeyboard }),
+      );
+    }
+    if (options?.silent) {
+      form.append("disable_notification", "true");
+    }
+
+    const response = await fetch(`${TELEGRAM_API}/bot${token}/sendPhoto`, {
+      method: "POST",
+      body: form,
+      cache: "no-store",
+      signal: AbortSignal.timeout(15000),
+    });
+
+    return response.ok;
+  } catch (error) {
+    console.warn(
+      `[telegram.client] Photo to ${chatId} via ${bot} bot threw:`,
+      error,
+    );
+    return false;
+  }
+}
+
 /**
  * Answer a callback query (button tap) so the client stops showing a spinner.
  * Must use the same bot that received the tap.

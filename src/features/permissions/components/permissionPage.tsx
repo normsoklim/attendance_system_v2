@@ -650,6 +650,7 @@ export default function PermissionPage({
         )}
 
         <button className="btn perm-form-submit" onClick={onSubmit} disabled={submitting || disabled}>
+          {submitting && <span className="dept-btn-spinner" aria-hidden="true" />}
           <Send size={18} /> {submitting ? t("perm.sending") : submitLabel}
         </button>
       </div>

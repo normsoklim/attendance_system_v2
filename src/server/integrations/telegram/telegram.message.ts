@@ -225,7 +225,7 @@ export function buildAttendanceMessage(message: AttendanceTelegramMessage) {
     ? `\n${source.icon} <i>${escapeHtml(source.label)}</i>`
     : "";
 
-  return `${action.icon} <b>${escapeHtml(
+  return `<b>${escapeHtml(
     action.label,
   )}</b>\n<blockquote>${card}</blockquote>${footer}`;
 }

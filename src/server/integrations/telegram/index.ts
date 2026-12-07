@@ -11,6 +11,7 @@ export {
   sendTelegramMessage,
   sendTelegramDirectMessage,
   sendTelegramDirectPhoto,
+  sendTelegramPhoto,
 } from "./telegram.client";
 export type {
   AttendanceSource,
