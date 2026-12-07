@@ -107,7 +107,7 @@ function testCard() {
     type: "AdaptiveCard",
     version: "1.5",
     body: [
-      { type: "TextBlock", text: "✅ Microsoft Teams integration test", weight: "Bolder", size: "Medium", color: "Good" },
+      { type: "TextBlock", text: "Microsoft Teams integration test", weight: "Bolder", size: "Medium", color: "Good" },
       { type: "TextBlock", text: "If you can see this card, the Attendance bot is correctly connected to Teams.", wrap: true, spacing: "Medium" },
       { type: "TextBlock", text: new Date().toISOString(), isSubtle: true, size: "Small", spacing: "Medium" },
     ],

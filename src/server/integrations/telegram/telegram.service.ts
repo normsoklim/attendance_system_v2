@@ -32,8 +32,8 @@ export async function sendCorrectionTelegramAlert(message: CorrectionTelegramMes
     message.id && !message.status
       ? [
           [
-            { text: "✅ Approve", callback_data: `corr:approve:${message.id}` },
-            { text: "⛔️ Reject", callback_data: `corr:reject:${message.id}` },
+            { text: "Approve", callback_data: `corr:approve:${message.id}` },
+            { text: "Reject", callback_data: `corr:reject:${message.id}` },
           ],
         ]
       : undefined;
@@ -55,8 +55,8 @@ export async function sendPermissionTelegramAlert(message: PermissionTelegramMes
   const inlineKeyboard: TelegramInlineKeyboard | undefined = message.id
     ? [
         [
-          { text: "✅ Approve", callback_data: `perm:approve:${message.id}` },
-          { text: "⛔️ Reject", callback_data: `perm:reject:${message.id}` },
+          { text: "Approve", callback_data: `perm:approve:${message.id}` },
+          { text: "Reject", callback_data: `perm:reject:${message.id}` },
         ],
       ]
     : undefined;
@@ -97,7 +97,7 @@ export async function sendAttendanceReminderTelegram(params: {
 }): Promise<boolean> {
   const appUrl = params.appUrl || process.env.NEXT_PUBLIC_APP_URL || "";
   const lines = [
-    `⏰ <b>Attendance Reminder</b>`,
+    `<b>Attendance Reminder</b>`,
     ``,
     `Hi ${escapeHtml(params.staffName)},`,
     `You have not recorded your <b>${escapeHtml(params.eventTypeLabel)}</b> for ${escapeHtml(params.date)}.`,
@@ -105,7 +105,7 @@ export async function sendAttendanceReminderTelegram(params: {
     `Tap below to record it now, or open the app to check in / out.`,
   ];
   if (appUrl) {
-    lines.push(``, `👉 <a href="${escapeHtml(appUrl)}">Open Attendance App</a>`);
+    lines.push(``, ` <a href="${escapeHtml(appUrl)}">Open Attendance App</a>`);
   }
 
   // Attach a single inline button that records the matching attendance event
@@ -116,7 +116,7 @@ export async function sendAttendanceReminderTelegram(params: {
       ? [
           [
             {
-              text: params.intent === "check-in" ? "✅ Check in" : "✅ Check out",
+              text: params.intent === "check-in" ? "Check in" : "Check out",
               callback_data: `att:${params.intent}:${params.userId}`,
             },
           ],
@@ -153,13 +153,13 @@ export async function sendAttendanceQrTelegram(params: {
 }): Promise<boolean> {
   const appUrl = params.appUrl || process.env.NEXT_PUBLIC_APP_URL || "";
   const caption = [
-    `🔳 <b>Attendance Reminder</b>`,
+    `<b>Attendance Reminder</b>`,
     ``,
     `Hi ${escapeHtml(params.staffName)},`,
     `You have not recorded your <b>${escapeHtml(params.eventTypeLabel)}</b>.`,
     ``,
     `Scan the QR below, or tap the button to record it instantly.`,
-    ...(appUrl ? [``, `👉 <a href="${escapeHtml(appUrl)}">Open Attendance App</a>`] : []),
+    ...(appUrl ? [``, ` <a href="${escapeHtml(appUrl)}">Open Attendance App</a>`] : []),
   ].join("\n");
 
   // Attach the one-tap Check in / Check out button to the QR photo so the
@@ -169,7 +169,7 @@ export async function sendAttendanceQrTelegram(params: {
       ? [
           [
             {
-              text: params.intent === "check-in" ? "✅ Check in" : "✅ Check out",
+              text: params.intent === "check-in" ? "Check in" : "Check out",
               callback_data: `att:${params.intent}:${params.userId}`,
             },
           ],

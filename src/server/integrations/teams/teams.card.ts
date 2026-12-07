@@ -14,6 +14,13 @@ import {
   type AttendanceLocation,
   type LeaveType,
 } from "@/shared/types";
+import {
+  ACTION_ICON,
+  STATUS_ICON,
+  SOURCE_ICON,
+  teamsIconElement,
+  teamsLogoElement,
+} from "@/lib/branding";
 import type {
   AttendanceSource,
   AttendanceTeamsMessage,
@@ -41,31 +48,31 @@ export type TeamsAttendanceAction = {
   intent: "check-in" | "check-out";
 };
 
-const ACTION_META: Record<AttendanceAction, { icon: string; label: string }> = {
-  morningIn: { icon: "🌅", label: "Morning Check-In" },
-  lunchOut: { icon: "🍽️", label: "Lunch Check-Out" },
-  afternoonIn: { icon: "☀️", label: "Afternoon Check-In" },
-  endOut: { icon: "🌙", label: "End-of-Day Check-Out" },
+const ACTION_META: Record<AttendanceAction, { icon: Record<string, unknown>; label: string }> = {
+  morningIn: { icon: teamsIconElement(ACTION_ICON.morningIn), label: "Morning Check-In" },
+  lunchOut: { icon: teamsIconElement(ACTION_ICON.lunchOut), label: "Lunch Check-Out" },
+  afternoonIn: { icon: teamsIconElement(ACTION_ICON.afternoonIn), label: "Afternoon Check-In" },
+  endOut: { icon: teamsIconElement(ACTION_ICON.endOut), label: "End-of-Day Check-Out" },
 };
 
-const STATUS_META: Record<string, { icon: string; label: string; color: string }> = {
-  present: { icon: "🟢", label: "Present", color: "Good" },
-  late: { icon: "🟡", label: "Late", color: "Warning" },
-  early: { icon: "🟠", label: "Early check-out", color: "Warning" },
-  absent: { icon: "🔴", label: "Absent", color: "Attention" },
-  incomplete: { icon: "⚪️", label: "Incomplete", color: "Default" },
-  permission: { icon: "🔵", label: "Permission", color: "Accent" },
-  "joined event": { icon: "🔵", label: "Joined event", color: "Accent" },
-  "half day": { icon: "🟡", label: "Half day", color: "Warning" },
+const STATUS_META: Record<string, { icon: Record<string, unknown>; label: string; color: string }> = {
+  present: { icon: teamsIconElement(STATUS_ICON.present), label: "Present", color: "Good" },
+  late: { icon: teamsIconElement(STATUS_ICON.late), label: "Late", color: "Warning" },
+  early: { icon: teamsIconElement(STATUS_ICON.early), label: "Early check-out", color: "Warning" },
+  absent: { icon: teamsIconElement(STATUS_ICON.absent), label: "Absent", color: "Attention" },
+  incomplete: { icon: teamsIconElement(STATUS_ICON.incomplete), label: "Incomplete", color: "Default" },
+  permission: { icon: teamsIconElement(STATUS_ICON.permission), label: "Permission", color: "Accent" },
+  "joined event": { icon: teamsIconElement(STATUS_ICON["joined event"]), label: "Joined event", color: "Accent" },
+  "half day": { icon: teamsIconElement(STATUS_ICON["half day"]), label: "Half day", color: "Warning" },
 };
 
-const SOURCE_META: Record<AttendanceSource, { icon: string; label: string }> = {
-  face: { icon: "🤳", label: "Face recognition" },
-  gps: { icon: "🛰️", label: "Mobile GPS" },
-  quick: { icon: "⚡", label: "Quick check-in / out" },
-  qr: { icon: "🔳", label: "QR scan" },
-  manual: { icon: "✍️", label: "Manual entry" },
-  auto: { icon: "🤖", label: "Automatic" },
+const SOURCE_META: Record<AttendanceSource, { icon: Record<string, unknown>; label: string }> = {
+  face: { icon: teamsIconElement(SOURCE_ICON.face), label: "Face recognition" },
+  gps: { icon: teamsIconElement(SOURCE_ICON.gps), label: "Mobile GPS" },
+  quick: { icon: teamsIconElement(SOURCE_ICON.quick), label: "Quick check-in / out" },
+  qr: { icon: teamsIconElement(SOURCE_ICON.qr), label: "QR scan" },
+  manual: { icon: teamsIconElement(SOURCE_ICON.manual), label: "Manual entry" },
+  auto: { icon: teamsIconElement(SOURCE_ICON.auto), label: "Automatic" },
 };
 
 const MONTHS = [
@@ -134,7 +141,7 @@ function statusMeta(status: string) {
   const key = status.trim().toLowerCase();
   return (
     STATUS_META[key] ?? {
-      icon: "⚪️",
+      icon: teamsIconElement("status-incomplete.svg"),
       label: key.charAt(0).toUpperCase() + key.slice(1),
       color: "Default",
     }
@@ -201,7 +208,7 @@ export function buildTeamsSetupCard(params: {
 
   return card(
     [
-      textBlock("✅ Attendance bot connected to Teams", {
+      textBlock("Attendance bot connected to Teams", {
         weight: "Bolder",
         size: "Medium",
         color: "Good",
@@ -241,13 +248,13 @@ export function buildTeamsSetupCard(params: {
 
 export function buildAttendanceCard(message: AttendanceTeamsMessage): TeamsAdaptiveCard {
   const action = ACTION_META[message.action] ?? {
-    icon: "🕒",
+    icon: teamsIconElement("checkin.svg"),
     label: message.action,
   };
   const status = message.status ? statusMeta(message.status) : null;
   const source = message.source ? SOURCE_META[message.source] : null;
 
-  const facts = [fact("👤 Staff", message.staffName)];
+  const facts = [fact("Staff", message.staffName)];
 
   const when = [
     message.time ? message.time : "",
@@ -255,7 +262,7 @@ export function buildAttendanceCard(message: AttendanceTeamsMessage): TeamsAdapt
   ]
     .filter(Boolean)
     .join(" · ");
-  if (when) facts.push(fact("🕒 When", when));
+  if (when) facts.push(fact("When", when));
 
   let note = truncate(noteLabel(message.note), 60);
   if (status && note.toLowerCase().startsWith(status.label.toLowerCase())) {
@@ -265,22 +272,23 @@ export function buildAttendanceCard(message: AttendanceTeamsMessage): TeamsAdapt
   if (status) {
     facts.push(
       fact(
-        `${status.icon} Status`,
+        "Status",
         note ? `${status.label} · ${note}` : status.label,
       ),
     );
   } else if (note) {
-    facts.push(fact("📝 Note", note));
+    facts.push(fact("Note", note));
   }
 
   const reason = truncate(message.reason);
-  if (reason) facts.push(fact("💬 Reason", reason));
+  if (reason) facts.push(fact("Reason", reason));
 
   const locationRows = buildLocationFacts(message.location);
   facts.push(...locationRows.facts);
 
   const body: CardElement[] = [
-    textBlock(`${action.icon} ${action.label}`, {
+    action.icon,
+    textBlock(action.label, {
       weight: "Bolder",
       size: "Medium",
     }),
@@ -290,7 +298,7 @@ export function buildAttendanceCard(message: AttendanceTeamsMessage): TeamsAdapt
   if (locationRows.mapsUrl) {
     body.push(
       textBlock(
-        `${locationRows.verified ? "✅ Location verified" : "⚠️ Outside the approved area"}`,
+        locationRows.verified ? "Location verified" : "Outside the approved area",
         {
           size: "Small",
           color: locationRows.verified ? "Good" : "Warning",
@@ -302,7 +310,8 @@ export function buildAttendanceCard(message: AttendanceTeamsMessage): TeamsAdapt
 
   if (source) {
     body.push(
-      textBlock(`${source.icon} ${source.label}`, {
+      source.icon,
+      textBlock(source.label, {
         size: "Small",
         isSubtle: true,
         spacing: "Medium",
@@ -350,7 +359,7 @@ function buildLocationFacts(location?: AttendanceLocation): {
 
   const facts: Array<{ title: string; value: string }> = [
     fact(
-      "📍 Location",
+      "Location",
       `${name || (hasCoordinates ? "Pinned location" : "Unknown")}${details.length ? ` · ${details.join(" · ")}` : ""}`,
     ),
   ];
@@ -366,42 +375,42 @@ function buildLocationFacts(location?: AttendanceLocation): {
 
 export function buildCorrectionCard(message: CorrectionTeamsMessage): TeamsAdaptiveCard {
   const facts = [
-    fact("👤 Staff", message.staffName),
-    fact("📅 Date", formatDate(message.date)),
+    fact("Staff", message.staffName),
+    fact("Date", formatDate(message.date)),
   ];
 
   if (message.requestedCheckIn) {
-    facts.push(fact("🌅 Check-in", message.requestedCheckIn));
+    facts.push(fact("Check-in", message.requestedCheckIn));
   }
   if (message.requestedLunchOut) {
-    facts.push(fact("🍽️ Lunch out", message.requestedLunchOut));
+    facts.push(fact("Lunch out", message.requestedLunchOut));
   }
   if (message.requestedAfternoonIn) {
-    facts.push(fact("☀️ Afternoon in", message.requestedAfternoonIn));
+    facts.push(fact("Afternoon in", message.requestedAfternoonIn));
   }
   if (message.requestedCheckOut) {
-    facts.push(fact("🌙 Check-out", message.requestedCheckOut));
+    facts.push(fact("Check-out", message.requestedCheckOut));
   }
 
   const reason = truncate(message.reason);
-  if (reason) facts.push(fact("💬 Reason", reason));
+  if (reason) facts.push(fact("Reason", reason));
 
   const reviewed = message.status === "approved" || message.status === "rejected";
   if (reviewed) {
-    if (message.reviewedBy) facts.push(fact("🧑‍💼 Reviewed by", message.reviewedBy));
+    if (message.reviewedBy) facts.push(fact("Reviewed by", message.reviewedBy));
     const comment = truncate(message.managerComment);
-    if (comment) facts.push(fact("📝 Comment", comment));
+    if (comment) facts.push(fact("Comment", comment));
   }
 
   const body: CardElement[] = [
-    textBlock("📝 Attendance Correction", { weight: "Bolder", size: "Medium" }),
+    textBlock("Attendance Correction", { weight: "Bolder", size: "Medium" }),
     container([factSet(facts)]),
   ];
 
   if (reviewed) {
     const approved = message.status === "approved";
     body.push(
-      textBlock(approved ? "✅ Approved" : "⛔️ Rejected", {
+      textBlock(approved ? "Approved" : "Rejected", {
         weight: "Bolder",
         color: approved ? "Good" : "Attention",
         spacing: "Medium",
@@ -409,7 +418,7 @@ export function buildCorrectionCard(message: CorrectionTeamsMessage): TeamsAdapt
     );
   } else {
     body.push(
-      textBlock("⏳ Awaiting review", {
+      textBlock("Awaiting review", {
         isSubtle: true,
         spacing: "Medium",
       }),
@@ -421,13 +430,13 @@ export function buildCorrectionCard(message: CorrectionTeamsMessage): TeamsAdapt
       ? [
           {
             type: "Action.Submit",
-            title: "✅ Approve",
+            title: "Approve",
             style: "positive",
             data: { action: "approve", scope: "corr", id: message.id },
           },
           {
             type: "Action.Submit",
-            title: "⛔️ Reject",
+            title: "Reject",
             style: "destructive",
             data: { action: "reject", scope: "corr", id: message.id },
           },
@@ -450,37 +459,37 @@ export function buildPermissionCard(message: PermissionTeamsMessage): TeamsAdapt
   const span = from && to && to !== from ? `${from} → ${to}` : from || to;
 
   const facts = [
-    fact("👤 Staff", message.staffName),
-    fact("🏷️ Type", leaveType),
+    fact("Staff", message.staffName),
+    fact("Type", leaveType),
     fact(
-      "🗓️ Dates",
+      "Dates",
       `${span} · ${message.days} ${message.days === 1 ? "day" : "days"}`,
     ),
   ];
 
   if (message.returnDate) {
-    facts.push(fact("🔁 Return", formatDate(message.returnDate)));
+    facts.push(fact("Return", formatDate(message.returnDate)));
   }
 
   const reason = truncate(message.reason);
-  if (reason) facts.push(fact("💬 Reason", reason));
+  if (reason) facts.push(fact("Reason", reason));
 
   const reviewed = message.status === "approved" || message.status === "rejected";
   if (reviewed) {
-    if (message.reviewedBy) facts.push(fact("🧑‍💼 Reviewed by", message.reviewedBy));
+    if (message.reviewedBy) facts.push(fact("Reviewed by", message.reviewedBy));
     const comment = truncate(message.managerComment);
-    if (comment) facts.push(fact("📝 Comment", comment));
+    if (comment) facts.push(fact("Comment", comment));
   }
 
   const body: CardElement[] = [
-    textBlock("🌴 Leave Request", { weight: "Bolder", size: "Medium" }),
+    textBlock("Leave Request", { weight: "Bolder", size: "Medium" }),
     container([factSet(facts)]),
   ];
 
   if (reviewed) {
     const approved = message.status === "approved";
     body.push(
-      textBlock(approved ? "✅ Approved" : "⛔️ Rejected", {
+      textBlock(approved ? "Approved" : "Rejected", {
         weight: "Bolder",
         color: approved ? "Good" : "Attention",
         spacing: "Medium",
@@ -488,7 +497,7 @@ export function buildPermissionCard(message: PermissionTeamsMessage): TeamsAdapt
     );
   } else {
     body.push(
-      textBlock("⏳ Awaiting review", {
+      textBlock("Awaiting review", {
         isSubtle: true,
         spacing: "Medium",
       }),
@@ -500,13 +509,13 @@ export function buildPermissionCard(message: PermissionTeamsMessage): TeamsAdapt
       ? [
           {
             type: "Action.Submit",
-            title: "✅ Approve",
+            title: "Approve",
             style: "positive",
             data: { action: "approve", scope: "perm", id: message.id },
           },
           {
             type: "Action.Submit",
-            title: "⛔️ Reject",
+            title: "Reject",
             style: "destructive",
             data: { action: "reject", scope: "perm", id: message.id },
           },
@@ -533,7 +542,7 @@ export function buildAttendanceReminderCard(params: {
   intent?: "check-in" | "check-out";
 }): TeamsAdaptiveCard {
   const body: CardElement[] = [
-    textBlock("⏰ Attendance Reminder", {
+    textBlock("Attendance Reminder", {
       weight: "Bolder",
       size: "Medium",
       color: "Warning",
@@ -552,7 +561,7 @@ export function buildAttendanceReminderCard(params: {
   if (params.userId && params.intent) {
     actions.push({
       type: "Action.Submit",
-      title: params.intent === "check-in" ? "✅ Check in" : "✅ Check out",
+      title: params.intent === "check-in" ? "Check in" : "Check out",
       style: "positive",
       data: {
         action: "attendance",
@@ -582,7 +591,7 @@ export function buildAttendanceResultCard(
   message: string,
 ): TeamsAdaptiveCard {
   return buildTeamsNoticeCard(
-    success ? "✅ Attendance recorded" : "⚠️ Not recorded",
+    success ? "Attendance recorded" : "Not recorded",
     message,
     success ? "good" : "warning",
   );

@@ -15,6 +15,12 @@ import {
   type AttendanceLocation,
   type LeaveType,
 } from "@/shared/types";
+import {
+  ACTION_ICON,
+  STATUS_ICON,
+  SOURCE_ICON,
+  telegramIcon,
+} from "@/lib/branding";
 import type {
   AttendanceSource,
   AttendanceTelegramMessage,
@@ -51,30 +57,30 @@ function truncate(value: string | undefined, max = 180) {
 }
 
 const ACTION_META: Record<AttendanceAction, { icon: string; label: string }> = {
-  morningIn: { icon: "🌅", label: "Morning Check-In" },
-  lunchOut: { icon: "🍽️", label: "Lunch Check-Out" },
-  afternoonIn: { icon: "☀️", label: "Afternoon Check-In" },
-  endOut: { icon: "🌙", label: "End-of-Day Check-Out" },
+  morningIn: { icon: telegramIcon(ACTION_ICON.morningIn), label: "Morning Check-In" },
+  lunchOut: { icon: telegramIcon(ACTION_ICON.lunchOut), label: "Lunch Check-Out" },
+  afternoonIn: { icon: telegramIcon(ACTION_ICON.afternoonIn), label: "Afternoon Check-In" },
+  endOut: { icon: telegramIcon(ACTION_ICON.endOut), label: "End-of-Day Check-Out" },
 };
 
-const STATUS_META: Record<string, { icon: string; label: string }> = {
-  present: { icon: "🟢", label: "Present" },
-  late: { icon: "🟡", label: "Late" },
-  early: { icon: "🟠", label: "Early check-out" },
-  absent: { icon: "🔴", label: "Absent" },
-  incomplete: { icon: "⚪️", label: "Incomplete" },
-  permission: { icon: "🔵", label: "Permission" },
-  "joined event": { icon: "🔵", label: "Joined event" },
-  "half day": { icon: "🟡", label: "Half day" },
+const STATUS_META: Record<string, { icon: string; label: string; color: string }> = {
+  present: { icon: telegramIcon(STATUS_ICON.present), label: "Present", color: "#16A34A" },
+  late: { icon: telegramIcon(STATUS_ICON.late), label: "Late", color: "#D97706" },
+  early: { icon: telegramIcon(STATUS_ICON.early), label: "Early check-out", color: "#EA580C" },
+  absent: { icon: telegramIcon(STATUS_ICON.absent), label: "Absent", color: "#DC2626" },
+  incomplete: { icon: telegramIcon(STATUS_ICON.incomplete), label: "Incomplete", color: "#6B7280" },
+  permission: { icon: telegramIcon(STATUS_ICON.permission), label: "Permission", color: "#7E22CE" },
+  "joined event": { icon: telegramIcon(STATUS_ICON["joined event"]), label: "Joined event", color: "#2563EB" },
+  "half day": { icon: telegramIcon(STATUS_ICON["half day"]), label: "Half day", color: "#D97706" },
 };
 
 const SOURCE_META: Record<AttendanceSource, { icon: string; label: string }> = {
-  face: { icon: "🤳", label: "Face recognition" },
-  gps: { icon: "🛰️", label: "Mobile GPS" },
-  quick: { icon: "⚡", label: "Quick check-in / out" },
-  qr: { icon: "🔳", label: "QR scan" },
-  manual: { icon: "✍️", label: "Manual entry" },
-  auto: { icon: "🤖", label: "Automatic" },
+  face: { icon: telegramIcon(SOURCE_ICON.face), label: "Face recognition" },
+  gps: { icon: telegramIcon(SOURCE_ICON.gps), label: "Mobile GPS" },
+  quick: { icon: telegramIcon(SOURCE_ICON.quick), label: "Quick check-in / out" },
+  qr: { icon: telegramIcon(SOURCE_ICON.qr), label: "QR scan" },
+  manual: { icon: telegramIcon(SOURCE_ICON.manual), label: "Manual entry" },
+  auto: { icon: telegramIcon(SOURCE_ICON.auto), label: "Automatic" },
 };
 
 const MONTHS = [
@@ -105,8 +111,9 @@ function statusMeta(status: string) {
   const key = status.trim().toLowerCase();
   return (
     STATUS_META[key] ?? {
-      icon: "⚪️",
+      icon: telegramIcon("status-incomplete.svg"),
       label: key.charAt(0).toUpperCase() + key.slice(1),
+      color: "#6B7280",
     }
   );
 }
@@ -157,14 +164,14 @@ function buildLocationRows(location?: AttendanceLocation) {
   }
 
   const rows = [
-    `📍 ${details.length ? `${place} · ${details.join(" · ")}` : place}`,
+    `${details.length ? `${place} · ${details.join(" · ")}` : place}`,
   ];
 
   // Only claim a verified location when a real distance was measured.
   if (location.insideApprovedArea === false) {
-    rows.push("⚠️ <i>Outside the approved area</i>");
+    rows.push("<i>Outside the approved area</i>");
   } else if (Number.isFinite(distanceM) && distanceM >= 0) {
-    rows.push("✅ <i>Location verified</i>");
+    rows.push("<i>Location verified</i>");
   }
 
   return rows;
@@ -178,7 +185,7 @@ export function buildAttendanceMessage(message: AttendanceTelegramMessage) {
   const status = message.status ? statusMeta(message.status) : null;
   const source = message.source ? SOURCE_META[message.source] : null;
 
-  const rows: string[] = [`👤 <b>${escapeHtml(message.staffName)}</b>`];
+  const rows: string[] = [`<b>${escapeHtml(message.staffName)}</b>`];
 
   const when = [
     message.time ? `<b>${escapeHtml(message.time)}</b>` : "",
@@ -186,7 +193,7 @@ export function buildAttendanceMessage(message: AttendanceTelegramMessage) {
   ]
     .filter(Boolean)
     .join(" · ");
-  if (when) rows.push(`🕒 ${when}`);
+  if (when) rows.push(when);
 
   // A note that merely repeats the status ("Late" + "Late 4 min") is noise, so
   // the leading status word is stripped and the note is dropped when nothing
@@ -204,12 +211,12 @@ export function buildAttendanceMessage(message: AttendanceTelegramMessage) {
     if (status) rows.push(`${status.icon} <b>${escapeHtml(status.label)}</b>`);
     if (note) {
       const sentence = note.charAt(0).toUpperCase() + note.slice(1);
-      rows.push(`📝 ${escapeHtml(sentence)}`);
+      rows.push(escapeHtml(sentence));
     }
   }
 
   const reason = truncate(message.reason);
-  if (reason) rows.push(`💬 ${escapeHtml(reason)}`);
+  if (reason) rows.push(escapeHtml(reason));
 
   rows.push(...buildLocationRows(message.location));
 
@@ -225,48 +232,48 @@ export function buildAttendanceMessage(message: AttendanceTelegramMessage) {
 
 export function buildCorrectionMessage(message: CorrectionTelegramMessage) {
   const rows = [
-    `👤 <b>${escapeHtml(message.staffName)}</b>`,
-    `📅 ${escapeHtml(formatTelegramDate(message.date))}`,
+    `<b>${escapeHtml(message.staffName)}</b>`,
+    escapeHtml(formatTelegramDate(message.date)),
   ];
 
   if (message.requestedCheckIn) {
-    rows.push(`🌅 Check-in <b>${escapeHtml(message.requestedCheckIn)}</b>`);
+    rows.push(`Check-in <b>${escapeHtml(message.requestedCheckIn)}</b>`);
   }
   if (message.requestedLunchOut) {
-    rows.push(`🍽️ Lunch out <b>${escapeHtml(message.requestedLunchOut)}</b>`);
+    rows.push(`Lunch out <b>${escapeHtml(message.requestedLunchOut)}</b>`);
   }
   if (message.requestedAfternoonIn) {
-    rows.push(`☀️ Afternoon in <b>${escapeHtml(message.requestedAfternoonIn)}</b>`);
+    rows.push(`Afternoon in <b>${escapeHtml(message.requestedAfternoonIn)}</b>`);
   }
   if (message.requestedCheckOut) {
-    rows.push(`🌙 Check-out <b>${escapeHtml(message.requestedCheckOut)}</b>`);
+    rows.push(`Check-out <b>${escapeHtml(message.requestedCheckOut)}</b>`);
   }
 
   const reason = truncate(message.reason);
-  if (reason) rows.push(`💬 ${escapeHtml(reason)}`);
+  if (reason) rows.push(escapeHtml(reason));
 
   // Review outcome: render a decision card instead of the pending request.
   if (message.status === "approved" || message.status === "rejected") {
     const approved = message.status === "approved";
     const decision = approved
-      ? { icon: "✅", label: "Approved" }
-      : { icon: "⛔️", label: "Rejected" };
+      ? { icon: "", label: "Approved" }
+      : { icon: "", label: "Rejected" };
 
     if (message.reviewedBy) {
-      rows.push(`🧑‍💼 ${escapeHtml(message.reviewedBy)}`);
+      rows.push(escapeHtml(message.reviewedBy));
     }
 
     const comment = truncate(message.managerComment);
-    if (comment) rows.push(`📝 ${escapeHtml(comment)}`);
+    if (comment) rows.push(escapeHtml(comment));
 
-    return `📝 <b>Attendance Correction</b>\n<blockquote>${rows.join(
+    return `<b>Attendance Correction</b>\n<blockquote>${rows.join(
       "\n",
-    )}</blockquote>\n${decision.icon} <i>${decision.label}</i>`;
+    )}</blockquote>\n${decision.label}`;
   }
 
-  return `📝 <b>Attendance Correction</b>\n<blockquote>${rows.join(
+  return `<b>Attendance Correction</b>\n<blockquote>${rows.join(
     "\n",
-  )}</blockquote>\n⏳ <i>Awaiting review</i>`;
+  )}</blockquote>\n<i>Awaiting review</i>`;
 }
 
 export function buildPermissionMessage(message: PermissionTelegramMessage) {
@@ -278,40 +285,40 @@ export function buildPermissionMessage(message: PermissionTelegramMessage) {
   const span = from && to && to !== from ? `${from} → ${to}` : from || to;
 
   const rows = [
-    `👤 <b>${escapeHtml(message.staffName)}</b>`,
-    `🏷️ ${escapeHtml(leaveType)}`,
-    `🗓️ ${escapeHtml(span)} · <b>${message.days}</b> ${
+    `<b>${escapeHtml(message.staffName)}</b>`,
+    escapeHtml(leaveType),
+    `${escapeHtml(span)} · <b>${message.days}</b> ${
       message.days === 1 ? "day" : "days"
     }`,
   ];
 
   if (message.returnDate) {
-    rows.push(`🔁 Return ${escapeHtml(formatTelegramDate(message.returnDate))}`);
+    rows.push(`Return ${escapeHtml(formatTelegramDate(message.returnDate))}`);
   }
 
   const reason = truncate(message.reason);
-  if (reason) rows.push(`💬 ${escapeHtml(reason)}`);
+  if (reason) rows.push(escapeHtml(reason));
 
   // Review outcome: render a decision card instead of the pending request.
   if (message.status === "approved" || message.status === "rejected") {
     const approved = message.status === "approved";
     const decision = approved
-      ? { icon: "✅", label: "Approved" }
-      : { icon: "⛔️", label: "Rejected" };
+      ? { icon: "", label: "Approved" }
+      : { icon: "", label: "Rejected" };
 
     if (message.reviewedBy) {
-      rows.push(`🧑‍💼 ${escapeHtml(message.reviewedBy)}`);
+      rows.push(escapeHtml(message.reviewedBy));
     }
 
     const comment = truncate(message.managerComment);
-    if (comment) rows.push(`📝 ${escapeHtml(comment)}`);
+    if (comment) rows.push(escapeHtml(comment));
 
-    return `🌴 <b>Leave Request</b>\n<blockquote>${rows.join(
+    return `<b>Leave Request</b>\n<blockquote>${rows.join(
       "\n",
-    )}</blockquote>\n${decision.icon} <i>${decision.label}</i>`;
+    )}</blockquote>\n${decision.label}`;
   }
 
-  return `🌴 <b>Leave Request</b>\n<blockquote>${rows.join(
+  return `<b>Leave Request</b>\n<blockquote>${rows.join(
     "\n",
-  )}</blockquote>\n⏳ <i>Awaiting review</i>`;
+  )}</blockquote>\n<i>Awaiting review</i>`;
 }

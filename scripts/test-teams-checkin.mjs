@@ -74,7 +74,7 @@ function testCheckinCard(intent) {
   const dateStr = now.toISOString().slice(0, 10);
   const timeStr = now.toTimeString().slice(0, 5);
   const label = intent === "check-in" ? "Check In" : "Check Out";
-  const icon = intent === "check-in" ? "🌅" : "🌙";
+  const icon = intent === "check-in" ? "☀️" : "🌙";
 
   return {
     $schema: "http://adaptivecards.io/schemas/adaptive-card.json",

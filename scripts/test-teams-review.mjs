@@ -78,7 +78,7 @@ function permissionCard() {
     type: "AdaptiveCard",
     version: "1.5",
     body: [
-      { type: "TextBlock", text: "🌴 Leave Request", weight: "Bolder", size: "Medium", color: "Accent" },
+      { type: "TextBlock", text: "Leave Request", weight: "Bolder", size: "Medium", color: "Accent" },
       { type: "FactSet", facts: [
         { title: "👤 Staff", value: "Test User" },
         { title: "🏷️ Type", value: "Annual Leave" },
