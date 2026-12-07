@@ -454,7 +454,8 @@ export default function AttendanceHistoryPage({
         ? `${holiday.nameEn || holiday.nameKm}`
         : record?.note || (status === "absent" ? t("hist.noPermissionRecorded") : "");
 
-    const workingHours = record ? calculateWorkingHours(record as AttendanceRecord) : null;
+    // Approved leave (any type) excuses the day — never count working hours.
+    const workingHours = (record && !permission) ? calculateWorkingHours(record as AttendanceRecord) : null;
     return { date, record, permission, dayOff, status, note, workingHours };
   }), [filterDates, recordByKey, findPermission, countsAbsence, selectedStaff, staffId]);
 
@@ -711,7 +712,8 @@ export default function AttendanceHistoryPage({
           else if (status === "on_leave") permission += 1;
 
           // Sum worked time from complete four-scan records only.
-          if (record) {
+          // Approved leave (any type) excuses the day — never count working hours.
+          if (record && !staffPermission) {
             const hours = calculateWorkingHours(record);
             if (hours.isComplete) workingMinutes += hours.totalMinutes;
           }

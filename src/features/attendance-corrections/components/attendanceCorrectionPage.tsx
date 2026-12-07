@@ -126,6 +126,9 @@ export default function AttendanceCorrectionPage({
   // Synchronous lock so a rapid double-click / Enter cannot fire two POSTs
   // (setBusy is async, so the disabled button alone is not enough).
   const submittingRef = useRef(false);
+  // Set when an in-progress draft is restored on mount so the date-driven
+  // pre-fill below does not overwrite the draft values.
+  const draftRestoredRef = useRef(false);
   const [correctionKind, setCorrectionKind] = useState<"time" | "event">("time");
   const [eventHalfDay, setEventHalfDay] = useState(false);
   const [correctionDate, setCorrectionDate] = useState(todayIso());
@@ -212,11 +215,32 @@ export default function AttendanceCorrectionPage({
       if (draft.afternoonIn) setCorrectionAfternoonIn(draft.afternoonIn);
       if (draft.endOut) setCorrectionEndOut(draft.endOut);
       if (draft.reason) setCorrectionReason(draft.reason);
+      draftRestoredRef.current = true;
       window.sessionStorage.removeItem(CORRECTION_DRAFT_KEY);
     } catch {
       window.sessionStorage.removeItem(CORRECTION_DRAFT_KEY);
     }
   }, []);
+
+  // When the date picker changes (and on first load), pre-fill the "fix
+  // attendance time" fields from that day's actual check-in/out record so the
+  // employee corrects from the real recorded times instead of the schedule
+  // defaults. Picking a date with no record resets the fields to the defaults.
+  useEffect(() => {
+    // Preserve values restored from an in-progress draft on mount.
+    if (draftRestoredRef.current) {
+      draftRestoredRef.current = false;
+      return;
+    }
+    if (!userStaffId) return;
+    const record = (snapshot?.records || []).find(
+      (r) => r.staffId === userStaffId && r.date === correctionDate
+    );
+    setCorrectionMorningIn(record?.morningIn || record?.checkIn || SCHEDULE_DEFAULTS.morningIn);
+    setCorrectionLunchOut(record?.lunchOut || SCHEDULE_DEFAULTS.lunchOut);
+    setCorrectionAfternoonIn(record?.afternoonIn || SCHEDULE_DEFAULTS.afternoonIn);
+    setCorrectionEndOut(record?.endOut || record?.checkOut || SCHEDULE_DEFAULTS.endOut);
+  }, [correctionDate, userStaffId, snapshot]);
 
   async function submitCorrectionRequest(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();

@@ -604,7 +604,8 @@ export default function Dashboard({ snapshot }: { snapshot: AttendanceSnapshot }
         }
       }
 
-      const workingHours = record ? calculateWorkingHours(record as AttendanceRecord) : null;
+      // Approved leave (any type) excuses the day — never count working hours.
+      const workingHours = (record && !hasPermission) ? calculateWorkingHours(record as AttendanceRecord) : null;
 
       return {
         staff,

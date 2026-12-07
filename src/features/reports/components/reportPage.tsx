@@ -413,7 +413,8 @@ export default function ReportPage({ snapshot }: { snapshot: AttendanceSnapshot 
         }
       }
 
-      const workingHours = record ? calculateWorkingHours(record as AttendanceRecord) : null;
+      // Approved leave (any type) excuses the day — never count working hours.
+      const workingHours = (record && !hasPermission) ? calculateWorkingHours(record as AttendanceRecord) : null;
 
       return { staff, record, finalStatus, noteText, workingHours };
     });
@@ -474,7 +475,8 @@ export default function ReportPage({ snapshot }: { snapshot: AttendanceSnapshot 
           }
         }
 
-        const workingHours = record ? calculateWorkingHours(record as AttendanceRecord) : null;
+        // Approved leave (any type) excuses the day — never count working hours.
+        const workingHours = (record && !hasPermission) ? calculateWorkingHours(record as AttendanceRecord) : null;
 
         return { staff, record, finalStatus, workingHours };
       });
@@ -550,8 +552,14 @@ export default function ReportPage({ snapshot }: { snapshot: AttendanceSnapshot 
           if (r.status === "late" || r.note?.startsWith("Late") || r.note?.startsWith("in-Late")) {
             lateDays++;
           }
-          const wh = calculateWorkingHours(r as AttendanceRecord);
-          totalWorkingMinutes += wh.totalMinutes;
+          // Approved leave (any type) excuses the day — never count working hours.
+          const hadApprovedLeave = approvedPermissions.some(
+            (p) => r.date >= p.fromDate && r.date <= (p.toDate || p.fromDate)
+          );
+          if (!hadApprovedLeave) {
+            const wh = calculateWorkingHours(r as AttendanceRecord);
+            totalWorkingMinutes += wh.totalMinutes;
+          }
         }
       });
       presentDays = presentDates.size;
