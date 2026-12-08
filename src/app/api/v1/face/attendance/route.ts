@@ -32,6 +32,7 @@ const STATUS_BY_CODE: Record<FaceAttendanceErrorCode, number> = {
   [FaceAttendanceErrorCode.TEMPLATE_UNAVAILABLE]: 503,
   [FaceAttendanceErrorCode.FACE_NOT_RECOGNIZED]: 422,
   [FaceAttendanceErrorCode.NON_WORKING_DAY]: 409,
+  [FaceAttendanceErrorCode.ON_LEAVE]: 409,
   [FaceAttendanceErrorCode.NO_SCHEDULED_ACTION]: 400,
   [FaceAttendanceErrorCode.ALREADY_RECORDED]: 409,
   [FaceAttendanceErrorCode.REASON_REQUIRED]: 400,

@@ -18,6 +18,7 @@ import {
   AttendanceEventType,
   AttendanceMethod,
   AttendanceStatus,
+  LeaveStatus,
   Prisma,
   RoleName,
 } from "@prisma/client";
@@ -57,6 +58,7 @@ export enum FaceAttendanceErrorCode {
   NON_WORKING_DAY = "NON_WORKING_DAY",
   NO_SCHEDULED_ACTION = "NO_SCHEDULED_ACTION",
   ALREADY_RECORDED = "ALREADY_RECORDED",
+  ON_LEAVE = "ON_LEAVE",
   REASON_REQUIRED = "REASON_REQUIRED",
   CONFLICT = "CONFLICT",
   INTERNAL_ERROR = "INTERNAL_ERROR",
@@ -387,7 +389,27 @@ export async function recordFaceAttendance(
     );
   }
 
-  // 5. Resolve the employee's effective work schedule for today.
+  // 5b. Reject attendance if the employee has an approved leave/permission for today.
+  const tomorrow = new Date(workDate);
+  tomorrow.setDate(tomorrow.getDate() + 1);
+
+  const approvedLeave = await prisma.leaveRequest.findFirst({
+    where: {
+      userId: employeeId,
+      status: LeaveStatus.APPROVED,
+      startDate: { lt: tomorrow },
+      endDate: { gte: workDate },
+    },
+  });
+
+  if (approvedLeave) {
+    return failure(
+      FaceAttendanceErrorCode.ON_LEAVE,
+      "You are on approved leave today and cannot check in or check out. Please contact HR if this is incorrect."
+    );
+  }
+
+  // 5c. Resolve the employee's effective work schedule for today.
   const workSchedule = await getEffectiveWorkSchedule(employeeId, workDate);
 
   const scannedAt = new Date();

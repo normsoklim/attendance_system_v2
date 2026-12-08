@@ -16,6 +16,7 @@ import {
   AttendanceEventType,
   AttendanceMethod,
   AttendanceStatus,
+  LeaveStatus,
   LocationVerificationStatus,
   Prisma,
   RoleName,
@@ -60,6 +61,7 @@ export enum MobileAttendanceErrorCode {
   NO_SCHEDULED_ACTION = "NO_SCHEDULED_ACTION",
   ALREADY_RECORDED = "ALREADY_RECORDED",
   NON_WORKING_DAY = "NON_WORKING_DAY",
+  ON_LEAVE = "ON_LEAVE",
   INVALID_REQUEST = "INVALID_REQUEST",
   CONFLICT = "CONFLICT",
   INTERNAL_ERROR = "INTERNAL_ERROR",
@@ -336,7 +338,27 @@ export async function recordMobileAttendance(
     );
   }
 
-  // 4b. Resolve the employee's effective work schedule for today. An approved
+  // 4b. Reject attendance if the employee has an approved leave/permission for today.
+  const tomorrow = new Date(workDate);
+  tomorrow.setDate(tomorrow.getDate() + 1);
+
+  const approvedLeave = await prisma.leaveRequest.findFirst({
+    where: {
+      userId: employeeId,
+      status: LeaveStatus.APPROVED,
+      startDate: { lt: tomorrow },
+      endDate: { gte: workDate },
+    },
+  });
+
+  if (approvedLeave) {
+    return failure(
+      MobileAttendanceErrorCode.ON_LEAVE,
+      "You are on approved leave today and cannot check in or check out. Please contact HR if this is incorrect."
+    );
+  }
+
+  // 4c. Resolve the employee's effective work schedule for today. An approved
   // afternoon-shift request means only afternoon attendance is expected.
   const workSchedule = await getEffectiveWorkSchedule(employeeId, workDate);
 

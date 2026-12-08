@@ -3,7 +3,7 @@
 import { getStatusForCheckIn, formatCheckInLabel, minutesFromTime, shouldCountAbsenceForDate, WORK_RULES, isDayOff, isKhmerPublicHoliday } from "@/server/modules/attendance/utils/attendanceData";
 import { prisma } from "@/server/database/prisma";
 import { createAttendanceToken, verifyAttendanceToken } from "@/server/modules/attendance-token/qrToken";
-import { AttendanceStatus, RoleName } from "@prisma/client";
+import { AttendanceStatus, LeaveStatus, RoleName } from "@prisma/client";
 import type { AttendanceAction, AttendanceLocation, AttendanceRecord, StaffMember } from "@/shared/types";
 import { publicPermission } from "@/server/modules/permissions/permissionData";
 import { loadPermissionUsageByYear } from "@/server/modules/permissions/permissionBalance";
@@ -528,6 +528,27 @@ async function submitAttendanceRequest(request: Request) {
   }
 
   const current = nowInCambodia();
+
+  // Reject attendance if the employee has an approved leave/permission for today.
+  const leaveStart = new Date(`${current.date}T00:00:00+07:00`);
+  const leaveEnd = new Date(`${current.date}T23:59:59+07:00`);
+
+  const approvedLeave = await prisma.leaveRequest.findFirst({
+    where: {
+      userId: user.id,
+      status: LeaveStatus.APPROVED,
+      startDate: { lte: leaveEnd },
+      endDate: { gte: leaveStart },
+    },
+  });
+
+  if (approvedLeave) {
+    return Response.json(
+      { message: "You are on approved leave today and cannot check in or check out. Please contact HR if this is incorrect." },
+      { status: 409 }
+    );
+  }
+
   const attendanceLocation = sanitizeAttendanceLocation(body.location);
 
   // Validate location against the single allowed office

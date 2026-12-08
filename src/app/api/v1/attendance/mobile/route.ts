@@ -29,6 +29,7 @@ const STATUS_BY_CODE: Record<MobileAttendanceErrorCode, number> = {
   [MobileAttendanceErrorCode.NO_SCHEDULED_ACTION]: 400,
   [MobileAttendanceErrorCode.ALREADY_RECORDED]: 409,
   [MobileAttendanceErrorCode.NON_WORKING_DAY]: 409,
+  [MobileAttendanceErrorCode.ON_LEAVE]: 409,
   [MobileAttendanceErrorCode.INVALID_REQUEST]: 400,
   [MobileAttendanceErrorCode.CONFLICT]: 409,
   [MobileAttendanceErrorCode.INTERNAL_ERROR]: 500,

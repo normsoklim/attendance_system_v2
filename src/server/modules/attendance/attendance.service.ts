@@ -7,6 +7,7 @@ import { prisma } from "@/server/database/prisma";
 import {
   AttendanceStatus,
   AttendanceEventType,
+  LeaveStatus,
   Prisma,
 } from "@prisma/client";
 import {
@@ -483,6 +484,28 @@ export async function scanAttendance(
       success: false,
       code: ScanErrorCode.NON_WORKING_DAY,
       message: "Today is not a working day.",
+    };
+  }
+
+  // 4b. Reject attendance if the employee has an approved leave/permission for today.
+  const tomorrow = new Date(workDate);
+  tomorrow.setDate(tomorrow.getDate() + 1);
+
+  const approvedLeave = await prisma.leaveRequest.findFirst({
+    where: {
+      userId: employeeId,
+      status: LeaveStatus.APPROVED,
+      startDate: { lt: tomorrow },
+      endDate: { gte: workDate },
+    },
+  });
+
+  if (approvedLeave) {
+    return {
+      success: false,
+      code: ScanErrorCode.ON_LEAVE,
+      message:
+        "You are on approved leave today and cannot check in or check out. Please contact HR if this is incorrect.",
     };
   }
 

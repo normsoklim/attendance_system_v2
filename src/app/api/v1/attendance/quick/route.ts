@@ -24,6 +24,7 @@ const STATUS_BY_CODE: Record<QuickAttendanceErrorCode, number> = {
   [QuickAttendanceErrorCode.EMPLOYEE_NOT_FOUND]: 404,
   [QuickAttendanceErrorCode.ACCOUNT_INACTIVE]: 403,
   [QuickAttendanceErrorCode.NON_WORKING_DAY]: 409,
+  [QuickAttendanceErrorCode.ON_LEAVE]: 409,
   [QuickAttendanceErrorCode.NO_ACTION]: 400,
   [QuickAttendanceErrorCode.ALREADY_RECORDED]: 409,
   [QuickAttendanceErrorCode.REASON_REQUIRED]: 400,

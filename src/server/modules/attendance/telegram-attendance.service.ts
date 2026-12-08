@@ -18,6 +18,7 @@ import {
   AttendanceEventType,
   AttendanceMethod,
   AttendanceStatus,
+  LeaveStatus,
   Prisma,
   RoleName,
 } from "@prisma/client";
@@ -44,6 +45,7 @@ export enum TelegramAttendanceErrorCode {
   NON_WORKING_DAY = "NON_WORKING_DAY",
   NO_ACTION = "NO_ACTION",
   ALREADY_RECORDED = "ALREADY_RECORDED",
+  ON_LEAVE = "ON_LEAVE",
   INTERNAL_ERROR = "INTERNAL_ERROR",
 }
 
@@ -281,6 +283,26 @@ export async function recordTelegramAttendance(params: {
     return failure(
       TelegramAttendanceErrorCode.NON_WORKING_DAY,
       "Today is not a working day according to the company schedule.",
+    );
+  }
+
+  // Reject attendance if the employee has an approved leave/permission for today.
+  const tomorrow = new Date(workDate);
+  tomorrow.setDate(tomorrow.getDate() + 1);
+
+  const approvedLeave = await prisma.leaveRequest.findFirst({
+    where: {
+      userId: employeeId,
+      status: LeaveStatus.APPROVED,
+      startDate: { lt: tomorrow },
+      endDate: { gte: workDate },
+    },
+  });
+
+  if (approvedLeave) {
+    return failure(
+      TelegramAttendanceErrorCode.ON_LEAVE,
+      "You are on approved leave today and cannot check in or check out. Please contact HR if this is incorrect."
     );
   }
 
