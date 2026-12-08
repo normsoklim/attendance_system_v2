@@ -425,6 +425,26 @@ export function buildCorrectionCard(message: CorrectionTeamsMessage): TeamsAdapt
     );
   }
 
+  if (!reviewed && message.id) {
+    body.push(
+      container([
+        textBlock("Comment (optional)", {
+          weight: "Bolder",
+          size: "Small",
+          spacing: "Medium",
+        }),
+        {
+          type: "Input.Text",
+          id: "managerComment",
+          placeholder: "Add a comment...",
+          isMultiline: true,
+          maxLength: 500,
+          spacing: "Small",
+        },
+      ]),
+    );
+  }
+
   const actions =
     !reviewed && message.id
       ? [
@@ -501,6 +521,26 @@ export function buildPermissionCard(message: PermissionTeamsMessage): TeamsAdapt
         isSubtle: true,
         spacing: "Medium",
       }),
+    );
+  }
+
+  if (!reviewed && message.id) {
+    body.push(
+      container([
+        textBlock("Comment (optional)", {
+          weight: "Bolder",
+          size: "Small",
+          spacing: "Medium",
+        }),
+        {
+          type: "Input.Text",
+          id: "managerComment",
+          placeholder: "Add a comment...",
+          isMultiline: true,
+          maxLength: 500,
+          spacing: "Small",
+        },
+      ]),
     );
   }
 
