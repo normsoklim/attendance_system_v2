@@ -1,11 +1,10 @@
 // src/server/integrations/telegram/telegram.message.ts
 // Builders for the Telegram notification messages.
 //
-// Clean text-based design (no emojis, no images):
-//   1. Bold header with category and action name
-//   2. Structured details using label-value pairs
-//   3. Status indicators using bold text
-//   4. Subtle footer with capture source
+// Layout rules (clean + modern):
+//   1. One title line   -> icon + bold action name.
+//   2. One quoted card  -> every detail as an icon-prefixed row (no "- Key : value").
+//   3. One quiet footer -> italic capture source (face / GPS / quick / QR ...).
 //
 // Every dynamic value goes through escapeHtml() because the client sends the
 // text with parse_mode = "HTML".
@@ -16,13 +15,73 @@ import {
   type AttendanceLocation,
   type LeaveType,
 } from "@/shared/types";
-import { escapeHtml, truncate } from "@/lib/branding";
+import {
+  ACTION_ICON,
+  STATUS_ICON,
+  SOURCE_ICON,
+  telegramIcon,
+} from "@/lib/branding";
 import type {
   AttendanceSource,
   AttendanceTelegramMessage,
   CorrectionTelegramMessage,
   PermissionTelegramMessage,
 } from "./telegram.types";
+
+/**
+ * Escape a value for Telegram's HTML parse mode.
+ *
+ * The entity strings are assembled at runtime so this source file never holds a
+ * literal entity that an editor or formatter could decode back into a raw
+ * angle bracket / ampersand.
+ */
+const AMP = String.fromCharCode(38);
+
+const HTML_ESCAPES: Record<string, string> = {
+  "&": `${AMP}amp;`,
+  "<": `${AMP}lt;`,
+  ">": `${AMP}gt;`,
+  '"': `${AMP}quot;`,
+};
+
+function escapeHtml(value: string) {
+  return String(value).replace(/[&<>"]/g, (char) => HTML_ESCAPES[char] ?? char);
+}
+
+/** Keep free-text fields short enough to stay readable inside the card. */
+function truncate(value: string | undefined, max = 180) {
+  if (!value) return "";
+  const text = value.trim();
+  if (text.length <= max) return text;
+  return `${text.slice(0, max - 1).trimEnd()}…`;
+}
+
+const ACTION_META: Record<AttendanceAction, { icon: string; label: string }> = {
+  morningIn: { icon: telegramIcon(ACTION_ICON.morningIn), label: "Morning Check-In" },
+  lunchOut: { icon: telegramIcon(ACTION_ICON.lunchOut), label: "Lunch Check-Out" },
+  afternoonIn: { icon: telegramIcon(ACTION_ICON.afternoonIn), label: "Afternoon Check-In" },
+  endOut: { icon: telegramIcon(ACTION_ICON.endOut), label: "End-of-Day Check-Out" },
+};
+
+const STATUS_META: Record<string, { icon: string; label: string; color: string }> = {
+  present: { icon: telegramIcon(STATUS_ICON.present), label: "Present", color: "#16A34A" },
+  late: { icon: telegramIcon(STATUS_ICON.late), label: "Late", color: "#D97706" },
+  early: { icon: telegramIcon(STATUS_ICON.early), label: "Early check-out", color: "#EA580C" },
+  absent: { icon: telegramIcon(STATUS_ICON.absent), label: "Absent", color: "#DC2626" },
+  incomplete: { icon: telegramIcon(STATUS_ICON.incomplete), label: "Incomplete", color: "#6B7280" },
+  permission: { icon: telegramIcon(STATUS_ICON.permission), label: "Permission", color: "#7E22CE" },
+  "joined event": { icon: telegramIcon(STATUS_ICON["joined event"]), label: "Joined event", color: "#2563EB" },
+  "half day": { icon: telegramIcon(STATUS_ICON["half day"]), label: "Half day", color: "#D97706" },
+};
+
+const SOURCE_META: Record<AttendanceSource, { icon: string; label: string }> = {
+  face: { icon: telegramIcon(SOURCE_ICON.face), label: "Face recognition" },
+  gps: { icon: telegramIcon(SOURCE_ICON.gps), label: "Mobile GPS" },
+  quick: { icon: telegramIcon(SOURCE_ICON.quick), label: "Quick check-in / out" },
+  qr: { icon: telegramIcon(SOURCE_ICON.qr), label: "QR scan" },
+  manual: { icon: telegramIcon(SOURCE_ICON.manual), label: "Manual entry" },
+  auto: { icon: telegramIcon(SOURCE_ICON.auto), label: "Automatic" },
+};
 
 const MONTHS = [
   "Jan",
@@ -40,7 +99,7 @@ const MONTHS = [
 ];
 
 /** Normalise "2026-11-23" to "23 Nov 2026"; other formats are kept as-is. */
-function formatTelegramDate(value?: string): string {
+function formatTelegramDate(value?: string) {
   if (!value) return "";
   const iso = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value.trim());
   if (!iso) return value.trim();
@@ -48,8 +107,19 @@ function formatTelegramDate(value?: string): string {
   return `${Number(iso[3])} ${month} ${iso[1]}`;
 }
 
+function statusMeta(status: string) {
+  const key = status.trim().toLowerCase();
+  return (
+    STATUS_META[key] ?? {
+      icon: telegramIcon("status-incomplete.svg"),
+      label: key.charAt(0).toUpperCase() + key.slice(1),
+      color: "#6B7280",
+    }
+  );
+}
+
 /** Turn a stored note ("in-On Time", "out-Early · …") into a short label. */
-function noteLabel(note?: string): string {
+function noteLabel(note?: string) {
   if (!note) return "";
 
   const firstNote = note
@@ -64,8 +134,8 @@ function noteLabel(note?: string): string {
   return firstNote.replace(/^out-/, "");
 }
 
-/** Build location rows with verification status. */
-function buildLocationRows(location?: AttendanceLocation): string[] {
+/** Compact "📍 place · 12 m · ±5 m" row plus a verification badge. */
+function buildLocationRows(location?: AttendanceLocation) {
   if (!location) return [];
 
   const latitude = Number(location.latitude);
@@ -97,8 +167,9 @@ function buildLocationRows(location?: AttendanceLocation): string[] {
     `${details.length ? `${place} · ${details.join(" · ")}` : place}`,
   ];
 
+  // Only claim a verified location when a real distance was measured.
   if (location.insideApprovedArea === false) {
-    rows.push("<i>Outside approved area</i>");
+    rows.push("<i>Outside the approved area</i>");
   } else if (Number.isFinite(distanceM) && distanceM >= 0) {
     rows.push("<i>Location verified</i>");
   }
@@ -106,117 +177,106 @@ function buildLocationRows(location?: AttendanceLocation): string[] {
   return rows;
 }
 
-/** Build a header line with category and action label. */
-function buildHeader(category: string, actionLabel: string): string {
-  return `<b>${escapeHtml(category)}</b> - <b>${escapeHtml(actionLabel)}</b>`;
-}
+export function buildAttendanceMessage(message: AttendanceTelegramMessage) {
+  const action = ACTION_META[message.action] ?? {
+    icon: "🕒",
+    label: message.action,
+  };
+  const status = message.status ? statusMeta(message.status) : null;
+  const source = message.source ? SOURCE_META[message.source] : null;
 
-/** Build a key-value row. */
-function buildRow(label: string, value: string): string {
-  return `<b>${escapeHtml(label)}</b>: ${escapeHtml(value)}`;
-}
+  const rows: string[] = [`<b>${escapeHtml(message.staffName)}</b>`];
 
-export function buildAttendanceMessage(message: AttendanceTelegramMessage): string {
-  const lines: string[] = [];
-
-  // Header
-  lines.push(buildHeader("Attendance", message.action));
-
-  // Staff
-  lines.push(buildRow("Staff", message.staffName));
-
-  // Date and time
   const when = [
     message.time ? `<b>${escapeHtml(message.time)}</b>` : "",
     formatTelegramDate(message.date),
   ]
     .filter(Boolean)
     .join(" · ");
-  if (when) lines.push(buildRow("Time", when));
+  if (when) rows.push(when);
 
-  // Status
-  if (message.status) {
-    let note = truncate(noteLabel(message.note), 60);
-    if (note.toLowerCase().startsWith(message.status.toLowerCase())) {
-      note = note.slice(message.status.length).replace(/^[\s:·—-]+/, "").trim();
-    }
-    if (note && note.length <= 24) {
-      lines.push(
-        `<b>${escapeHtml(message.status)}</b>: ${escapeHtml(note)}`,
-      );
-    } else {
-      lines.push(`<b>${escapeHtml(message.status)}</b>`);
-      if (note) {
-        const sentence = note.charAt(0).toUpperCase() + note.slice(1);
-        lines.push(escapeHtml(sentence));
-      }
+  // A note that merely repeats the status ("Late" + "Late 4 min") is noise, so
+  // the leading status word is stripped and the note is dropped when nothing
+  // is left. "Late 4 min" therefore renders as "Late · 4 min".
+  let note = truncate(noteLabel(message.note), 60);
+  if (status && note.toLowerCase().startsWith(status.label.toLowerCase())) {
+    note = note.slice(status.label.length).replace(/^[\s:·—-]+/, "").trim();
+  }
+
+  if (status && note && note.length <= 24) {
+    rows.push(
+      `${status.icon} <b>${escapeHtml(status.label)}</b> · ${escapeHtml(note)}`,
+    );
+  } else {
+    if (status) rows.push(`${status.icon} <b>${escapeHtml(status.label)}</b>`);
+    if (note) {
+      const sentence = note.charAt(0).toUpperCase() + note.slice(1);
+      rows.push(escapeHtml(sentence));
     }
   }
 
-  // Reason
   const reason = truncate(message.reason);
-  if (reason) lines.push(buildRow("Reason", reason));
+  if (reason) rows.push(escapeHtml(reason));
 
-  // Location
-  lines.push(...buildLocationRows(message.location));
+  rows.push(...buildLocationRows(message.location));
 
-  // Source
-  if (message.source) {
-    lines.push(`<i>Source: ${escapeHtml(message.source)}</i>`);
-  }
+  const card = rows.filter(Boolean).join("\n");
+  const footer = source
+    ? `\n${source.icon} <i>${escapeHtml(source.label)}</i>`
+    : "";
 
-  return lines.join("\n");
+  return `<b>${escapeHtml(
+    action.label,
+  )}</b>\n<blockquote>${card}</blockquote>${footer}`;
 }
 
-export function buildCorrectionMessage(message: CorrectionTelegramMessage): string {
-  const lines: string[] = [];
+export function buildCorrectionMessage(message: CorrectionTelegramMessage) {
+  const rows = [
+    `<b>${escapeHtml(message.staffName)}</b>`,
+    escapeHtml(formatTelegramDate(message.date)),
+  ];
 
-  // Header
-  lines.push(buildHeader("Attendance Correction", "Correction Request"));
-
-  // Staff
-  lines.push(buildRow("Staff", message.staffName));
-
-  // Date
-  lines.push(buildRow("Date", formatTelegramDate(message.date)));
-
-  // Requested times
   if (message.requestedCheckIn) {
-    lines.push(buildRow("Check-in", message.requestedCheckIn));
+    rows.push(`Check-in <b>${escapeHtml(message.requestedCheckIn)}</b>`);
   }
   if (message.requestedLunchOut) {
-    lines.push(buildRow("Lunch out", message.requestedLunchOut));
+    rows.push(`Lunch out <b>${escapeHtml(message.requestedLunchOut)}</b>`);
   }
   if (message.requestedAfternoonIn) {
-    lines.push(buildRow("Afternoon in", message.requestedAfternoonIn));
+    rows.push(`Afternoon in <b>${escapeHtml(message.requestedAfternoonIn)}</b>`);
   }
   if (message.requestedCheckOut) {
-    lines.push(buildRow("Check-out", message.requestedCheckOut));
+    rows.push(`Check-out <b>${escapeHtml(message.requestedCheckOut)}</b>`);
   }
 
-  // Reason
   const reason = truncate(message.reason);
-  if (reason) lines.push(buildRow("Reason", reason));
+  if (reason) rows.push(escapeHtml(reason));
 
-  // Review outcome
+  // Review outcome: render a decision card instead of the pending request.
   if (message.status === "approved" || message.status === "rejected") {
-    const decision = message.status === "approved" ? "Approved" : "Rejected";
-    lines.push(`<b>Decision:</b> ${decision}`);
+    const approved = message.status === "approved";
+    const decision = approved
+      ? { icon: "", label: "Approved" }
+      : { icon: "", label: "Rejected" };
 
     if (message.reviewedBy) {
-      lines.push(buildRow("Reviewed by", message.reviewedBy));
+      rows.push(escapeHtml(message.reviewedBy));
     }
 
     const comment = truncate(message.managerComment);
-    if (comment) lines.push(buildRow("Comment", comment));
-  } else {
-    lines.push("<i>Status: Awaiting review</i>");
+    if (comment) rows.push(escapeHtml(comment));
+
+    return `<b>Attendance Correction</b>\n<blockquote>${rows.join(
+      "\n",
+    )}</blockquote>\n${decision.label}`;
   }
 
-  return lines.join("\n");
+  return `<b>Attendance Correction</b>\n<blockquote>${rows.join(
+    "\n",
+  )}</blockquote>\n<i>Awaiting review</i>`;
 }
 
-export function buildPermissionMessage(message: PermissionTelegramMessage): string {
+export function buildPermissionMessage(message: PermissionTelegramMessage) {
   const leaveType =
     LEAVE_TYPE_LABELS[message.leaveType as LeaveType] ?? message.leaveType;
 
@@ -224,48 +284,41 @@ export function buildPermissionMessage(message: PermissionTelegramMessage): stri
   const to = formatTelegramDate(message.toDate);
   const span = from && to && to !== from ? `${from} → ${to}` : from || to;
 
-  const lines: string[] = [];
+  const rows = [
+    `<b>${escapeHtml(message.staffName)}</b>`,
+    escapeHtml(leaveType),
+    `${escapeHtml(span)} · <b>${message.days}</b> ${
+      message.days === 1 ? "day" : "days"
+    }`,
+  ];
 
-  // Header
-  lines.push(buildHeader("Leave Request", "Permission Request"));
-
-  // Staff
-  lines.push(buildRow("Staff", message.staffName));
-
-  // Type
-  lines.push(buildRow("Type", leaveType));
-
-  // Dates
-  lines.push(
-    buildRow(
-      "Dates",
-      `${span} · <b>${message.days}</b> ${message.days === 1 ? "day" : "days"}`,
-    ),
-  );
-
-  // Return date
   if (message.returnDate) {
-    lines.push(buildRow("Return", formatTelegramDate(message.returnDate)));
+    rows.push(`Return ${escapeHtml(formatTelegramDate(message.returnDate))}`);
   }
 
-  // Reason
   const reason = truncate(message.reason);
-  if (reason) lines.push(buildRow("Reason", reason));
+  if (reason) rows.push(escapeHtml(reason));
 
-  // Review outcome
+  // Review outcome: render a decision card instead of the pending request.
   if (message.status === "approved" || message.status === "rejected") {
-    const decision = message.status === "approved" ? "Approved" : "Rejected";
-    lines.push(`<b>Decision:</b> ${decision}`);
+    const approved = message.status === "approved";
+    const decision = approved
+      ? { icon: "", label: "Approved" }
+      : { icon: "", label: "Rejected" };
 
     if (message.reviewedBy) {
-      lines.push(buildRow("Reviewed by", message.reviewedBy));
+      rows.push(escapeHtml(message.reviewedBy));
     }
 
     const comment = truncate(message.managerComment);
-    if (comment) lines.push(buildRow("Comment", comment));
-  } else {
-    lines.push("<i>Status: Awaiting review</i>");
+    if (comment) rows.push(escapeHtml(comment));
+
+    return `<b>Leave Request</b>\n<blockquote>${rows.join(
+      "\n",
+    )}</blockquote>\n${decision.label}`;
   }
 
-  return lines.join("\n");
+  return `<b>Leave Request</b>\n<blockquote>${rows.join(
+    "\n",
+  )}</blockquote>\n<i>Awaiting review</i>`;
 }
