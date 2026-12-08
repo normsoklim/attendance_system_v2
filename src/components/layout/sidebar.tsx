@@ -290,10 +290,12 @@ export default function Sidebar({
                 </strong>
                 <span>{t("sidebar.onSite")}</span>
               </div>
-              <div>
-                <strong>{liveStats.pending}</strong>
-                <span>{t("sidebar.pending")}</span>
-              </div>
+              {isPrivileged && (
+                <div>
+                  <strong>{liveStats.pending}</strong>
+                  <span>{t("sidebar.pending")}</span>
+                </div>
+              )}
             </div>
           </section>
 

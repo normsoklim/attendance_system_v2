@@ -438,7 +438,7 @@ export function buildCorrectionCard(message: CorrectionTeamsMessage): TeamsAdapt
           id: "managerComment",
           placeholder: "Add a comment...",
           isMultiline: true,
-          maxLength: 500,
+          maxLength: 250,
           spacing: "Small",
         },
       ]),
