@@ -52,6 +52,11 @@ model User {
   // Whether the user has verified ownership of their email via OTP.
   // Self-registered accounts start as false and must verify before they can log in.
   emailVerified            Boolean                  @default(false)
+  // Whether a self-registered account has been approved by an administrator.
+  // New self-registrations start as false and cannot log in until an admin
+  // approves them (a Telegram alert is sent on registration for review).
+  // Accounts created via OAuth (Google / Telegram) are approved by default.
+  pendingApproval          Boolean                  @default(false)
   departmentId             String?
   createdAt                DateTime                 @default(now())
   updatedAt                DateTime                 @updatedAt

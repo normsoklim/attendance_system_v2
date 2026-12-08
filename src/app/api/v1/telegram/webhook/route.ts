@@ -154,6 +154,66 @@ async function handleCorrection(
   }
 }
 
+/** Handle a new-user registration (reg:) button tap from the security alert. */
+async function handleRegistration(
+  bot: TelegramBot,
+  callback: TelegramCallbackQuery,
+  action: "approve" | "reject",
+  userId: string,
+) {
+  const actorName = actorLabel(callback.from);
+
+  if (action === "approve") {
+    const user = await prisma.user.update({
+      where: { id: userId },
+      data: { pendingApproval: false },
+      select: { id: true, name: true, email: true },
+    });
+    if (!user) {
+      await answerTelegramCallback(bot, callback.id, "User not found.");
+      return;
+    }
+    await answerTelegramCallback(bot, callback.id, "Approved ✅ — user can now log in.");
+    if (callback.message) {
+      await editTelegramMessage(
+        bot,
+        String(callback.message.chat.id),
+        callback.message.message_id,
+        `✅ <b>Registration approved</b>\n\n` +
+          `<b>User:</b> ${user.name}\n` +
+          `<b>Email:</b> ${user.email ?? "—"}\n` +
+          `<b>Approved by:</b> ${actorName}`,
+        { inlineKeyboard: [] },
+      );
+    }
+    return;
+  }
+
+  // reject — delete the pending account
+  const user = await prisma.user.findUnique({
+    where: { id: userId },
+    select: { id: true, name: true, email: true, pendingApproval: true },
+  });
+  if (!user || !user.pendingApproval) {
+    await answerTelegramCallback(bot, callback.id, "User not found or already processed.");
+    return;
+  }
+  await prisma.user.delete({ where: { id: userId } });
+  await answerTelegramCallback(bot, callback.id, "Rejected ⛔️ — account deleted.");
+  if (callback.message) {
+    await editTelegramMessage(
+      bot,
+      String(callback.message.chat.id),
+      callback.message.message_id,
+      `⛔️ <b>Registration rejected</b>\n\n` +
+        `<b>User:</b> ${user.name}\n` +
+        `<b>Email:</b> ${user.email ?? "—"}\n` +
+        `<b>Rejected by:</b> ${actorName}`,
+      { inlineKeyboard: [] },
+    );
+  }
+}
+
 /**
  * Handle an attendance (att:) button tap from a check-in / check-out reminder.
  *
@@ -294,6 +354,22 @@ export async function POST(request: Request) {
     } catch (error) {
       console.error("[telegram-webhook] failed to process attendance callback:", error);
       await answerTelegramCallback("reminder", callback.id, "Failed to record attendance.");
+      return jsonResponse({ ok: true });
+    }
+  }
+
+  // New-user registration approval: reg:<approve|reject>:<userId>
+  if (scope === "reg") {
+    try {
+      if (!id || (action !== "approve" && action !== "reject")) {
+        await answerTelegramCallback("security", callback.id, "Unknown action.");
+        return jsonResponse({ ok: true });
+      }
+      await handleRegistration("security", callback, action, id);
+      return jsonResponse({ ok: true });
+    } catch (error) {
+      console.error("[telegram-webhook] failed to process registration callback:", error);
+      await answerTelegramCallback("security", callback.id, "Failed to process registration.");
       return jsonResponse({ ok: true });
     }
   }

@@ -25,7 +25,7 @@ export type TelegramInlineKeyboard = TelegramInlineButton[][];
  * 1:1 "you forgot to check in / out" direct messages (text + QR) are sent with
  * its token, and the account-connection deep link points at its username.
  */
-export type TelegramBot = "attendance" | "correction" | "permission" | "reminder";
+export type TelegramBot = "attendance" | "correction" | "permission" | "reminder" | "security";
 
 const BOT_ENV: Record<TelegramBot, { token: string; chatId: string }> = {
   attendance: {
@@ -43,6 +43,13 @@ const BOT_ENV: Record<TelegramBot, { token: string; chatId: string }> = {
   reminder: {
     token: "TELEGRAM_REMINDER_TOKEN",
     chatId: "TELEGRAM_REMINDER_CHAT_ID",
+  },
+  // Dedicated security alert bot. Used for security events such as new user
+  // registration pending admin approval. Configured via
+  // TELEGRAM_SECURITY_ALERT_TOKEN / TELEGRAM_SECURITY_ALERT_CHAT_ID.
+  security: {
+    token: "TELEGRAM_SECURITY_ALERT_TOKEN",
+    chatId: "TELEGRAM_SECURITY_ALERT_CHAT_ID",
   },
 };
 

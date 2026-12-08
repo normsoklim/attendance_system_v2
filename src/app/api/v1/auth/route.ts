@@ -21,6 +21,7 @@ import {
   type RateLimitPreset,
 } from "@/server/security/rate-limit";
 import { logSecurityEvent } from "@/server/logging/security-logger";
+import { sendTelegramMessage, type TelegramInlineKeyboard } from "@/server/integrations/telegram/telegram.client";
 
 export const dynamic = "force-dynamic";
 
@@ -46,6 +47,56 @@ function isDatabaseConnectionError(error: unknown) {
     error.message.includes("Can't reach database server") ||
     error.name === "PrismaClientInitializationError"
   );
+}
+
+/**
+ * Send a Telegram alert to the security chat when a new self-registered
+ * account is created. The account is created with pendingApproval = true so
+ * it cannot log in until an administrator approves it.
+ *
+ * Includes Approve / Reject inline buttons so an admin can act directly from
+ * Telegram. Button taps are delivered to the Telegram webhook as
+ * `reg:approve:<userId>` / `reg:reject:<userId>`.
+ */
+async function sendNewUserRegistrationAlert(user: {
+  id: string;
+  name: string;
+  email: string | null;
+  phone: string | null;
+  ipAddress: string | null;
+  userAgent: string | undefined;
+  role: string | null;
+}): Promise<void> {
+  const keyboard: TelegramInlineKeyboard = [
+    [
+      { text: "Approve", callback_data: `reg:approve:${user.id}` },
+      { text: "Reject", callback_data: `reg:reject:${user.id}` },
+    ],
+  ];
+
+  const lines = [
+    "🆕 <b>New user registration pending approval</b>",
+    "",
+    `<b>Name:</b> ${user.name}`,
+    `<b>Email:</b> ${user.email ?? "—"}`,
+    `<b>Phone:</b> ${user.phone ?? "—"}`,
+    `<b>Role:</b> ${user.role ?? "not_yet_role"}`,
+    `<b>Source IP:</b> ${user.ipAddress ?? "unknown"}`,
+    ...(user.userAgent ? [`<b>Device:</b> ${user.userAgent}`] : []),
+    "",
+    "The account cannot log in until an administrator approves it.",
+    "Tap Approve to allow login, or Reject to delete the account.",
+  ];
+
+  try {
+    await sendTelegramMessage("security", lines.join("\n"), {
+      inlineKeyboard: keyboard,
+      silent: false,
+    });
+  } catch (error) {
+    // Best-effort: the alert must never block registration.
+    console.error("[auth] Failed to send new-user registration Telegram alert:", error);
+  }
 }
 
 // Set the session cookie that src/middleware.ts checks to authenticate
@@ -567,6 +618,20 @@ export async function POST(request: Request) {
       return Response.json({ message: blockedMessage }, { status: 403 });
     }
 
+    // Block login until an administrator has approved the account. New
+    // self-registrations are created with pendingApproval = true and must be
+    // reviewed (via Telegram alert) before the user can log in.
+    if (existingUser.pendingApproval) {
+      logSecurityEvent("LOGIN_BLOCKED", { actorId: existingUser.id, ipAddress: ip, userAgent, metadata: { reason: "pending_approval" } }, { alert: true, priority: "high" });
+      return Response.json(
+        {
+          message: "Your account is pending admin approval. Please wait for an administrator to approve your account before logging in.",
+          requiresApproval: true,
+        },
+        { status: 403 }
+      );
+    }
+
     // Block login until the email has been verified via OTP.
     if (!existingUser.emailVerified) {
       return Response.json(
@@ -613,11 +678,13 @@ export async function POST(request: Request) {
 
   const user = await prisma.user.create({
     data: {
-      name:          fullName,
-      email:         email,
-      phone:         phone,
-      password:      hashedPassword,
-      emailVerified: false,
+      name:           fullName,
+      email:          email,
+      phone:          phone,
+      password:       hashedPassword,
+      emailVerified:  false,
+      // New self-registrations require admin approval before the user can log in.
+      pendingApproval: true,
     } as any,
   });
 
@@ -636,6 +703,18 @@ export async function POST(request: Request) {
     data: { userId: user.id, roleId: role.id },
   });
 
+  // Notify administrators via Telegram so they can review and approve the
+  // new account before the user is allowed to log in.
+  void sendNewUserRegistrationAlert({
+    id: user.id,
+    name: user.name,
+    email: user.email,
+    phone: user.phone,
+    ipAddress: ip,
+    userAgent,
+    role: getUserRoleName(null) ?? requestedRole,
+  });
+
   // Send an email verification OTP. The account is created but the user must
   // verify their email before a session is established and they can log in.
   let verificationSent = true;
@@ -650,15 +729,17 @@ export async function POST(request: Request) {
     verificationSent = false;
   }
 
-  // Do NOT establish a session yet — the user must verify their email first.
+  // Do NOT establish a session yet — the user must verify their email AND be
+  // approved by an administrator before they can log in.
   return Response.json(
     {
       requiresVerification: true,
+      requiresApproval: true,
       email: email,
       verificationSent,
       message: verificationSent
-        ? "Account created. We sent a verification code to your email."
-        : "Account created, but we could not send a verification code. Please request a new one.",
+        ? "Account created. We sent a verification code to your email. An administrator must approve your account before you can log in."
+        : "Account created, but we could not send a verification code. Please request a new one. An administrator must approve your account before you can log in.",
     },
     { status: 201 }
   );
