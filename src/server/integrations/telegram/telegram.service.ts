@@ -32,7 +32,7 @@ import type {
 export async function sendAttendanceTelegramAlert(message: AttendanceTelegramMessage) {
   // Telegram's HTML parse_mode does not support  tags, so we send the icon
   // as a photo with the message text as caption instead.
-  const iconUrlValue = iconUrl(ACTION_ICON[message.action] ?? "checkin.svg");
+  const iconUrlValue = iconUrl(ACTION_ICON[message.action] ?? "checkin.png");
   const caption = buildAttendanceMessage(message);
 
   await sendTelegramPhoto("attendance", iconUrlValue, caption);

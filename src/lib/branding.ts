@@ -175,10 +175,10 @@ export function getCategoryColor(category: string): { teams: string; hex: string
  */
 export function escapeHtml(value: string): string {
   return String(value)
-    .replace(/&/g, "&")
-    .replace(/</g, "<")
-    .replace(/>/g, ">")
-    .replace(/"/g, '"');
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, '&quot;');
 }
 
 /**
