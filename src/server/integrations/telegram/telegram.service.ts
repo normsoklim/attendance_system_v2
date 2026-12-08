@@ -11,10 +11,6 @@ import {
   buildCorrectionMessage,
   buildPermissionMessage,
 } from "./telegram.message";
-import {
-  ACTION_ICON,
-  iconUrl,
-} from "@/lib/branding";
 import type {
   AttendanceTelegramMessage,
   CorrectionTelegramMessage,
@@ -28,12 +24,9 @@ import type {
 // This replaces the old single-bot + topic-routing + leave-bot delegation model.
 
 export async function sendAttendanceTelegramAlert(message: AttendanceTelegramMessage) {
-  // Telegram's HTML parse_mode does not support  tags, so we send the icon
-  // as a photo with the message text as caption instead.
-  const iconUrlValue = iconUrl(ACTION_ICON[message.action] ?? "checkin.svg");
   const caption = buildAttendanceMessage(message);
 
-  await sendTelegramPhoto("attendance", iconUrlValue, caption);
+  await sendTelegramMessage("attendance", caption, { silent: true });
 }
 
 export async function sendCorrectionTelegramAlert(message: CorrectionTelegramMessage) {
