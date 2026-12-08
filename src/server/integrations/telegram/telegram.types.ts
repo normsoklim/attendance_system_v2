@@ -51,6 +51,8 @@ export type PermissionTelegramMessage = {
   toDate: string;
   returnDate?: string;
   reason: string;
+  /** URL of the uploaded document (e.g. hospital certificate for sick leave). */
+  documentUrl?: string;
   /**
    * Review outcome. When present the message is rendered as a decision
    * (approved / rejected) instead of a pending request.

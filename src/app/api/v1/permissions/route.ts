@@ -61,10 +61,14 @@ async function uploadDocument(file: File, staffId: string) {
     throw new Error(check.reason);
   }
   const dataUri = `data:${check.mime};base64,${buffer.toString("base64")}`;
+  // Use "raw" resource type for non-image documents (PDF, Office) so Cloudinary
+  // delivers them via /raw/upload/ instead of /image/upload/. The latter can
+  // return 401 ACL failure for PDFs on restricted accounts.
+  const resourceType = check.mime.startsWith("image/") ? "image" : "raw";
   const result = await cloudinary.uploader.upload(dataUri, {
     folder: "permission-documents",
     public_id: `permission-${staffId}-${Date.now()}`,
-    resource_type: "auto",
+    resource_type: resourceType,
   });
   return result.secure_url;
 }
@@ -270,6 +274,7 @@ export async function POST(request: Request) {
         toDate: finalToDate,
         returnDate,
         reason,
+        documentUrl,
       });
     } catch (notifyError) {
       console.error("[permissions] notification failed:", notifyError);

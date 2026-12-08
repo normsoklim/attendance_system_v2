@@ -11,7 +11,7 @@ import { dialog } from "@/components/common/dialog-manager";
 import { useLanguage } from "@/app/lib/language-context";
 import type { TranslationKey } from "@/app/lib/i18n/translations";
 import { formatDateDisplay, formatDateTimeDisplay } from "@/lib/format/dates";
-import { isSafeHttpUrl } from "@/shared/security/safe-url";
+import { isSafeHttpUrl, escapeAttribute } from "@/shared/security/safe-url";
 
 const DAY_OPTIONS = [0.5, 1, 1.5, 2, 3, 4, 5];
 
@@ -310,10 +310,34 @@ export default function PermissionPage({
       return;
     }
 
-    // Non-image documents (e.g. PDFs) cannot be reliably embedded in an iframe
-    // because Cloudinary may block cross-origin iframe access (401 ACL failure).
-    // Open them directly in a new browser tab instead.
+    if (isPdfFile(url)) {
+      // Cloudinary may block PDF delivery via /image/upload/ (401 ACL failure).
+      // Rewrite the URL to use /raw/upload/ so the PDF can be previewed inline
+      // inside an iframe dialog, with an option to open in a new tab.
+      const documentUrl = url.replace(/\/image\/upload\//, "/raw/upload/");
+      const safeSrc = escapeAttribute(documentUrl);
+      void dialog
+        .show({
+          title: t("perm.hospitalDocument"),
+          html: `<iframe src="${safeSrc}" style="width:100%;height:70vh;border:0;border-radius:10px"></iframe>`,
+          width: "min(94vw, 900px)",
+          showCancelButton: true,
+          confirmButtonText: t("perm.openNewTab"),
+          cancelButtonText: t("perm.close"),
+          confirmButtonColor: "#086444",
+        })
+        .then((result) => {
+          if (result.isConfirmed) window.open(documentUrl, "_blank", "noopener,noreferrer");
+        });
+      return;
+    }
+
+    // Other non-image documents: open directly in a new tab.
     window.open(url, "_blank", "noopener,noreferrer");
+  }
+
+  function isPdfFile(url: string) {
+    return /\.pdf$/i.test(url.split("?")[0]);
   }
 
   async function askToOpenEmail(

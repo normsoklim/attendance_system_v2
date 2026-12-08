@@ -506,6 +506,34 @@ export function buildPermissionCard(message: PermissionTeamsMessage): TeamsAdapt
     container([factSet(facts)]),
   ];
 
+  // Sick leave document: show image inline when it is an image, otherwise
+  // provide an "Open Document" button so reviewers can view the certificate.
+  if (message.documentUrl && message.leaveType === "sick") {
+    const isImage = /\.(png|jpe?g|gif|webp|bmp|avif)$/i.test(message.documentUrl.split("?")[0]);
+    if (isImage) {
+      body.push({
+        type: "Image",
+        url: message.documentUrl,
+        alt: "Sick leave document",
+        style: "Person",
+        spacing: "Medium",
+      });
+    } else {
+      body.push(
+        textBlock("Attached document", {
+          weight: "Bolder",
+          size: "Small",
+          spacing: "Medium",
+        }),
+      );
+      body.push({
+        type: "Action.OpenUrl",
+        title: "Open document",
+        url: message.documentUrl,
+      });
+    }
+  }
+
   if (reviewed) {
     const approved = message.status === "approved";
     body.push(
