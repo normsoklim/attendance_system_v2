@@ -3,7 +3,6 @@ import {
   sendTelegramMessage,
   sendTelegramDirectMessage,
   sendTelegramDirectPhoto,
-  sendTelegramPhoto,
   type TelegramInlineKeyboard,
 } from "./telegram.client";
 import {
@@ -11,12 +10,6 @@ import {
   buildCorrectionMessage,
   buildPermissionMessage,
 } from "./telegram.message";
-import {
-  ACTION_ICON,
-  CATEGORY_ICON,
-  escapeHtml,
-  iconUrl,
-} from "@/lib/branding";
 import type {
   AttendanceTelegramMessage,
   CorrectionTelegramMessage,
@@ -30,19 +23,10 @@ import type {
 // This replaces the old single-bot + topic-routing + leave-bot delegation model.
 
 export async function sendAttendanceTelegramAlert(message: AttendanceTelegramMessage) {
-  // Telegram's HTML parse_mode does not support  tags, so we send the icon
-  // as a photo with the message text as caption instead.
-  const iconUrlValue = iconUrl(ACTION_ICON[message.action] ?? "checkin.png");
-  const caption = buildAttendanceMessage(message);
-
-  await sendTelegramPhoto("attendance", iconUrlValue, caption);
+  await sendTelegramMessage("attendance", buildAttendanceMessage(message));
 }
 
 export async function sendCorrectionTelegramAlert(message: CorrectionTelegramMessage) {
-  // Send as photo with caption for consistent visual identity across all alerts.
-  const iconUrlValue = iconUrl(CATEGORY_ICON.correction);
-  const caption = buildCorrectionMessage(message);
-
   // Attach Approve / Reject buttons only for a pending request (no decision yet).
   const inlineKeyboard: TelegramInlineKeyboard | undefined =
     message.id && !message.status
@@ -54,16 +38,13 @@ export async function sendCorrectionTelegramAlert(message: CorrectionTelegramMes
         ]
       : undefined;
 
-  await sendTelegramPhoto("correction", iconUrlValue, caption, {
+  await sendTelegramMessage("correction", buildCorrectionMessage(message), {
     inlineKeyboard,
   });
 }
 
 export async function sendCorrectionReviewTelegramAlert(message: CorrectionTelegramMessage) {
-  const iconUrlValue = iconUrl(CATEGORY_ICON.correction);
-  const caption = buildCorrectionMessage(message);
-
-  await sendTelegramPhoto("correction", iconUrlValue, caption);
+  await sendTelegramMessage("correction", buildCorrectionMessage(message));
 }
 
 /**
@@ -71,9 +52,6 @@ export async function sendCorrectionReviewTelegramAlert(message: CorrectionTeleg
  * buttons are attached so the boss / HR can act straight from the chat.
  */
 export async function sendPermissionTelegramAlert(message: PermissionTelegramMessage) {
-  const iconUrlValue = iconUrl(CATEGORY_ICON.permission);
-  const caption = buildPermissionMessage(message);
-
   const inlineKeyboard: TelegramInlineKeyboard | undefined = message.id
     ? [
         [
@@ -83,17 +61,14 @@ export async function sendPermissionTelegramAlert(message: PermissionTelegramMes
       ]
     : undefined;
 
-  await sendTelegramPhoto("permission", iconUrlValue, caption, {
+  await sendTelegramMessage("permission", buildPermissionMessage(message), {
     inlineKeyboard,
   });
 }
 
 /** Review outcome (approved / rejected) — no buttons, just the decision card. */
 export async function sendPermissionReviewTelegramAlert(message: PermissionTelegramMessage) {
-  const iconUrlValue = iconUrl(CATEGORY_ICON.permission);
-  const caption = buildPermissionMessage(message);
-
-  await sendTelegramPhoto("permission", iconUrlValue, caption);
+  await sendTelegramMessage("permission", buildPermissionMessage(message));
 }
 
 /**
@@ -206,4 +181,13 @@ export async function sendAttendanceQrTelegram(params: {
   return sendTelegramDirectPhoto("reminder", params.chatId, params.qrPng, caption, {
     inlineKeyboard,
   });
+}
+
+/** Minimal HTML escaping for values interpolated into Telegram HTML messages. */
+function escapeHtml(value: string): string {
+  return String(value)
+    .replace(/&/g, "&")
+    .replace(/</g, "<")
+    .replace(/>/g, ">")
+    .replace(/"/g, '"');
 }
