@@ -10,7 +10,6 @@ import {
   resolveTeamsChannel,
   sendTeamsActivity,
   sendTeamsDirectMessage,
-  type TeamsFileAttachment,
 } from "./teams.client";
 import {
   buildAttendanceCard,
@@ -59,9 +58,14 @@ export async function sendCorrectionReviewTeamsAlert(message: CorrectionTeamsMes
 }
 
 export async function sendPermissionTeamsAlert(message: PermissionTeamsMessage) {
-  // Microsoft Teams push notifications are disabled for permission requests.
-  // Re-enable by removing this early return and ensuring TEAMS_ENABLED=1.
-  return;
+  const channel = resolveTeamsChannel("permission");
+  if (!channel) return;
+
+  await sendTeamsActivity({
+    ...channel,
+    card: buildPermissionCard(message),
+    summary: `Leave request — ${message.staffName}`,
+  });
 }
 
 /** Review outcome card (no buttons). */
