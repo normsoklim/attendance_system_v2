@@ -75,7 +75,7 @@ async function sendNewUserRegistrationAlert(user: {
   ];
 
   const lines = [
-    "🆕 <b>New user registration pending approval</b>",
+    "<b>New user registration pending approval</b>",
     "",
     `<b>Name:</b> ${user.name}`,
     `<b>Email:</b> ${user.email ?? "—"}`,

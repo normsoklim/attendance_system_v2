@@ -15,6 +15,7 @@ export {
   sendTeamsActivity,
   sendTeamsDirectMessage,
   updateTeamsActivity,
+  type TeamsFileAttachment,
 } from "./teams.client";
 export {
   buildAttendanceCard,

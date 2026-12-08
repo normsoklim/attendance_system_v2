@@ -222,18 +222,32 @@ function conversationActivitiesUrl(
   )}/activities`;
 }
 
-function messageActivity(card: TeamsAdaptiveCard, summary?: string) {
+function messageActivity(
+  card: TeamsAdaptiveCard,
+  summary?: string,
+  fileAttachments?: TeamsFileAttachment[],
+) {
+  const attachments: Array<{ contentType: string; contentUrl?: string | null; content?: unknown; name?: string }> = [
+    {
+      contentType: CARD_CONTENT_TYPE,
+      contentUrl: null,
+      content: card,
+    },
+  ];
+
+  for (const attachment of fileAttachments ?? []) {
+    attachments.push({
+      contentType: attachment.contentType,
+      contentUrl: attachment.contentUrl,
+      name: attachment.name,
+    });
+  }
+
   return {
     type: "message",
     channelId: "msteams",
     ...(summary ? { summary } : {}),
-    attachments: [
-      {
-        contentType: CARD_CONTENT_TYPE,
-        contentUrl: null,
-        content: card,
-      },
-    ],
+    attachments,
   };
 }
 
@@ -242,15 +256,24 @@ async function readErrorDetail(response: Response): Promise<string> {
   return detail.slice(0, 500);
 }
 
+export type TeamsFileAttachment = {
+  contentType: string;
+  contentUrl: string;
+  name: string;
+};
+
 /**
  * Send an Adaptive Card to a conversation. Throws on failure so callers can
  * decide whether the notification is best-effort (attendance) or important.
+ * Optional fileAttachments are appended as additional attachments so the file
+ * is available in the Teams channel (e.g. a sick-leave medical certificate).
  */
 export async function sendTeamsActivity(params: {
   serviceUrl: string;
   conversationId: string;
   card: TeamsAdaptiveCard;
   summary?: string;
+  fileAttachments?: TeamsFileAttachment[];
 }): Promise<{ id?: string }> {
   const token = await getTeamsBotToken();
   const response = await fetch(
@@ -261,7 +284,7 @@ export async function sendTeamsActivity(params: {
         Authorization: `Bearer ${token}`,
         "Content-Type": "application/json",
       },
-      body: JSON.stringify(messageActivity(params.card, params.summary)),
+      body: JSON.stringify(messageActivity(params.card, params.summary, params.fileAttachments)),
       cache: "no-store",
       signal: AbortSignal.timeout(15_000),
     },

@@ -299,18 +299,28 @@ export default function PermissionPage({
       return;
     }
 
-    if (isImageFile(url)) {
+    const fileName = url.split("/").pop() || t("perm.viewDocument");
+    const isImage = isImageFile(url);
+    const isPdf = isPdfFile(url);
+
+    // Always preview the document in a dialog first, then offer to open in a new tab.
+    if (isImage) {
       void dialog.show({
         title: t("perm.hospitalDocument"),
         imageUrl: url,
         imageAlt: t("perm.hospitalDocument"),
         width: "min(92vw, 800px)",
+        showCancelButton: true,
+        confirmButtonText: t("perm.openNewTab"),
+        cancelButtonText: t("perm.close"),
         confirmButtonColor: "#086444",
+      }).then((result) => {
+        if (result.isConfirmed) window.open(url, "_blank", "noopener,noreferrer");
       });
       return;
     }
 
-    if (isPdfFile(url)) {
+    if (isPdf) {
       // Cloudinary may block PDF delivery via /image/upload/ (401 ACL failure).
       // Rewrite the URL to use /raw/upload/ so the PDF can be previewed inline
       // inside an iframe dialog, with an option to open in a new tab.
@@ -332,8 +342,31 @@ export default function PermissionPage({
       return;
     }
 
-    // Other non-image documents: open directly in a new tab.
-    window.open(url, "_blank", "noopener,noreferrer");
+    // Other non-image documents: preview in a dialog first, then open in a new tab.
+    void dialog.show({
+      title: t("perm.hospitalDocument"),
+      html: `
+        <div style="font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif; padding:1rem; max-width:600px;">
+          <div style="display:flex; align-items:center; gap:0.75rem; margin-bottom:1rem;">
+            <FileText size={24} style="color:var(--company)" />
+            <div>
+              <div style="font-weight:600; color:var(--ink)">${escapeAttribute(fileName)}</div>
+              <div style="font-size:0.8rem; color:var(--muted)">${escapeAttribute(url)}</div>
+            </div>
+          </div>
+          <p style="font-size:0.85rem; color:var(--muted); margin:0 0 1rem 0;">
+            ${t("perm.documentPreviewNote")}
+          </p>
+        </div>
+      `,
+      width: "min(92vw, 640px)",
+      showCancelButton: true,
+      confirmButtonText: t("perm.openNewTab"),
+      cancelButtonText: t("perm.close"),
+      confirmButtonColor: "#086444",
+    }).then((result) => {
+      if (result.isConfirmed) window.open(url, "_blank", "noopener,noreferrer");
+    });
   }
 
   function isPdfFile(url: string) {

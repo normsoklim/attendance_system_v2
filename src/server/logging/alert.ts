@@ -79,7 +79,7 @@ export async function sendSecurityAlert(
   const timeLine =
     `${formatDateTimeDisplay(now)} (${escapeHtml(now.toISOString())})`;
   const text =
-    `🔐 <b>Security Alert</b>\n` +
+    `<b>Security Alert</b>\n` +
     `<b>Priority:</b> ${escapeHtml(priority.toUpperCase())}\n` +
     `<b>Event:</b> ${escapeHtml(event)}\n` +
     `<b>Actor:</b> ${escapeHtml(actor)}\n` +
