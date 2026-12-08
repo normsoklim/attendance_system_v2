@@ -199,6 +199,14 @@ export default function PermissionPage({
     if (requesterEmail.trim()) fd.append("requesterEmail", requesterEmail.trim());
     if (sickDocument) fd.append("document", sickDocument);
 
+    // Show a loading dialog while the permission request is in flight.
+    void dialog.show({
+      icon: "loading",
+      title: t("perm.sending"),
+      showCloseButton: false,
+      allowOutsideClick: false,
+    });
+
     try {
       const response = await fetch("/api/v1/permissions", {
         method: "POST",
@@ -745,8 +753,12 @@ export default function PermissionPage({
                             <td>{request.days}</td><td>{formatDateDisplay(request.fromDate)}</td><td>{formatDateDisplay(request.toDate)}</td>
                             <td><span className={`pill ${request.status}`}>{statusLabel(request.status)}</span></td>
                             <td><div className="toolbar" onClick={(e) => e.stopPropagation()}>
-                              <button className="btn secondary" onClick={() => updatePermission(request.id, "approved")} style={{ padding: "0.3rem 0.6rem" }}><Check size={16} /></button>
-                              <button className="btn danger" onClick={() => updatePermission(request.id, "rejected")} style={{ padding: "0.3rem 0.6rem" }}><X size={16} /></button>
+                              {request.status === "pending" && (
+                                <>
+                                  <button className="btn secondary" onClick={() => updatePermission(request.id, "approved")} style={{ padding: "0.3rem 0.6rem" }}><Check size={16} /></button>
+                                  <button className="btn danger" onClick={() => updatePermission(request.id, "rejected")} style={{ padding: "0.3rem 0.6rem" }}><X size={16} /></button>
+                                </>
+                              )}
                             </div></td>
                           </tr>
                           {isExpanded && (<tr><td colSpan={7} style={{ padding: "0.4rem 0.6rem" }}><div className="card" style={{ padding: "0.85rem", background: "var(--surface-2)", boxShadow: "none" }}>{renderRequestDetails(request, staff)}</div></td></tr>)}
@@ -768,8 +780,12 @@ export default function PermissionPage({
                       <div className="muted" style={{ fontSize: "0.7rem", marginTop: "0.1rem" }}>{t("perm.submitted")}: {formatDateTimeDisplay(request.createdAt)}</div>
                       {isExpanded && (<div className="card" style={{ marginTop: "0.75rem", padding: "0.75rem", background: "var(--surface-2)", boxShadow: "none" }}>{renderRequestDetails(request, staff, true)}</div>)}
                       <div className="toolbar" style={{ marginTop: "0.75rem", display: "flex", gap: "0.5rem" }} onClick={(e) => e.stopPropagation()}>
-                        <button className="btn secondary" style={{ flex: 1, justifyContent: "center" }} onClick={() => updatePermission(request.id, "approved")}><Check size={16} /> {t("perm.approve")}</button>
-                        <button className="btn danger" style={{ flex: 1, justifyContent: "center" }} onClick={() => updatePermission(request.id, "rejected")}><X size={16} /> {t("perm.reject")}</button>
+                        {request.status === "pending" && (
+                          <>
+                            <button className="btn secondary" style={{ flex: 1, justifyContent: "center" }} onClick={() => updatePermission(request.id, "approved")}><Check size={16} /> {t("perm.approve")}</button>
+                            <button className="btn danger" style={{ flex: 1, justifyContent: "center" }} onClick={() => updatePermission(request.id, "rejected")}><X size={16} /> {t("perm.reject")}</button>
+                          </>
+                        )}
                       </div>
                     </div>
                   );

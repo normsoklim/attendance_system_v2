@@ -278,6 +278,13 @@ export default function AttendanceCorrectionPage({
     if (submittingRef.current) return;
     submittingRef.current = true;
     setBusy(true);
+    // Show a loading dialog while the correction request is in flight.
+    void dialog.show({
+      icon: "loading",
+      title: t("corr.submitting"),
+      showCloseButton: false,
+      allowOutsideClick: false,
+    });
     try {
       const response = await fetch("/api/v1/attendance-corrections", {
         method: "POST",

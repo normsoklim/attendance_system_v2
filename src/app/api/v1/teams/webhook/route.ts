@@ -504,10 +504,12 @@ async function handleReviewAction(
   const kind = scope === "perm" ? "permission" : "correction";
 
   if (scope === "perm") {
+    const managerComment = typeof value.managerComment === "string" ? value.managerComment.trim() : undefined;
     const result = await reviewPermissionRequest({
       id,
       action,
       actorName: actorName(activity),
+      managerComment,
     });
 
     if (result.ok === false) {
