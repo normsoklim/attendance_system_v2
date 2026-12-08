@@ -48,11 +48,13 @@ function loadEnv() {
 // The bots that can receive inline-button taps. Map each to its token env var.
 //   attendance / correction / permission -> Approve / Reject taps
 //   reminder -> the 1:1 "Check in" / "Check out" button on attendance reminders
+//   security -> Approve / Reject taps on new-user registration alerts
 const BOTS = [
   { name: "attendance", tokenEnv: "TELEGRAM_ATTENDANCE_BOT_TOKEN" },
   { name: "correction", tokenEnv: "TELEGRAM_CORRECTION_BOT_TOKEN" },
   { name: "permission", tokenEnv: "TELEGRAM_PERMISSION_BOT_TOKEN" },
   { name: "reminder", tokenEnv: "TELEGRAM_REMINDER_TOKEN" },
+  { name: "security", tokenEnv: "TELEGRAM_SECURITY_ALERT_TOKEN" },
 ];
 
 async function registerBot(bot, url, secret) {
