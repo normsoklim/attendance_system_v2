@@ -1,7 +1,7 @@
 // src/app/api/v1/permissions/route.ts
 
 import { v2 as cloudinary } from "cloudinary";
-import { RoleName } from "@prisma/client";
+import { LeaveStatus, RoleName } from "@prisma/client";
 import { prisma } from "@/server/database/prisma";
 import {
   addDaysIso,
@@ -315,31 +315,34 @@ export async function PATCH(request: Request) {
       return jsonError("Only boss, HR, admin or super admin role can approve or reject permission.", 403);
     }
 
-    if (!body.id || !body.status || !["approved", "rejected", "pending"].includes(body.status)) {
+    if (!body.id || (body.status !== "approved" && body.status !== "rejected")) {
       return jsonError("Valid permission id and status are required.");
-    }
-
-    if ((body.status === "approved" || body.status === "rejected") && !body.managerComment?.trim()) {
-      return jsonError("A comment is required when approving or rejecting a permission request.");
     }
 
     const existing = await prisma.leaveRequest.findUnique({ where: { id: body.id } });
     if (!existing) return jsonError("Permission request not found.", 404);
 
-    if (existing.status !== "PENDING") {
-      return jsonError("This request has already been reviewed.", 400);
+    if (existing.status !== LeaveStatus.PENDING) {
+      return jsonError("This request has already been reviewed and cannot be changed.", 409);
     }
 
-    await prisma.leaveRequest.update({
-      where: { id: body.id },
+    // Guard the update with status = PENDING so two simultaneous decisions
+    // (e.g. approve + reject, or two managers) cannot overwrite each other.
+    const reviewedAt = new Date();
+    const updated = await prisma.leaveRequest.updateMany({
+      where: { id: body.id, status: LeaveStatus.PENDING },
       data: {
         status: toPrismaLeaveStatus(body.status),
         managerComment: body.managerComment?.trim() || null,
         reviewedBy: body.actorName || body.actorRole,
-        reviewedAt: new Date(),
-        readAt: existing.readAt || new Date(),
+        reviewedAt,
+        readAt: existing.readAt || reviewedAt,
       },
     });
+
+    if (updated.count === 0) {
+      return jsonError("This request has already been reviewed and cannot be changed.", 409);
+    }
 
     // Notify Telegram + Teams of the review outcome (approved / rejected).
     if (body.status === "approved" || body.status === "rejected") {

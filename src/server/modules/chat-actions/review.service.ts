@@ -81,18 +81,29 @@ export async function reviewPermissionRequest(params: {
 
   const status = params.action === "approve" ? "approved" : "rejected";
   const comment = params.managerComment?.trim() || null;
+  const reviewedAt = new Date();
 
-  const reviewed = await prisma.leaveRequest.update({
-    where: { id: params.id },
+  // Only the first decision wins. The status guard makes a second tap (or a
+  // racing web/chat decision) a no-op instead of overwriting the first one.
+  const updated = await prisma.leaveRequest.updateMany({
+    where: { id: params.id, status: "PENDING" },
     data: {
       status: toPrismaLeaveStatus(status),
       managerComment: comment,
       reviewedBy: params.actorName,
-      reviewedAt: new Date(),
-      readAt: existing.readAt || new Date(),
+      reviewedAt,
+      readAt: existing.readAt || reviewedAt,
     },
+  });
+  if (updated.count === 0) {
+    return { ok: false, error: "This request was already reviewed." };
+  }
+
+  const reviewed = await prisma.leaveRequest.findUnique({
+    where: { id: params.id },
     include: { user: { include: { profile: true } } },
   });
+  if (!reviewed) return { ok: false, error: "Request not found." };
 
   return {
     ok: true,

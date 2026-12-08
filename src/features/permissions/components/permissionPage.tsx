@@ -64,6 +64,7 @@ export default function PermissionPage({
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [sickDocument, setSickDocument] = useState<File | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [reviewingId, setReviewingId] = useState<string | null>(null);
   const [requestPage, setRequestPage] = useState(1);
   const [requestQuery, setRequestQuery] = useState("");
   const sickDocRef = useRef<HTMLInputElement>(null);
@@ -346,93 +347,110 @@ export default function PermissionPage({
   }
 
   async function updatePermission(id: string, status: PermissionStatus) {
-    const targetRequest = visibleRequests.find((request) => request.id === id);
-    const existingComment = targetRequest?.managerComment || "";
+    if (reviewingId) return;
 
-    let commentValue = existingComment;
-    let commentError = "";
-    const commentResult = await dialog.show({
-      title: status === "approved" ? t("perm.approveTitle") : t("perm.rejectTitle"),
-      showCancelButton: true,
-      confirmButtonText: status === "approved" ? t("perm.approve") : t("perm.reject"),
-      cancelButtonText: t("att.cancel"),
-      confirmButtonColor: status === "approved" ? "#086444" : "#991b1b",
-      children: React.createElement(
-        "div",
-        { style: { textAlign: "left", display: "flex", flexDirection: "column", gap: "0.5rem" } },
-        React.createElement(
-          "label",
-          {
-            htmlFor: "perm-manager-comment",
-            style: {
-              display: "block",
-              marginBottom: "0.4rem",
-              fontSize: "0.8rem",
-              fontWeight: 600,
-              color: "var(--muted)",
-            },
-          },
-          t("perm.commentLabel")
-        ),
-        React.createElement("textarea", {
-          id: "perm-manager-comment",
-          defaultValue: existingComment,
-          placeholder: t("perm.commentPlaceholder"),
-          rows: 4,
-          onInput: (event: React.FormEvent<HTMLTextAreaElement>) => {
-            commentValue = event.currentTarget.value;
-          },
-          style: {
-            width: "100%",
-            padding: "0.65rem 0.85rem",
-            border: "1.5px solid var(--line)",
-            borderRadius: "12px",
-            background: "var(--surface)",
-            color: "var(--ink)",
-            fontSize: "0.88rem",
-            resize: "vertical",
-            boxSizing: "border-box",
-            fontFamily: "inherit",
-          },
-        })
-      ),
-      validate: () => {
-        if (!commentValue || !commentValue.trim()) {
-          return t("perm.errCommentRequired");
-        }
-        return false;
-      },
-    });
-    if (!commentResult.isConfirmed) return;
-    const managerComment = commentValue.trim();
-
-    const response = await fetch("/api/v1/permissions", {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        id,
-        status,
-        actorRole: currentUser?.role,
-        actorName: currentUser?.name,
-        managerComment,
-      }),
-    });
-    const payload = await readApiPayload(response);
-    if (!response.ok) {
-      playSound("permission-rejected");
-      setMessage(payload.message || t("perm.updateFailed"));
+    const targetRequest = baseRequests.find((request) => request.id === id);
+    // Once a request has been approved or rejected it is final; only pending
+    // requests may be reviewed.
+    if (!targetRequest || targetRequest.status !== "pending") {
+      setMessage(t("perm.alreadyReviewed"));
       void dialog.show({
-        icon: "error",
+        icon: "warning",
         title: t("perm.updateFailed"),
-        text: payload.message || t("perm.updateFailed"),
+        text: t("perm.alreadyReviewed"),
         confirmButtonColor: "#086444",
       });
+      await onRefresh();
       return;
     }
-    playSound(status === "approved" ? "permission-approved" : "permission-rejected");
-    setExpandedId(null);
-    await onRefresh();
-    if (targetRequest) await askToOpenEmail(targetRequest, status, managerComment);
+
+    setReviewingId(id);
+    try {
+      const existingComment = targetRequest.managerComment || "";
+
+      let commentValue = existingComment;
+      const commentResult = await dialog.show({
+        title: status === "approved" ? t("perm.approveTitle") : t("perm.rejectTitle"),
+        showCancelButton: true,
+        confirmButtonText: status === "approved" ? t("perm.approve") : t("perm.reject"),
+        cancelButtonText: t("att.cancel"),
+        confirmButtonColor: status === "approved" ? "#086444" : "#991b1b",
+        children: React.createElement(
+          "div",
+          { style: { textAlign: "left", display: "flex", flexDirection: "column", gap: "0.5rem" } },
+          React.createElement(
+            "label",
+            {
+              htmlFor: "perm-manager-comment",
+              style: {
+                display: "block",
+                marginBottom: "0.4rem",
+                fontSize: "0.8rem",
+                fontWeight: 600,
+                color: "var(--muted)",
+              },
+            },
+            t("perm.commentOptionalLabel")
+          ),
+          React.createElement("textarea", {
+            id: "perm-manager-comment",
+            defaultValue: existingComment,
+            placeholder: t("perm.commentPlaceholder"),
+            rows: 4,
+            onInput: (event: React.FormEvent<HTMLTextAreaElement>) => {
+              commentValue = event.currentTarget.value;
+            },
+            style: {
+              width: "100%",
+              padding: "0.65rem 0.85rem",
+              border: "1.5px solid var(--line)",
+              borderRadius: "12px",
+              background: "var(--surface)",
+              color: "var(--ink)",
+              fontSize: "0.88rem",
+              resize: "vertical",
+              boxSizing: "border-box",
+              fontFamily: "inherit",
+            },
+          })
+        ),
+      });
+      if (!commentResult.isConfirmed) return;
+      const managerComment = commentValue.trim();
+
+      const response = await fetch("/api/v1/permissions", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          id,
+          status,
+          actorRole: currentUser?.role,
+          actorName: currentUser?.name,
+          managerComment,
+        }),
+      });
+      const payload = await readApiPayload(response);
+      if (!response.ok) {
+        playSound("permission-rejected");
+        setMessage(payload.message || t("perm.updateFailed"));
+        void dialog.show({
+          icon: "error",
+          title: t("perm.updateFailed"),
+          text: payload.message || t("perm.updateFailed"),
+          confirmButtonColor: "#086444",
+        });
+        // Another reviewer may have actioned it first; reload so stale
+        // Approve / Reject buttons disappear.
+        await onRefresh();
+        return;
+      }
+      playSound(status === "approved" ? "permission-approved" : "permission-rejected");
+      setExpandedId(null);
+      await onRefresh();
+      if (targetRequest) await askToOpenEmail(targetRequest, status, managerComment);
+    } finally {
+      setReviewingId(null);
+    }
   }
 
   function leaveTypeLabel(lt?: LeaveType) {
@@ -754,8 +772,8 @@ export default function PermissionPage({
                             <td><div className="toolbar" onClick={(e) => e.stopPropagation()}>
                               {request.status === "pending" && (
                                 <>
-                                  <button className="btn secondary" onClick={() => updatePermission(request.id, "approved")} style={{ padding: "0.3rem 0.6rem" }}><Check size={16} /></button>
-                                  <button className="btn danger" onClick={() => updatePermission(request.id, "rejected")} style={{ padding: "0.3rem 0.6rem" }}><X size={16} /></button>
+                                  <button className="btn secondary" disabled={reviewingId !== null} onClick={() => updatePermission(request.id, "approved")} style={{ padding: "0.3rem 0.6rem" }}><Check size={16} /></button>
+                                  <button className="btn danger" disabled={reviewingId !== null} onClick={() => updatePermission(request.id, "rejected")} style={{ padding: "0.3rem 0.6rem" }}><X size={16} /></button>
                                 </>
                               )}
                               {request.status !== "pending" && <span className="muted" style={{ fontSize: "0.72rem" }}>{statusLabel(request.status)}</span>}
@@ -782,8 +800,8 @@ export default function PermissionPage({
                       <div className="toolbar" style={{ marginTop: "0.75rem", display: "flex", gap: "0.5rem" }} onClick={(e) => e.stopPropagation()}>
                         {request.status === "pending" ? (
                           <>
-                            <button className="btn secondary" style={{ flex: 1, justifyContent: "center" }} onClick={() => updatePermission(request.id, "approved")}><Check size={16} /> {t("perm.approve")}</button>
-                            <button className="btn danger" style={{ flex: 1, justifyContent: "center" }} onClick={() => updatePermission(request.id, "rejected")}><X size={16} /> {t("perm.reject")}</button>
+                            <button className="btn secondary" disabled={reviewingId !== null} style={{ flex: 1, justifyContent: "center" }} onClick={() => updatePermission(request.id, "approved")}><Check size={16} /> {t("perm.approve")}</button>
+                            <button className="btn danger" disabled={reviewingId !== null} style={{ flex: 1, justifyContent: "center" }} onClick={() => updatePermission(request.id, "rejected")}><X size={16} /> {t("perm.reject")}</button>
                           </>
                         ) : (
                           <span className="muted" style={{ fontSize: "0.72rem", flex: 1, justifyContent: "center", display: "flex", alignItems: "center" }}>{statusLabel(request.status)}</span>
