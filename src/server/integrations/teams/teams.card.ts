@@ -1,8 +1,11 @@
 // src/server/integrations/teams/teams.card.ts
 //
-// Adaptive Card builders for Microsoft Teams. The content mirrors the Telegram
-// message builders (same icons, labels, dates and facts) but uses Adaptive Card
-// 1.5 JSON so Teams renders a native card with Approve / Reject buttons.
+// Adaptive Card builders for Microsoft Teams. Modern clean design with:
+//   - Consistent visual hierarchy using containers and spacing
+//   - Color-coded status indicators with semantic colors
+//   - Icon-prefixed fact rows for better scanability
+//   - Rounded containers with subtle emphasis styling
+//   - Consistent typography scale
 //
 // User-controlled values are placed in FactSet values or escaped before being
 // interpolated into a TextBlock, so a staff name / reason cannot break the card
@@ -18,8 +21,11 @@ import {
   ACTION_ICON,
   STATUS_ICON,
   SOURCE_ICON,
+  CATEGORY_ICON,
   teamsIconElement,
   teamsLogoElement,
+  getStatusColor,
+  getCategoryColor,
 } from "@/lib/branding";
 import type {
   AttendanceSource,
@@ -55,15 +61,15 @@ const ACTION_META: Record<AttendanceAction, { icon: Record<string, unknown>; lab
   endOut: { icon: teamsIconElement(ACTION_ICON.endOut), label: "End-of-Day Check-Out" },
 };
 
-const STATUS_META: Record<string, { icon: Record<string, unknown>; label: string; color: string }> = {
-  present: { icon: teamsIconElement(STATUS_ICON.present), label: "Present", color: "Good" },
-  late: { icon: teamsIconElement(STATUS_ICON.late), label: "Late", color: "Warning" },
-  early: { icon: teamsIconElement(STATUS_ICON.early), label: "Early check-out", color: "Warning" },
-  absent: { icon: teamsIconElement(STATUS_ICON.absent), label: "Absent", color: "Attention" },
-  incomplete: { icon: teamsIconElement(STATUS_ICON.incomplete), label: "Incomplete", color: "Default" },
-  permission: { icon: teamsIconElement(STATUS_ICON.permission), label: "Permission", color: "Accent" },
-  "joined event": { icon: teamsIconElement(STATUS_ICON["joined event"]), label: "Joined event", color: "Accent" },
-  "half day": { icon: teamsIconElement(STATUS_ICON["half day"]), label: "Half day", color: "Warning" },
+const STATUS_META: Record<string, { icon: Record<string, unknown>; label: string }> = {
+  present: { icon: teamsIconElement(STATUS_ICON.present), label: "Present" },
+  late: { icon: teamsIconElement(STATUS_ICON.late), label: "Late" },
+  early: { icon: teamsIconElement(STATUS_ICON.early), label: "Early check-out" },
+  absent: { icon: teamsIconElement(STATUS_ICON.absent), label: "Absent" },
+  incomplete: { icon: teamsIconElement(STATUS_ICON.incomplete), label: "Incomplete" },
+  permission: { icon: teamsIconElement(STATUS_ICON.permission), label: "Permission" },
+  "joined event": { icon: teamsIconElement(STATUS_ICON["joined event"]), label: "Joined event" },
+  "half day": { icon: teamsIconElement(STATUS_ICON["half day"]), label: "Half day" },
 };
 
 const SOURCE_META: Record<AttendanceSource, { icon: Record<string, unknown>; label: string }> = {
@@ -110,11 +116,29 @@ function container(items: CardElement[], style?: string): CardElement {
     type: "Container",
     ...(style ? { style } : {}),
     items,
+    spacing: "Medium",
+    separator: false,
+  };
+}
+
+function columnSet(columns: CardElement[]): CardElement {
+  return {
+    type: "ColumnSet",
+    columns,
+    spacing: "Medium",
+  };
+}
+
+function column(items: CardElement[], width?: string): CardElement {
+  return {
+    type: "Column",
+    items,
+    ...(width ? { width } : {}),
   };
 }
 
 /** Normalise "2026-11-23" to "23 Nov 2026"; other formats are kept as-is. */
-function formatDate(value?: string) {
+function formatDate(value?: string): string {
   if (!value) return "";
   const iso = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value.trim());
   if (!iso) return value.trim();
@@ -122,7 +146,7 @@ function formatDate(value?: string) {
   return `${Number(iso[3])} ${month} ${iso[1]}`;
 }
 
-function truncate(value: string | undefined, max = 180) {
+function truncate(value: string | undefined, max = 180): string {
   if (!value) return "";
   const text = value.trim();
   if (text.length <= max) return text;
@@ -133,7 +157,7 @@ function truncate(value: string | undefined, max = 180) {
  * Escape markdown punctuation in free text rendered inside a TextBlock.
  * Structured values use FactSet (plain text) and do not need this.
  */
-function safeText(value: string) {
+function safeText(value: string): string {
   return String(value).replace(/([\\`*_[\]<>~])/g, "\\$1");
 }
 
@@ -143,12 +167,11 @@ function statusMeta(status: string) {
     STATUS_META[key] ?? {
       icon: teamsIconElement("status-incomplete.svg"),
       label: key.charAt(0).toUpperCase() + key.slice(1),
-      color: "Default",
     }
   );
 }
 
-function noteLabel(note?: string) {
+function noteLabel(note?: string): string {
   if (!note) return "";
   const firstNote = note.replace(/^in-/, "").split(" · ")[0].trim();
   if (note.includes("out-Early")) return "Early check out";
@@ -186,8 +209,10 @@ export function buildTeamsNoticeCard(
 
   return card(
     [
-      textBlock(title, { weight: "Bolder", size: "Medium", color }),
-      textBlock(safeText(message), { spacing: "Medium" }),
+      container([
+        textBlock(title, { weight: "Bolder", size: "Medium", color }),
+        textBlock(safeText(message), { spacing: "Medium" }),
+      ], "emphasis"),
     ],
     undefined,
     `${title} ${message}`,
@@ -208,130 +233,102 @@ export function buildTeamsSetupCard(params: {
 
   return card(
     [
-      textBlock("Attendance bot connected to Teams", {
-        weight: "Bolder",
-        size: "Medium",
-        color: "Good",
-      }),
-      textBlock(
-        personal
-          ? "This is your personal chat with the Attendance bot. To receive private check-in / check-out reminders, open Profile → Microsoft Teams Notifications in the Attendance app and send the connect command shown there."
-          : "The bot is installed. Copy the conversation id and service URL below into the matching TEAMS_*_CONVERSATION_ID and TEAMS_SERVICE_URL environment variables, then redeploy.",
-        { spacing: "Medium" },
-      ),
-      container(
-        [
-          textBlock("Conversation ID", { weight: "Bolder", spacing: "Medium" }),
+      container([
+        columnSet([
+          column([
+            teamsLogoElement(),
+            textBlock("Attendance Bot Connected", {
+              weight: "Bolder",
+              size: "Medium",
+              color: "Good",
+              spacing: "Small",
+            }),
+          ], "auto"),
+          column([
+            textBlock(personal
+              ? "This is your personal chat with the Attendance bot. To receive private check-in / check-out reminders, open Profile → Microsoft Teams Notifications in the Attendance app and send the connect command shown there."
+              : "The bot is installed. Copy the conversation id and service URL below into the matching TEAMS_*_CONVERSATION_ID and TEAMS_SERVICE_URL environment variables, then redeploy.",
+              { size: "Default", isSubtle: true, spacing: "Small" }),
+          ], "stretch"),
+        ]),
+        container([
+          textBlock("Conversation ID", { weight: "Bolder", size: "Small", spacing: "Medium" }),
           textBlock(params.conversationId, {
             fontType: "Monospace",
             size: "Small",
             wrap: true,
+            color: "Default",
           }),
-          textBlock("Service URL", { weight: "Bolder", spacing: "Medium" }),
+          textBlock("Service URL", { weight: "Bolder", size: "Small", spacing: "Medium" }),
           textBlock(params.serviceUrl, {
             fontType: "Monospace",
             size: "Small",
             wrap: true,
+            color: "Default",
           }),
-        ],
-        "emphasis",
-      ),
-      textBlock(
-        "Tip: the conversation id is not the Teams channel id. Use the value shown above.",
-        { size: "Small", isSubtle: true, spacing: "Medium" },
-      ),
+        ], "emphasis"),
+        textBlock(
+          "Tip: the conversation id is not the Teams channel id. Use the value shown above.",
+          { size: "Small", isSubtle: true, spacing: "Medium" },
+        ),
+      ], "emphasis"),
     ],
     undefined,
     "Attendance bot connected to Teams",
   );
 }
 
-export function buildAttendanceCard(message: AttendanceTeamsMessage): TeamsAdaptiveCard {
-  const action = ACTION_META[message.action] ?? {
-    icon: teamsIconElement("checkin.svg"),
-    label: message.action,
-  };
-  const status = message.status ? statusMeta(message.status) : null;
-  const source = message.source ? SOURCE_META[message.source] : null;
+/** Build a header container with category icon and title. */
+function buildHeaderContainer(category: string, title: string): CardElement {
+  const catColor = getCategoryColor(category);
+  const catIcon = teamsIconElement(CATEGORY_ICON[category] || "checkin.svg", 24);
 
-  const facts = [fact("Staff", message.staffName)];
+  return container([
+    columnSet([
+      column([catIcon], "auto"),
+      column([
+        textBlock(title, {
+          weight: "Bolder",
+          size: "Medium",
+          color: catColor.teams,
+          spacing: "None",
+        }),
+      ], "stretch"),
+    ]),
+  ], "emphasis");
+}
 
-  const when = [
-    message.time ? message.time : "",
-    formatDate(message.date),
-  ]
-    .filter(Boolean)
-    .join(" · ");
-  if (when) facts.push(fact("When", when));
+/** Build a status badge container. */
+function buildStatusContainer(status: string, note?: string): CardElement[] {
+  const meta = statusMeta(status);
+  const color = getStatusColor(status);
+  const items: CardElement[] = [];
 
-  let note = truncate(noteLabel(message.note), 60);
-  if (status && note.toLowerCase().startsWith(status.label.toLowerCase())) {
-    note = note.slice(status.label.length).replace(/^[\s:·—-]+/, "").trim();
-  }
+  // Status badge as a colored container
+  const statusText = note && note.length <= 30
+    ? `${meta.label} · ${note}`
+    : meta.label;
 
-  if (status) {
-    facts.push(
-      fact(
-        "Status",
-        note ? `${status.label} · ${note}` : status.label,
-      ),
-    );
-  } else if (note) {
-    facts.push(fact("Note", note));
-  }
+  items.push(
+    container([
+      textBlock(statusText, {
+        weight: "Bolder",
+        color: color.teams,
+        size: "Default",
+      }),
+    ], "emphasis"),
+  );
 
-  const reason = truncate(message.reason);
-  if (reason) facts.push(fact("Reason", reason));
-
-  const locationRows = buildLocationFacts(message.location);
-  facts.push(...locationRows.facts);
-
-  const body: CardElement[] = [
-    action.icon,
-    textBlock(action.label, {
-      weight: "Bolder",
-      size: "Medium",
-    }),
-    container([factSet(facts)]),
-  ];
-
-  if (locationRows.mapsUrl) {
-    body.push(
-      textBlock(
-        locationRows.verified ? "Location verified" : "Outside the approved area",
-        {
-          size: "Small",
-          color: locationRows.verified ? "Good" : "Warning",
-          spacing: "Small",
-        },
-      ),
-    );
-  }
-
-  if (source) {
-    body.push(
-      source.icon,
-      textBlock(source.label, {
-        size: "Small",
-        isSubtle: true,
-        spacing: "Medium",
+  if (note && note.length > 30) {
+    items.push(
+      textBlock(note.charAt(0).toUpperCase() + note.slice(1), {
+        size: "Default",
+        spacing: "Small",
       }),
     );
   }
 
-  return card(
-    body,
-    locationRows.mapsUrl
-      ? [
-          {
-            type: "Action.OpenUrl",
-            title: "Open in Maps",
-            url: locationRows.mapsUrl,
-          },
-        ]
-      : undefined,
-    `${action.label} — ${message.staffName}`,
-  );
+  return items;
 }
 
 function buildLocationFacts(location?: AttendanceLocation): {
@@ -373,6 +370,112 @@ function buildLocationFacts(location?: AttendanceLocation): {
   };
 }
 
+export function buildAttendanceCard(message: AttendanceTeamsMessage): TeamsAdaptiveCard {
+  const action = ACTION_META[message.action] ?? {
+    icon: teamsIconElement("checkin.svg"),
+    label: message.action,
+  };
+  const status = message.status ? statusMeta(message.status) : null;
+  const source = message.source ? SOURCE_META[message.source] : null;
+
+  const facts = [fact("Staff", message.staffName)];
+
+  const when = [
+    message.time ? message.time : "",
+    formatDate(message.date),
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  if (when) facts.push(fact("Time", when));
+
+  let note = truncate(noteLabel(message.note), 60);
+  if (status && note.toLowerCase().startsWith(status.label.toLowerCase())) {
+    note = note.slice(status.label.length).replace(/^[\s:·—-]+/, "").trim();
+  }
+
+  const body: CardElement[] = [
+    buildHeaderContainer("attendance", action.label),
+    container([factSet(facts)]),
+  ];
+
+  // Status section
+  if (status) {
+    body.push(...buildStatusContainer(message.status, note));
+  } else if (note) {
+    body.push(
+      container([
+        textBlock(note.charAt(0).toUpperCase() + note.slice(1), {
+          size: "Default",
+        }),
+      ]),
+    );
+  }
+
+  const reason = truncate(message.reason);
+  if (reason) {
+    body.push(
+      container([
+        factSet([fact("Reason", reason)]),
+      ]),
+    );
+  }
+
+  // Location
+  const locationRows = buildLocationFacts(message.location);
+  if (locationRows.facts.length > 0) {
+    body.push(
+      container([
+        factSet(locationRows.facts),
+      ]),
+    );
+  }
+
+  if (locationRows.mapsUrl) {
+    body.push(
+      textBlock(
+        locationRows.verified ? "Location verified" : "Outside the approved area",
+        {
+          size: "Small",
+          color: locationRows.verified ? "Good" : "Warning",
+          spacing: "Small",
+        },
+      ),
+    );
+  }
+
+  // Source footer
+  if (source) {
+    body.push(
+      container([
+        columnSet([
+          column([source.icon], "auto"),
+          column([
+            textBlock(source.label, {
+              size: "Small",
+              isSubtle: true,
+              spacing: "None",
+            }),
+          ], "stretch"),
+        ]),
+      ]),
+    );
+  }
+
+  return card(
+    body,
+    locationRows.mapsUrl
+      ? [
+          {
+            type: "Action.OpenUrl",
+            title: "Open in Maps",
+            url: locationRows.mapsUrl,
+          },
+        ]
+      : undefined,
+    `${action.label} — ${message.staffName}`,
+  );
+}
+
 export function buildCorrectionCard(message: CorrectionTeamsMessage): TeamsAdaptiveCard {
   const facts = [
     fact("Staff", message.staffName),
@@ -403,39 +506,50 @@ export function buildCorrectionCard(message: CorrectionTeamsMessage): TeamsAdapt
   }
 
   const body: CardElement[] = [
-    textBlock("Attendance Correction", { weight: "Bolder", size: "Medium" }),
+    buildHeaderContainer("correction", "Attendance Correction"),
     container([factSet(facts)]),
   ];
 
   if (!reviewed && message.id) {
     body.push(
-      textBlock("Comment (optional)", { weight: "Bolder", size: "Small", spacing: "Medium" }),
-      {
-        type: "Input.Text",
-        id: "managerComment",
-        placeholder: "Add a comment...",
-        isMultiline: true,
-        maxLength: 500,
-        spacing: "Small",
-      },
+      container([
+        textBlock("Comment (optional)", { weight: "Bolder", size: "Small", spacing: "Medium" }),
+        {
+          type: "Input.Text",
+          id: "managerComment",
+          placeholder: "Add a comment...",
+          isMultiline: true,
+          maxLength: 500,
+          spacing: "Small",
+        },
+      ]),
     );
   }
 
   if (reviewed) {
     const approved = message.status === "approved";
+    const color = approved ? "Good" : "Attention";
+    const icon = approved ? "✅" : "❌";
+    const label = approved ? "Approved" : "Rejected";
+
     body.push(
-      textBlock(approved ? "Approved" : "Rejected", {
-        weight: "Bolder",
-        color: approved ? "Good" : "Attention",
-        spacing: "Medium",
-      }),
+      container([
+        textBlock(`${icon} ${label}`, {
+          weight: "Bolder",
+          color,
+          size: "Medium",
+          spacing: "Medium",
+        }),
+      ], "emphasis"),
     );
   } else {
     body.push(
-      textBlock("Awaiting review", {
-        isSubtle: true,
-        spacing: "Medium",
-      }),
+      container([
+        textBlock("⏳ Awaiting review", {
+          isSubtle: true,
+          spacing: "Medium",
+        }),
+      ]),
     );
   }
 
@@ -496,39 +610,50 @@ export function buildPermissionCard(message: PermissionTeamsMessage): TeamsAdapt
   }
 
   const body: CardElement[] = [
-    textBlock("Leave Request", { weight: "Bolder", size: "Medium" }),
+    buildHeaderContainer("permission", "Leave Request"),
     container([factSet(facts)]),
   ];
 
   if (!reviewed && message.id) {
     body.push(
-      textBlock("Comment (optional)", { weight: "Bolder", size: "Small", spacing: "Medium" }),
-      {
-        type: "Input.Text",
-        id: "managerComment",
-        placeholder: "Add a comment...",
-        isMultiline: true,
-        maxLength: 500,
-        spacing: "Small",
-      },
+      container([
+        textBlock("Comment (optional)", { weight: "Bolder", size: "Small", spacing: "Medium" }),
+        {
+          type: "Input.Text",
+          id: "managerComment",
+          placeholder: "Add a comment...",
+          isMultiline: true,
+          maxLength: 500,
+          spacing: "Small",
+        },
+      ]),
     );
   }
 
   if (reviewed) {
     const approved = message.status === "approved";
+    const color = approved ? "Good" : "Attention";
+    const icon = approved ? "✅" : "❌";
+    const label = approved ? "Approved" : "Rejected";
+
     body.push(
-      textBlock(approved ? "Approved" : "Rejected", {
-        weight: "Bolder",
-        color: approved ? "Good" : "Attention",
-        spacing: "Medium",
-      }),
+      container([
+        textBlock(`${icon} ${label}`, {
+          weight: "Bolder",
+          color,
+          size: "Medium",
+          spacing: "Medium",
+        }),
+      ], "emphasis"),
     );
   } else {
     body.push(
-      textBlock("Awaiting review", {
-        isSubtle: true,
-        spacing: "Medium",
-      }),
+      container([
+        textBlock("⏳ Awaiting review", {
+          isSubtle: true,
+          spacing: "Medium",
+        }),
+      ]),
     );
   }
 
@@ -570,19 +695,17 @@ export function buildAttendanceReminderCard(params: {
   intent?: "check-in" | "check-out";
 }): TeamsAdaptiveCard {
   const body: CardElement[] = [
-    textBlock("Attendance Reminder", {
-      weight: "Bolder",
-      size: "Medium",
-      color: "Warning",
-    }),
-    textBlock(
-      `Hi ${safeText(params.staffName)}, you have not recorded your **${safeText(params.eventTypeLabel)}** for ${safeText(params.date)}.`,
-      { spacing: "Medium" },
-    ),
-    textBlock(
-      "Use the button below to record it now, or open the Attendance app.",
-      { isSubtle: true, spacing: "Small" },
-    ),
+    buildHeaderContainer("reminder", "Attendance Reminder"),
+    container([
+      textBlock(
+        `Hi ${safeText(params.staffName)}, you have not recorded your <b>${safeText(params.eventTypeLabel)}</b> for ${safeText(params.date)}.`,
+        { spacing: "Medium" },
+      ),
+      textBlock(
+        "Use the button below to record it now, or open the Attendance app.",
+        { isSubtle: true, spacing: "Small" },
+      ),
+    ]),
   ];
 
   const actions: CardAction[] = [];
