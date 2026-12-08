@@ -205,10 +205,10 @@ export function buildAttendanceMessage(message: AttendanceTelegramMessage) {
 
   if (status && note && note.length <= 24) {
     rows.push(
-      `${status.icon} <b>${escapeHtml(status.label)}</b> · ${escapeHtml(note)}`,
+      `<b>${escapeHtml(status.label)}</b> · ${escapeHtml(note)}`,
     );
   } else {
-    if (status) rows.push(`${status.icon} <b>${escapeHtml(status.label)}</b>`);
+    if (status) rows.push(`<b>${escapeHtml(status.label)}</b>`);
     if (note) {
       const sentence = note.charAt(0).toUpperCase() + note.slice(1);
       rows.push(escapeHtml(sentence));
@@ -222,7 +222,7 @@ export function buildAttendanceMessage(message: AttendanceTelegramMessage) {
 
   const card = rows.filter(Boolean).join("\n");
   const footer = source
-    ? `\n${source.icon} <i>${escapeHtml(source.label)}</i>`
+    ? `\n<i>${escapeHtml(source.label)}</i>`
     : "";
 
   return `<b>${escapeHtml(

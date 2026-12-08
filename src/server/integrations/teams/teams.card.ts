@@ -287,7 +287,6 @@ export function buildAttendanceCard(message: AttendanceTeamsMessage): TeamsAdapt
   facts.push(...locationRows.facts);
 
   const body: CardElement[] = [
-    action.icon,
     textBlock(action.label, {
       weight: "Bolder",
       size: "Medium",
@@ -310,7 +309,6 @@ export function buildAttendanceCard(message: AttendanceTeamsMessage): TeamsAdapt
 
   if (source) {
     body.push(
-      source.icon,
       textBlock(source.label, {
         size: "Small",
         isSubtle: true,
