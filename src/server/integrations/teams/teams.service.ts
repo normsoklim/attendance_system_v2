@@ -59,32 +59,9 @@ export async function sendCorrectionReviewTeamsAlert(message: CorrectionTeamsMes
 }
 
 export async function sendPermissionTeamsAlert(message: PermissionTeamsMessage) {
-  const channel = resolveTeamsChannel("permission");
-  if (!channel) return;
-
-  const fileAttachments: TeamsFileAttachment[] = [];
-  // When the leave type is sick and a document URL exists, attach the file so
-  // reviewers can download/view it directly in Teams instead of only seeing a link.
-  if (message.leaveType === "sick" && message.documentUrl) {
-    const fileName = message.documentUrl.split("/").pop() || "medical-document";
-    const contentType = /\.(pdf)$/i.test(fileName)
-      ? "application/pdf"
-      : /\.(png|jpe?g|gif|webp|bmp|avif)$/i.test(fileName)
-        ? "image/*"
-        : "application/octet-stream";
-    fileAttachments.push({
-      contentType,
-      contentUrl: message.documentUrl,
-      name: fileName,
-    });
-  }
-
-  await sendTeamsActivity({
-    ...channel,
-    card: buildPermissionCard(message),
-    summary: `Leave request — ${message.staffName}`,
-    fileAttachments: fileAttachments.length > 0 ? fileAttachments : undefined,
-  });
+  // Microsoft Teams push notifications are disabled for permission requests.
+  // Re-enable by removing this early return and ensuring TEAMS_ENABLED=1.
+  return;
 }
 
 /** Review outcome card (no buttons). */
