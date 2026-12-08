@@ -469,9 +469,11 @@ enum AttendanceMethod {
 // Which daily work schedule an employee is assigned to.
 //   NORMAL          - 08:00-17:00, morning + afternoon attendance expected.
 //   AFTERNOON_SHIFT - 13:00-17:00, only afternoon attendance expected.
+//   EARLY           - 07:00-07:59, early morning check-in window.
 enum WorkSchedule {
   NORMAL
   AFTERNOON_SHIFT
+  EARLY
 }
 
 // Type of approved attendance exception (approved absence, late arrival,

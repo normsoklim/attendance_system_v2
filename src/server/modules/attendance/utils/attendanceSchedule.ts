@@ -44,6 +44,7 @@ export const EVENT_LABELS: Record<AttendanceEventType, string> = {
 export const WORK_SCHEDULE_LABELS: Record<WorkSchedule, string> = {
   [WorkSchedule.NORMAL]: "Normal Working Day",
   [WorkSchedule.AFTERNOON_SHIFT]: "Afternoon Shift",
+  [WorkSchedule.EARLY]: "Early Shift",
 };
 
 /**
