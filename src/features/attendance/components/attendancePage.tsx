@@ -2,7 +2,7 @@
 
 "use client";
 
-import { Volume2, Clock, QrCode, CheckCircle2, Camera, ImageUp, X, Monitor, CalendarDays, Users, ScanFace, LogOut } from "lucide-react";
+import { Volume2, Clock, QrCode, CheckCircle2, Camera, ImageUp, X, Monitor, CalendarDays, Users, ScanFace, LogOut, ChevronDown, ChevronUp } from "lucide-react";
 import Image from "next/image";
 import jsQR from "jsqr";
 import QRCode from "qrcode";
@@ -242,6 +242,8 @@ export default function AttendancePage({
   const [scannerStatus, setScannerStatus] = useState(t("att.pointCamera"));
   const [locationChecking, setLocationChecking] = useState(false);
   const [dismissedScanKey, setDismissedScanKey] = useState("");
+  // Whether the "How to check in & check out" help panel is expanded.
+  const [helpPanelOpen, setHelpPanelOpen] = useState(true);
   // When set, the Today list only shows staff whose status matches this chip.
   // Clicking the active chip again (or "All") clears the filter.
   const [statusFilter, setStatusFilter] = useState<string | null>(null);
@@ -1238,33 +1240,51 @@ export default function AttendancePage({
     return (
       <div className="att-help-card">
         <div className="att-help-head">
-          <h3 className="att-help-title">{t("att.helpTitle")}</h3>
-          <p className="att-help-sub">{t("att.helpSubtitle")}</p>
+          <div className="att-help-head-copy">
+            <h3 className="att-help-title">{t("att.helpTitle")}</h3>
+            <p className="att-help-sub">{t("att.helpSubtitle")}</p>
+          </div>
+          <button
+            type="button"
+            className="att-help-toggle"
+            onClick={() => setHelpPanelOpen((open) => !open)}
+            aria-expanded={helpPanelOpen}
+            aria-label={helpPanelOpen ? t("att.helpHide") : t("att.helpShow")}
+          >
+            {helpPanelOpen ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+            <span className="att-help-toggle-label">
+              {helpPanelOpen ? t("att.helpHide") : t("att.helpShow")}
+            </span>
+          </button>
         </div>
-        <div className="att-help-methods">
-          {methods.map((method) => (
-            <div className="att-help-method" key={method.key}>
-              <div className="att-help-method-head">
-                <span className={`att-help-method-icon att-help-method-icon--${method.key}`}>
-                  {method.icon}
-                </span>
-                <span className="att-help-method-title">{method.title}</span>
-              </div>
-              <ol className="att-help-steps">
-                {method.steps.map((step, i) => (
-                  <li className="att-help-step" key={i}>
-                    <span className="att-help-step-num">{i + 1}</span>
-                    <span className="att-help-step-text">{step}</span>
-                  </li>
-                ))}
-              </ol>
+        {helpPanelOpen && (
+          <>
+            <div className="att-help-methods">
+              {methods.map((method) => (
+                <div className="att-help-method" key={method.key}>
+                  <div className="att-help-method-head">
+                    <span className={`att-help-method-icon att-help-method-icon--${method.key}`}>
+                      {method.icon}
+                    </span>
+                    <span className="att-help-method-title">{method.title}</span>
+                  </div>
+                  <ol className="att-help-steps">
+                    {method.steps.map((step, i) => (
+                      <li className="att-help-step" key={i}>
+                        <span className="att-help-step-num">{i + 1}</span>
+                        <span className="att-help-step-text">{step}</span>
+                      </li>
+                    ))}
+                  </ol>
+                </div>
+              ))}
             </div>
-          ))}
-        </div>
-        <p className="att-help-tip">
-          <span className="att-help-tip-dot" />
-          {t("att.helpTip1")}
-        </p>
+            <p className="att-help-tip">
+              <span className="att-help-tip-dot" />
+              {t("att.helpTip1")}
+            </p>
+          </>
+        )}
       </div>
     );
   }

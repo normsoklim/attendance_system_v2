@@ -1,7 +1,7 @@
 // src/app/api/v1/permissions/route.ts
 
 import { v2 as cloudinary } from "cloudinary";
-import { RoleName } from "@prisma/client";
+import { AttendanceStatus, RoleName } from "@prisma/client";
 import { prisma } from "@/server/database/prisma";
 import {
   addDaysIso,
@@ -332,6 +332,40 @@ export async function PATCH(request: Request) {
         readAt: existing.readAt || new Date(),
       },
     });
+
+    // When a permission is approved, mark the attendance records for the
+    // approved date range as ON_LEAVE so the attendance screen shows
+    // "On Leave" instead of "Absent" for those days.
+    if (body.status === "approved") {
+      const fromStr = dateOnly(existing.startDate);
+      const toStr = dateOnly(existing.endDate);
+      const dates: string[] = [];
+      let cursor = dateInCambodia(fromStr);
+      const end = dateInCambodia(toStr);
+      while (cursor <= end) {
+        dates.push(dateOnly(cursor));
+        cursor.setDate(cursor.getDate() + 1);
+      }
+      for (const dateStr of dates) {
+        const workDate = dateInCambodia(dateStr);
+        await prisma.attendance.upsert({
+          where: {
+            userId_workDate: {
+              userId: existing.userId,
+              workDate,
+            },
+          },
+          update: {
+            status: AttendanceStatus.ON_LEAVE,
+          },
+          create: {
+            userId: existing.userId,
+            workDate,
+            status: AttendanceStatus.ON_LEAVE,
+          },
+        });
+      }
+    }
 
     // Notify Telegram + Teams of the review outcome (approved / rejected).
     if (body.status === "approved" || body.status === "rejected") {
