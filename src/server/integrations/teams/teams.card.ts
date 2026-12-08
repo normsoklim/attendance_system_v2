@@ -505,7 +505,10 @@ export function buildPermissionCard(message: PermissionTeamsMessage): TeamsAdapt
   ];
 
   // Sick leave document: show image inline when it is an image, otherwise
-  // provide an "Open Document" button so reviewers can view the certificate.
+  // provide an "Open document" button so reviewers can view the certificate.
+  // Action.OpenUrl must live in the card's top-level `actions` array — placing
+  // it inside `body` produces an invalid Adaptive Card that Teams rejects.
+  const documentActions: CardAction[] = [];
   if (message.documentUrl && message.leaveType === "sick") {
     const isImage = /\.(png|jpe?g|gif|webp|bmp|avif)$/i.test(message.documentUrl.split("?")[0]);
     if (isImage) {
@@ -524,7 +527,7 @@ export function buildPermissionCard(message: PermissionTeamsMessage): TeamsAdapt
           spacing: "Medium",
         }),
       );
-      body.push({
+      documentActions.push({
         type: "Action.OpenUrl",
         title: "Open document",
         url: message.documentUrl,
@@ -552,41 +555,40 @@ export function buildPermissionCard(message: PermissionTeamsMessage): TeamsAdapt
 
   if (!reviewed && message.id) {
     body.push(
-      container([
-        textBlock("Comment (optional)", {
-          weight: "Bolder",
-          size: "Small",
-          spacing: "Medium",
-        }),
-        {
-          type: "Input.Text",
-          id: "managerComment",
-          placeholder: "Add a comment...",
-          isMultiline: true,
-          maxLength: 500,
-          spacing: "Small",
-        },
-      ]),
+      textBlock("Comment (optional)", {
+        size: "Small",
+        isSubtle: true,
+        spacing: "Medium",
+      }),
+      {
+        type: "Input.Text",
+        id: "managerComment",
+        placeholder: "Add a comment...",
+        maxLength: 250,
+        spacing: "Small",
+      },
     );
   }
 
-  const actions =
-    !reviewed && message.id
-      ? [
-          {
-            type: "Action.Submit",
-            title: "Approve",
-            style: "positive",
-            data: { action: "approve", scope: "perm", id: message.id },
-          },
-          {
-            type: "Action.Submit",
-            title: "Reject",
-            style: "destructive",
-            data: { action: "reject", scope: "perm", id: message.id },
-          },
-        ]
-      : undefined;
+  const actions: CardAction[] = [];
+  if (!reviewed && message.id) {
+    actions.push(
+      {
+        type: "Action.Submit",
+        title: "Approve",
+        style: "positive",
+        data: { action: "approve", scope: "perm", id: message.id },
+      },
+      {
+        type: "Action.Submit",
+        title: "Reject",
+        style: "destructive",
+        data: { action: "reject", scope: "perm", id: message.id },
+      },
+    );
+  }
+  // Keep the document link available even after the request is reviewed.
+  actions.push(...documentActions);
 
   return card(
     body,

@@ -58,11 +58,9 @@ export async function sendCorrectionReviewTeamsAlert(message: CorrectionTeamsMes
 }
 
 export async function sendPermissionTeamsAlert(message: PermissionTeamsMessage) {
-  // Do not push sick-leave permission requests to Microsoft Teams
-  // (the document upload for sick leave is not supported in Teams).
-  // All other leave types are sent normally.
-  if (message.leaveType === "sick") return;
-
+  // All leave types (including sick leave) are pushed to Microsoft Teams. The
+  // permission card renders the sick-leave certificate inline when it is an
+  // image, or exposes an "Open document" action for PDFs/other files.
   const channel = resolveTeamsChannel("permission");
   if (!channel) return;
 
