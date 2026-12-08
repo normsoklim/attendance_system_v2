@@ -486,6 +486,23 @@ export function buildPermissionCard(message: PermissionTeamsMessage): TeamsAdapt
     container([factSet(facts)]),
   ];
 
+  if (!reviewed && message.id) {
+    body.push(
+      textBlock("Manager comment (required before approving or rejecting):", {
+        weight: "Bolder",
+        size: "Small",
+        spacing: "Medium",
+      }),
+    );
+    body.push({
+      type: "Input.Text",
+      id: "permComment",
+      placeholder: "Add a comment for the staff member...",
+      maxLength: 500,
+      spacing: "Small",
+    });
+  }
+
   if (reviewed) {
     const approved = message.status === "approved";
     body.push(

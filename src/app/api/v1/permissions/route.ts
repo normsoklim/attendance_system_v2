@@ -319,8 +319,16 @@ export async function PATCH(request: Request) {
       return jsonError("Valid permission id and status are required.");
     }
 
+    if ((body.status === "approved" || body.status === "rejected") && !body.managerComment?.trim()) {
+      return jsonError("A comment is required when approving or rejecting a permission request.");
+    }
+
     const existing = await prisma.leaveRequest.findUnique({ where: { id: body.id } });
     if (!existing) return jsonError("Permission request not found.", 404);
+
+    if (existing.status !== "PENDING") {
+      return jsonError("This request has already been reviewed.", 400);
+    }
 
     await prisma.leaveRequest.update({
       where: { id: body.id },
