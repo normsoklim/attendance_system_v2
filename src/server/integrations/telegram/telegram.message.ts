@@ -1,15 +1,30 @@
 // src/server/integrations/telegram/telegram.message.ts
 // Builders for the Telegram notification messages.
 //
-// Modern clean design principles:
+// Modern clean design principles (no emojis):
 //   1. Bold header with category icon and action name
-//   2. Structured card using blockquote with icon-prefixed rows
-//   3. Color-coded status badges using HTML color spans
+//   2. Structured card using blockquote with label-prefixed rows
+//   3. Status indicators using bold text
 //   4. Subtle footer with capture source
 //   5. Consistent spacing and visual hierarchy
 //
 // Every dynamic value goes through escapeHtml() because the client sends the
 // text with parse_mode = "HTML".
+//
+// Telegram HTML parse_mode supports only:
+//   <b>, <strong> - bold
+//   <i>, <em> - italic
+//   <u>, <ins> - underline
+//   , <strike>, <del> - strikethrough
+//   <a href="..."> - links
+//   <code> - inline code
+//   <pre> - pre-formatted code
+//   <blockquote> - block quotes
+// Custom <span style="..."> is NOT supported.
+//
+// All messages are designed to work as photo captions (sendPhoto) as well as
+// regular text messages (sendMessage). The icon is rendered as an inline image
+// at the top of the message.
 
 import {
   LEAVE_TYPE_LABELS,
@@ -22,11 +37,10 @@ import {
   STATUS_ICON,
   SOURCE_ICON,
   CATEGORY_ICON,
+  DECISION_ICON,
   telegramIcon,
   escapeHtml,
   truncate,
-  getStatusColor,
-  getCategoryColor,
 } from "@/lib/branding";
 import type {
   AttendanceSource,
@@ -86,6 +100,12 @@ const SOURCE_META: Record<AttendanceSource, { icon: string; label: string }> = {
   auto: { icon: telegramIcon(SOURCE_ICON.auto), label: "Automatic" },
 };
 
+/** Decision icons for approve/reject actions. */
+const DECISION_META: Record<string, { icon: string; label: string }> = {
+  approved: { icon: telegramIcon(DECISION_ICON.approve), label: "Approved" },
+  rejected: { icon: telegramIcon(DECISION_ICON.reject), label: "Rejected" },
+};
+
 /** Turn a stored note ("in-On Time", "out-Early · …") into a short label. */
 function noteLabel(note?: string): string {
   if (!note) return "";
@@ -100,15 +120,6 @@ function noteLabel(note?: string): string {
   if (firstNote.toLowerCase() === "on time") return "On Time";
 
   return firstNote.replace(/^out-/, "");
-}
-
-/** Build a colored status badge for Telegram HTML. */
-function buildStatusBadge(status: string): string {
-  const meta = STATUS_META[status.trim().toLowerCase()];
-  if (!meta) return "";
-
-  const color = getStatusColor(status).hex;
-  return `<span style="color:${color}">${meta.icon} <b>${escapeHtml(meta.label)}</b></span>`;
 }
 
 /** Build location rows with verification badge. */
@@ -146,9 +157,9 @@ function buildLocationRows(location?: AttendanceLocation): string[] {
 
   // Only claim a verified location when a real distance was measured.
   if (location.insideApprovedArea === false) {
-    rows.push('<span style="color:#DC2626"><i>Outside approved area</i></span>');
+    rows.push("<i>Outside approved area</i>");
   } else if (Number.isFinite(distanceM) && distanceM >= 0) {
-    rows.push('<span style="color:#16A34A"><i>Location verified</i></span>');
+    rows.push("<i>Location verified</i>");
   }
 
   return rows;
@@ -156,9 +167,8 @@ function buildLocationRows(location?: AttendanceLocation): string[] {
 
 /** Build a header line with category icon and action label. */
 function buildHeader(category: string, actionLabel: string): string {
-  const catIcon = telegramIcon(CATEGORY_ICON[category] || "checkin.svg", 22);
-  const color = getCategoryColor(category).hex;
-  return `${catIcon} <span style="color:${color}"><b>${escapeHtml(actionLabel)}</b></span>`;
+  const catIcon = telegramIcon(CATEGORY_ICON[category] || "checkin.png", 22);
+  return `${catIcon} <b>${escapeHtml(actionLabel)}</b>`;
 }
 
 /** Build a key-value row with icon prefix. */
@@ -173,7 +183,7 @@ function buildSimpleRow(label: string, value: string): string {
 
 export function buildAttendanceMessage(message: AttendanceTelegramMessage): string {
   const action = ACTION_META[message.action] ?? {
-    icon: telegramIcon("checkin.svg"),
+    icon: telegramIcon("checkin.png"),
     label: message.action,
   };
   const status = message.status ? STATUS_META[message.status.trim().toLowerCase()] : null;
@@ -182,7 +192,7 @@ export function buildAttendanceMessage(message: AttendanceTelegramMessage): stri
   const rows: string[] = [];
 
   // Staff name as the first row
-  rows.push(buildRow(telegramIcon("source-manual.svg", 18), "Staff", message.staffName));
+  rows.push(buildRow(telegramIcon("source-manual.png", 18), "Staff", message.staffName));
 
   // Date and time
   const when = [
@@ -200,11 +210,11 @@ export function buildAttendanceMessage(message: AttendanceTelegramMessage): stri
   }
 
   if (status) {
-    const badge = buildStatusBadge(message.status);
+    const statusText = `<b>${escapeHtml(status.label)}</b>`;
     if (note && note.length <= 24) {
-      rows.push(`${badge} · ${escapeHtml(note)}`);
+      rows.push(`${status.icon} ${statusText} · ${escapeHtml(note)}`);
     } else {
-      rows.push(badge);
+      rows.push(`${status.icon} ${statusText}`);
       if (note) {
         const sentence = note.charAt(0).toUpperCase() + note.slice(1);
         rows.push(escapeHtml(sentence));
@@ -227,7 +237,7 @@ export function buildAttendanceMessage(message: AttendanceTelegramMessage): stri
 
   // Footer with source
   const footer = source
-    ? `\n${source.icon} <span style="color:#6B7280"><i>${escapeHtml(source.label)}</i></span>`
+    ? `\n${source.icon} <i>${escapeHtml(source.label)}</i>`
     : "";
 
   const header = buildHeader("attendance", action.label);
@@ -237,7 +247,7 @@ export function buildAttendanceMessage(message: AttendanceTelegramMessage): stri
 
 export function buildCorrectionMessage(message: CorrectionTelegramMessage): string {
   const rows: string[] = [
-    buildRow(telegramIcon("source-manual.svg", 18), "Staff", message.staffName),
+    buildRow(telegramIcon("source-manual.png", 18), "Staff", message.staffName),
     buildSimpleRow("Date", formatTelegramDate(message.date)),
   ];
 
@@ -259,10 +269,7 @@ export function buildCorrectionMessage(message: CorrectionTelegramMessage): stri
 
   // Review outcome: render a decision card instead of the pending request.
   if (message.status === "approved" || message.status === "rejected") {
-    const approved = message.status === "approved";
-    const decisionColor = approved ? "#16A34A" : "#DC2626";
-    const decisionLabel = approved ? "Approved" : "Rejected";
-    const decisionIcon = approved ? "✅" : "❌";
+    const decision = DECISION_META[message.status];
 
     if (message.reviewedBy) {
       rows.push(buildSimpleRow("Reviewed by", message.reviewedBy));
@@ -273,14 +280,14 @@ export function buildCorrectionMessage(message: CorrectionTelegramMessage): stri
 
     const card = rows.filter(Boolean).join("\n");
     const header = buildHeader("correction", "Attendance Correction");
-    const decision = `\n<span style="color:${decisionColor}"><b>${decisionIcon} ${decisionLabel}</b></span>`;
+    const decisionLine = `\n${decision.icon} <b>${decision.label}</b>`;
 
-    return `${header}\n<blockquote>${card}</blockquote>${decision}`;
+    return `${header}\n<blockquote>${card}</blockquote>${decisionLine}`;
   }
 
   const card = rows.filter(Boolean).join("\n");
   const header = buildHeader("correction", "Attendance Correction");
-  const pending = `\n<span style="color:#D97706"><i>⏳ Awaiting review</i></span>`;
+  const pending = `\n<i>Awaiting review</i>`;
 
   return `${header}\n<blockquote>${card}</blockquote>${pending}`;
 }
@@ -294,7 +301,7 @@ export function buildPermissionMessage(message: PermissionTelegramMessage): stri
   const span = from && to && to !== from ? `${from} → ${to}` : from || to;
 
   const rows: string[] = [
-    buildRow(telegramIcon("source-manual.svg", 18), "Staff", message.staffName),
+    buildRow(telegramIcon("source-manual.png", 18), "Staff", message.staffName),
     buildSimpleRow("Type", leaveType),
     buildSimpleRow("Dates", `${span} · <b>${message.days}</b> ${message.days === 1 ? "day" : "days"}`),
   ];
@@ -308,10 +315,7 @@ export function buildPermissionMessage(message: PermissionTelegramMessage): stri
 
   // Review outcome: render a decision card instead of the pending request.
   if (message.status === "approved" || message.status === "rejected") {
-    const approved = message.status === "approved";
-    const decisionColor = approved ? "#16A34A" : "#DC2626";
-    const decisionLabel = approved ? "Approved" : "Rejected";
-    const decisionIcon = approved ? "✅" : "❌";
+    const decision = DECISION_META[message.status];
 
     if (message.reviewedBy) {
       rows.push(buildSimpleRow("Reviewed by", message.reviewedBy));
@@ -322,14 +326,14 @@ export function buildPermissionMessage(message: PermissionTelegramMessage): stri
 
     const card = rows.filter(Boolean).join("\n");
     const header = buildHeader("permission", "Leave Request");
-    const decision = `\n<span style="color:${decisionColor}"><b>${decisionIcon} ${decisionLabel}</b></span>`;
+    const decisionLine = `\n${decision.icon} <b>${decision.label}</b>`;
 
-    return `${header}\n<blockquote>${card}</blockquote>${decision}`;
+    return `${header}\n<blockquote>${card}</blockquote>${decisionLine}`;
   }
 
   const card = rows.filter(Boolean).join("\n");
   const header = buildHeader("permission", "Leave Request");
-  const pending = `\n<span style="color:#D97706"><i>⏳ Awaiting review</i></span>`;
+  const pending = `\n<i>Awaiting review</i>`;
 
   return `${header}\n<blockquote>${card}</blockquote>${pending}`;
 }

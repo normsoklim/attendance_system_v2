@@ -13,6 +13,8 @@ import {
 } from "./telegram.message";
 import {
   ACTION_ICON,
+  CATEGORY_ICON,
+  escapeHtml,
   iconUrl,
 } from "@/lib/branding";
 import type {
@@ -37,6 +39,10 @@ export async function sendAttendanceTelegramAlert(message: AttendanceTelegramMes
 }
 
 export async function sendCorrectionTelegramAlert(message: CorrectionTelegramMessage) {
+  // Send as photo with caption for consistent visual identity across all alerts.
+  const iconUrlValue = iconUrl(CATEGORY_ICON.correction);
+  const caption = buildCorrectionMessage(message);
+
   // Attach Approve / Reject buttons only for a pending request (no decision yet).
   const inlineKeyboard: TelegramInlineKeyboard | undefined =
     message.id && !message.status
@@ -48,13 +54,16 @@ export async function sendCorrectionTelegramAlert(message: CorrectionTelegramMes
         ]
       : undefined;
 
-  await sendTelegramMessage("correction", buildCorrectionMessage(message), {
+  await sendTelegramPhoto("correction", iconUrlValue, caption, {
     inlineKeyboard,
   });
 }
 
 export async function sendCorrectionReviewTelegramAlert(message: CorrectionTelegramMessage) {
-  await sendTelegramMessage("correction", buildCorrectionMessage(message));
+  const iconUrlValue = iconUrl(CATEGORY_ICON.correction);
+  const caption = buildCorrectionMessage(message);
+
+  await sendTelegramPhoto("correction", iconUrlValue, caption);
 }
 
 /**
@@ -62,6 +71,9 @@ export async function sendCorrectionReviewTelegramAlert(message: CorrectionTeleg
  * buttons are attached so the boss / HR can act straight from the chat.
  */
 export async function sendPermissionTelegramAlert(message: PermissionTelegramMessage) {
+  const iconUrlValue = iconUrl(CATEGORY_ICON.permission);
+  const caption = buildPermissionMessage(message);
+
   const inlineKeyboard: TelegramInlineKeyboard | undefined = message.id
     ? [
         [
@@ -71,14 +83,17 @@ export async function sendPermissionTelegramAlert(message: PermissionTelegramMes
       ]
     : undefined;
 
-  await sendTelegramMessage("permission", buildPermissionMessage(message), {
+  await sendTelegramPhoto("permission", iconUrlValue, caption, {
     inlineKeyboard,
   });
 }
 
 /** Review outcome (approved / rejected) — no buttons, just the decision card. */
 export async function sendPermissionReviewTelegramAlert(message: PermissionTelegramMessage) {
-  await sendTelegramMessage("permission", buildPermissionMessage(message));
+  const iconUrlValue = iconUrl(CATEGORY_ICON.permission);
+  const caption = buildPermissionMessage(message);
+
+  await sendTelegramPhoto("permission", iconUrlValue, caption);
 }
 
 /**
@@ -191,12 +206,4 @@ export async function sendAttendanceQrTelegram(params: {
   return sendTelegramDirectPhoto("reminder", params.chatId, params.qrPng, caption, {
     inlineKeyboard,
   });
-}
-
-/** Minimal HTML escaping for values interpolated into Telegram HTML messages. */
-function escapeHtml(value: string): string {
-  return value
-    .replace(/&/g, "&")
-    .replace(/</g, "<")
-    .replace(/>/g, ">");
 }

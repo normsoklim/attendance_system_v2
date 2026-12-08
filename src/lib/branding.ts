@@ -2,7 +2,7 @@
 //
 // Attendance System notification branding.
 // Centralises the visual identity used across Telegram and Microsoft Teams
-// notifications so emojis are replaced with custom SVG icons and the company
+// notifications so emojis are replaced with custom PNG icons and the company
 // logo. Colours follow a modern, accessible palette with semantic meaning.
 
 const APP_URL =
@@ -12,7 +12,7 @@ const APP_URL =
 export const COMPANY_LOGO_URL =
   process.env.ATTENDANCE_LOGO_URL || `${APP_URL}/Law_Firm_Logo.png`;
 
-/** Base URL for notification SVG icons. */
+/** Base URL for notification PNG icons. */
 export const ICON_BASE_URL = `${APP_URL}/icons`;
 
 /**
@@ -51,42 +51,48 @@ export const BRAND_COLORS = {
   textInverse: "#FFFFFF",   // White
 } as const;
 
-/** Icon file name per attendance action. */
+/** Icon file name per attendance action (PNG format). */
 export const ACTION_ICON: Record<string, string> = {
-  morningIn: "checkin.svg",
-  lunchOut: "checkout.svg",
-  afternoonIn: "checkin.svg",
-  endOut: "checkout.svg",
+  morningIn: "checkin.png",
+  lunchOut: "checkout.png",
+  afternoonIn: "checkin.png",
+  endOut: "checkout.png",
 };
 
-/** Icon file name per attendance status. */
+/** Icon file name per attendance status (PNG format). */
 export const STATUS_ICON: Record<string, string> = {
-  present: "status-present.svg",
-  late: "status-late.svg",
-  early: "status-early.svg",
-  absent: "status-absent.svg",
-  incomplete: "status-incomplete.svg",
-  permission: "status-permission.svg",
-  "joined event": "status-permission.svg",
-  "half day": "status-late.svg",
+  present: "status-present.png",
+  late: "status-late.png",
+  early: "status-early.png",
+  absent: "status-absent.png",
+  incomplete: "status-incomplete.png",
+  permission: "status-permission.png",
+  "joined event": "status-permission.png",
+  "half day": "status-late.png",
 };
 
-/** Icon file name per attendance source. */
+/** Icon file name per attendance source (PNG format). */
 export const SOURCE_ICON: Record<string, string> = {
-  face: "source-face.svg",
-  gps: "source-gps.svg",
-  quick: "source-quick.svg",
-  qr: "source-qr.svg",
-  manual: "source-manual.svg",
-  auto: "source-auto.svg",
+  face: "source-face.png",
+  gps: "source-gps.png",
+  quick: "source-quick.png",
+  qr: "source-qr.png",
+  manual: "source-manual.png",
+  auto: "source-auto.png",
 };
 
-/** Category icons for notification types. */
+/** Category icons for notification types (PNG format). */
 export const CATEGORY_ICON: Record<string, string> = {
-  attendance: "checkin.svg",
-  correction: "correction.svg",
-  permission: "permission.svg",
-  reminder: "checkin.svg",
+  attendance: "checkin.png",
+  correction: "correction.png",
+  permission: "permission.png",
+  reminder: "checkin.png",
+};
+
+/** Decision icons for approve/reject actions (PNG format). */
+export const DECISION_ICON: Record<string, string> = {
+  approve: "approve.png",
+  reject: "reject.png",
 };
 
 /** Build a full icon URL. */
@@ -95,8 +101,8 @@ export function iconUrl(fileName: string): string {
 }
 
 /**
- * Build a Telegram HTML <img> tag for an icon.
- * Telegram's HTML parse_mode supports inline images, so we render the SVG
+ * Build a Telegram HTML  tag for an icon.
+ * Telegram's HTML parse_mode supports inline images, so we render the PNG
  * as a small inline image instead of an emoji.
  */
 export function telegramIcon(fileName: string, size = 20): string {

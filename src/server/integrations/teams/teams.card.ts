@@ -22,6 +22,7 @@ import {
   STATUS_ICON,
   SOURCE_ICON,
   CATEGORY_ICON,
+  DECISION_ICON,
   teamsIconElement,
   teamsLogoElement,
   getStatusColor,
@@ -529,26 +530,39 @@ export function buildCorrectionCard(message: CorrectionTeamsMessage): TeamsAdapt
   if (reviewed) {
     const approved = message.status === "approved";
     const color = approved ? "Good" : "Attention";
-    const icon = approved ? "✅" : "❌";
+    const decisionIcon = teamsIconElement(
+      approved ? DECISION_ICON.approve : DECISION_ICON.reject,
+      20,
+    );
     const label = approved ? "Approved" : "Rejected";
 
     body.push(
       container([
-        textBlock(`${icon} ${label}`, {
-          weight: "Bolder",
-          color,
-          size: "Medium",
-          spacing: "Medium",
-        }),
+        columnSet([
+          column([decisionIcon], "auto"),
+          column([
+            textBlock(label, {
+              weight: "Bolder",
+              color,
+              size: "Medium",
+              spacing: "None",
+            }),
+          ], "stretch"),
+        ]),
       ], "emphasis"),
     );
   } else {
     body.push(
       container([
-        textBlock("⏳ Awaiting review", {
-          isSubtle: true,
-          spacing: "Medium",
-        }),
+        columnSet([
+          column([teamsIconElement("status-incomplete.png", 20)], "auto"),
+          column([
+            textBlock("Awaiting review", {
+              isSubtle: true,
+              spacing: "None",
+            }),
+          ], "stretch"),
+        ]),
       ]),
     );
   }
@@ -633,26 +647,39 @@ export function buildPermissionCard(message: PermissionTeamsMessage): TeamsAdapt
   if (reviewed) {
     const approved = message.status === "approved";
     const color = approved ? "Good" : "Attention";
-    const icon = approved ? "✅" : "❌";
+    const decisionIcon = teamsIconElement(
+      approved ? DECISION_ICON.approve : DECISION_ICON.reject,
+      20,
+    );
     const label = approved ? "Approved" : "Rejected";
 
     body.push(
       container([
-        textBlock(`${icon} ${label}`, {
-          weight: "Bolder",
-          color,
-          size: "Medium",
-          spacing: "Medium",
-        }),
+        columnSet([
+          column([decisionIcon], "auto"),
+          column([
+            textBlock(label, {
+              weight: "Bolder",
+              color,
+              size: "Medium",
+              spacing: "None",
+            }),
+          ], "stretch"),
+        ]),
       ], "emphasis"),
     );
   } else {
     body.push(
       container([
-        textBlock("⏳ Awaiting review", {
-          isSubtle: true,
-          spacing: "Medium",
-        }),
+        columnSet([
+          column([teamsIconElement("status-incomplete.png", 20)], "auto"),
+          column([
+            textBlock("Awaiting review", {
+              isSubtle: true,
+              spacing: "None",
+            }),
+          ], "stretch"),
+        ]),
       ]),
     );
   }
