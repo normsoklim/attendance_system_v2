@@ -524,10 +524,12 @@ async function handleReviewAction(
     return;
   }
 
+  const managerComment = typeof value.managerComment === "string" ? value.managerComment.trim() : undefined;
   const result = await reviewAttendanceCorrection({
     id,
     action,
     actorName: actorName(activity),
+    managerComment,
   });
 
   if (result.ok === false) {
