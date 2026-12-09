@@ -108,3 +108,27 @@ export function checkDocumentUpload(
   }
   return { status: "ok", ext: detected.ext, mime: detected.mime };
 }
+
+/**
+ * Validate an uploaded supporting document that may be either an image
+ * (JPG/PNG/WebP/GIF) or a document (PDF/Office). Used for attachments such as
+ * hospital certificates where a photo of the paper is just as valid as a scan.
+ * Enforces the 5MB limit shared with the client-side upload form.
+ */
+export function checkSupportingDocumentUpload(
+  bytes: Uint8Array | ArrayBuffer,
+  sizeBytes: number
+): FileCheckResult {
+  if (sizeBytes <= 0) return { status: "error", reason: "The file is empty." };
+  if (sizeBytes > MAX_IMAGE_BYTES) {
+    return { status: "error", reason: "File is larger than the 5MB limit." };
+  }
+  const image = detectImageType(bytes);
+  if (image) return { status: "ok", ext: image.ext, mime: image.mime };
+  const document = detectDocumentType(bytes);
+  if (document) return { status: "ok", ext: document.ext, mime: document.mime };
+  return {
+    status: "error",
+    reason: "Only JPG, PNG, WebP, GIF, PDF, Word or Excel files are allowed.",
+  };
+}

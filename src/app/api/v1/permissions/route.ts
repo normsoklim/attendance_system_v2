@@ -18,7 +18,7 @@ import { listCorrections } from "@/server/modules/attendance-corrections/correct
 import { WORK_RULES } from "@/server/modules/attendance/utils/attendanceData";
 import { sendPermissionAlert, sendPermissionReviewAlert } from "@/server/integrations/notifications";
 import type { LeaveType, PermissionStatus } from "@/shared/types";
-import { checkDocumentUpload } from "@/shared/security/file-signature";
+import { checkSupportingDocumentUpload } from "@/shared/security/file-signature";
 
 export const dynamic = "force-dynamic";
 
@@ -55,8 +55,9 @@ async function uploadDocument(file: File, staffId: string) {
 
   const buffer = Buffer.from(await file.arrayBuffer());
   // Validate the actual document content (magic bytes + size), not the
-  // browser-supplied filename/MIME type, before uploading.
-  const check = checkDocumentUpload(buffer, file.size);
+  // browser-supplied filename/MIME type, before uploading. Hospital
+  // certificates may be a photo (JPG/PNG/WebP/GIF) or a scanned PDF/Office doc.
+  const check = checkSupportingDocumentUpload(buffer, file.size);
   if (check.status === "error") {
     throw new Error(check.reason);
   }

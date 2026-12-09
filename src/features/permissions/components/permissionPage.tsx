@@ -687,7 +687,7 @@ export default function PermissionPage({
             <input
               ref={sickDocRef}
               type="file"
-              accept="image/*,.pdf"
+              accept="image/*,.pdf,.doc,.docx,.xls,.xlsx"
               style={{ display: "none" }}
               onChange={(e) => {
                 const file = e.target.files?.[0];
