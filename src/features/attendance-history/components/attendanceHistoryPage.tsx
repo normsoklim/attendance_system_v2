@@ -6,7 +6,7 @@ import { BarChart3, CalendarDays, ChevronDown, ChevronLeft, ChevronRight, Clock,
 import Image from "next/image";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { getAbsenceCountingStartDate, getStaffInitials, isKhmerPublicHoliday, WORK_RULES } from "@/server/modules/attendance/utils/attendanceData";
+import { getAbsenceCountingStartDate, getStaffInitials, isKhmerPublicHoliday } from "@/server/modules/attendance/utils/attendanceData";
 import { calculateWorkingHours, formatWorkingHours } from "@/server/modules/attendance/utils/workingHours";
 import { LEAVE_TYPE_LABELS, ATTENDANCE_STATUSES, ATTENDANCE_STATUS_COLORS } from "@/shared/types";
 import type { AttendanceStatus } from "@/shared/types";
@@ -34,6 +34,10 @@ const CORRECTION_DRAFT_KEY = "ann-attendance-correction-draft";
 const MONTHS_SHORT = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"] as const;
 // ~31 rows per page keeps a yearly report to roughly 12 predictable pages.
 const YEAR_PAGE_SIZE = 31;
+// Sentinel for the "All users" filter (privileged roles only): the history
+// table, summary, chart and export then cover every staff member instead of
+// a single selected user.
+const ALL_STAFF_ID = "__all__";
 
 function todayIso() {
   return new Intl.DateTimeFormat("en-CA", {
@@ -372,8 +376,18 @@ export default function AttendanceHistoryPage({
     return () => document.removeEventListener("keydown", handleKeyDown);
   }, [exportOpen]);
 
-  const staffId = canViewAllStaff ? selectedStaffId : ownStaffId;
-  const selectedStaff = snapshot.staff.find((staff) => staff.id === staffId);
+  const isAllUsersSelected = canViewAllStaff && selectedStaffId === ALL_STAFF_ID;
+  const staffId = canViewAllStaff && !isAllUsersSelected ? selectedStaffId : ownStaffId;
+  const selectedStaff = isAllUsersSelected
+    ? undefined
+    : snapshot.staff.find((staff) => staff.id === staffId);
+  // Staff covered by the current user filter: everyone in "All users" mode,
+  // otherwise just the selected user (or the signed-in user for own history).
+  const filteredStaff = isAllUsersSelected
+    ? snapshot.staff
+    : selectedStaff
+      ? [selectedStaff]
+      : [];
 
   const visibleStaff = useMemo(() => {
     const term = userSearch.trim().toLowerCase();
@@ -440,30 +454,47 @@ export default function AttendanceHistoryPage({
     [absenceStartByStaff]
   );
 
-  const rows = useMemo(() => filterDates.map((date) => {
-    const record = recordByKey.get(`${staffId}|${date}`);
-    const permission = findPermission(staffId, date);
-    const dayOff = isWeekend(date);
-    const holiday = isKhmerPublicHoliday(date);
-    const upcoming = date > todayIso();
-    const beforeAbsenceStart = selectedStaff ? !countsAbsence(staffId, date) : false;
-    const status = getRecordStatus(record, permission, dayOff, upcoming, beforeAbsenceStart);
-    const note = permission
-      ? `${LEAVE_TYPE_LABELS[permission.leaveType]}: ${permission.reason}`
-      : holiday
-        ? `${holiday.nameEn || holiday.nameKm}`
-        : record?.note || (status === "absent" ? t("hist.noPermissionRecorded") : "");
+  // One history row for a given staff member on a given date. In "All users"
+  // mode this runs for every staff member × every date in the range; otherwise
+  // only for the selected user, preserving the original single-user behaviour.
+  const buildRow = useCallback(
+    (staff: (typeof snapshot.staff)[number] | undefined, date: string) => {
+      const targetStaffId = staff?.id || staffId;
+      const record = recordByKey.get(`${targetStaffId}|${date}`);
+      const permission = findPermission(targetStaffId, date);
+      const dayOff = isWeekend(date);
+      const holiday = isKhmerPublicHoliday(date);
+      const upcoming = date > todayIso();
+      const beforeAbsenceStart = staff ? !countsAbsence(targetStaffId, date) : false;
+      const status = getRecordStatus(record, permission, dayOff, upcoming, beforeAbsenceStart);
+      const note = permission
+        ? `${LEAVE_TYPE_LABELS[permission.leaveType]}: ${permission.reason}`
+        : holiday
+          ? `${holiday.nameEn || holiday.nameKm}`
+          : record?.note || (status === "absent" ? t("hist.noPermissionRecorded") : "");
 
-    // Approved leave (any type) excuses the day — never count working hours.
-    const workingHours = (record && !permission) ? calculateWorkingHours(record as AttendanceRecord) : null;
-    return { date, record, permission, dayOff, status, note, workingHours };
-  }), [filterDates, recordByKey, findPermission, countsAbsence, selectedStaff, staffId]);
+      // Approved leave (any type) excuses the day — never count working hours.
+      const workingHours = (record && !permission) ? calculateWorkingHours(record as AttendanceRecord) : null;
+      return { date, staff, record, permission, dayOff, status, note, workingHours };
+    },
+    [recordByKey, findPermission, countsAbsence, staffId, t, snapshot]
+  );
+
+  const rows = useMemo(
+    () =>
+      isAllUsersSelected
+        ? filterDates.flatMap((date) => snapshot.staff.map((staff) => buildRow(staff, date)))
+        : filterDates.map((date) => buildRow(selectedStaff, date)),
+    [isAllUsersSelected, filterDates, snapshot.staff, buildRow, selectedStaff]
+  );
 
   // Apply the status filter to the whole range first, then paginate the filtered
   // set with a fixed offset page size. Yearly mode keeps ~31 rows per page;
   // day/week/month use 10 per page. Filtering before paginating keeps the page
   // count and the visible rows in sync so the status filter actually works.
-  const pageSize = mode === "year" ? YEAR_PAGE_SIZE : 10;
+  // "All users" expands to one row per user per day, so use a larger page to
+  // keep paging through a month/year of everyone practical.
+  const pageSize = isAllUsersSelected ? (mode === "year" ? YEAR_PAGE_SIZE : 25) : mode === "year" ? YEAR_PAGE_SIZE : 10;
   const filteredRows = useMemo(
     () => (statusFilter === "all" ? rows : rows.filter((row) => row.status === statusFilter)),
     [rows, statusFilter]
@@ -563,12 +594,10 @@ export default function AttendanceHistoryPage({
     changeAnchor(toIsoDate(new Date(year, current.getMonth(), 1)));
   }
 
-  // Daily overview: aggregates every day in the selected range. Privileged roles
-  // (super admin / boss) see all users, everyone else sees their own attendance.
-  const dailyReportStaff = useMemo(
-    () => (canViewAllStaff ? snapshot.staff : selectedStaff ? [selectedStaff] : []),
-    [canViewAllStaff, selectedStaff, snapshot.staff]
-  );
+  // Daily overview: aggregates every day in the selected range for the users
+  // covered by the user filter — everyone in "All users" mode, otherwise the
+  // selected user (or the signed-in user for own history).
+  const dailyReportStaff = filteredStaff;
 
   const dailyReport = useMemo(() => filterDates.map((date) => {
     let present = 0;
@@ -683,7 +712,7 @@ export default function AttendanceHistoryPage({
 
   // ── Report export (daily / weekly / monthly / yearly) ─────────────────────
   function buildReport(granularity: ReportGranularity, scope: ReportScope) {
-    const reportStaff = scope === "all" ? snapshot.staff : selectedStaff ? [selectedStaff] : [];
+    const reportStaff = scope === "all" || isAllUsersSelected ? snapshot.staff : selectedStaff ? [selectedStaff] : [];
     const reportRows: ReportRow[] = [];
     const totals: ReportTotals = { present: 0, late: 0, absent: 0, permission: 0, expected: 0, rate: 0, workingMinutes: 0 };
 
@@ -754,7 +783,8 @@ export default function AttendanceHistoryPage({
 
   function openExportDialog() {
     setExportGroup(modeToGranularity(mode));
-    setExportScope(canViewAllStaff ? "all" : "selected");
+    // Default the export scope to whatever the user filter is showing.
+    setExportScope(canViewAllStaff ? (isAllUsersSelected ? "all" : "selected") : "selected");
     setExportFrom(toIsoDate(start));
     setExportTo(toIsoDate(end));
     setExportOpen(true);
@@ -762,13 +792,14 @@ export default function AttendanceHistoryPage({
 
   function handleReportExport() {
     if (!exportFrom || !exportTo || exportFrom > exportTo) return;
-    const { rows: reportRows, totals } = buildReport(exportGroup, exportScope);
+    const effectiveScope: ReportScope = isAllUsersSelected ? "all" : exportScope;
+    const { rows: reportRows, totals } = buildReport(exportGroup, effectiveScope);
     const groupLabel = REPORT_GROUP_LABELS[exportGroup];
     const meta: ReportMeta = {
       title: `Attendance Report — ${groupLabel}`,
       groupLabel,
       rangeLabel: formatIsoRange(exportFrom, exportTo),
-      usersLabel: exportScope === "all"
+      usersLabel: effectiveScope === "all"
         ? `All users (${snapshot.staff.length})`
         : selectedStaff?.name || currentUser?.name || "Selected user",
       generatedAt: new Intl.DateTimeFormat("en-US", {
@@ -777,12 +808,12 @@ export default function AttendanceHistoryPage({
         timeStyle: "short",
       }).format(new Date()),
     };
-    const base = `attendance-${exportGroup}-${exportFrom}-to-${exportTo}-${exportScope}`;
+    const base = `attendance-${exportGroup}-${exportFrom}-to-${exportTo}-${effectiveScope}`;
 
     if (exportFormat === "csv") {
       downloadCsvReport({ filename: `${base}.csv`, meta, rows: reportRows, totals });
     } else if (exportFormat === "excel") {
-      downloadExcelReport({ filename: `${base}.xls`, sheetName: `${groupLabel} Report`, meta, rows: reportRows, totals });
+      void downloadExcelReport({ filename: `${base}.xlsx`, sheetName: `${groupLabel} Report`, meta, rows: reportRows, totals });
     } else {
       printReportPdf({ filename: `${base}.pdf`, meta, headers: REPORT_HEADERS, rows: reportRows, totals });
     }
@@ -822,7 +853,7 @@ export default function AttendanceHistoryPage({
       </header>
 
       <div className="attendance-history-grid">
-        {isSuperAdmin && (
+        {canViewAllStaff && (
           <div className="att-card attendance-history-people">
             <div className="att-card-header">
               <h2 className="att-card-title">
@@ -874,6 +905,23 @@ export default function AttendanceHistoryPage({
               )}
             </div>
             <div className="attendance-history-people-grid" ref={peopleTrackRef}>
+              <button
+                type="button"
+                className={`history-person-card history-person-card--all ${isAllUsersSelected ? "active" : ""}`}
+                onClick={() => changeStaff(ALL_STAFF_ID)}
+                aria-pressed={isAllUsersSelected}
+                title={t("hist.allUsers")}
+              >
+                <span className="avatar history-all-users-avatar" aria-hidden="true">
+                  <Users size={18} />
+                </span>
+                <span className="history-person-meta">
+                  <span className="history-person-name">
+                    {t("hist.allUsers")} ({snapshot.staff.length})
+                  </span>
+                  <span className="history-person-role">{t("hist.allUsersSub")}</span>
+                </span>
+              </button>
               {visibleStaff.map((staff) => {
                 const isActive = staff.id === selectedStaffId;
                 return (
@@ -914,23 +962,36 @@ export default function AttendanceHistoryPage({
 
         <div className="att-card attendance-history-controls">
           <div className="attendance-history-person">
-            <span className="avatar">{selectedStaff ? getStaffInitials(selectedStaff.name) : "?"}</span>
+            {isAllUsersSelected ? (
+              <span className="avatar history-all-users-avatar" aria-hidden="true"><Users size={18} /></span>
+            ) : (
+              <span className="avatar">{selectedStaff ? getStaffInitials(selectedStaff.name) : "?"}</span>
+            )}
             <div>
-              <p className="item-title">{selectedStaff?.name || currentUser?.name || t("hist.myAttendance")}</p>
+              <p className="item-title">
+                {isAllUsersSelected
+                  ? `${t("hist.allUsers")} (${snapshot.staff.length})`
+                  : selectedStaff?.name || currentUser?.name || t("hist.myAttendance")}
+              </p>
               <p className="muted">
                 {t("hist.viewing")} {dateFrom && dateTo ? formatIsoRange(dateFrom, dateTo) : formatRange(start, end, mode)}
               </p>
             </div>
           </div>
 
-          <div className={`history-control-row${isBoss ? " history-control-row--with-staff" : ""}`}>
-            {isBoss && (
+          <div className={`history-control-row${canViewAllStaff ? " history-control-row--with-staff" : ""}`}>
+            {canViewAllStaff && (
               <div className="field">
                 <label htmlFor="history-staff">{t("hist.staff")}</label>
                 <select id="history-staff" value={selectedStaffId} onChange={(event) => changeStaff(event.target.value)}>
-                  {snapshot.staff.map((staff) => (
+                  <option value={ALL_STAFF_ID}>{t("hist.allUsers")} ({snapshot.staff.length})</option>
+                  {visibleStaff.map((staff) => (
                     <option key={staff.id} value={staff.id}>{staff.name}</option>
                   ))}
+                  {/* Keep the current selection selectable even when the people search filters it out. */}
+                  {selectedStaff && !visibleStaff.some((staff) => staff.id === selectedStaff.id) && (
+                    <option value={selectedStaff.id}>{selectedStaff.name}</option>
+                  )}
                 </select>
               </div>
             )}
@@ -1022,7 +1083,7 @@ export default function AttendanceHistoryPage({
             </label>
           </div>
           <p className="muted attendance-history-daily-sub">
-            {canViewAllStaff
+            {isAllUsersSelected
               ? `${mode === "year" ? t("hist.monthlyAttendance") : t("hist.dailyAttendance")} ${t("hist.acrossAll")} ${dailyReportStaff.length} ${t("hist.users")} · ${formatRange(start, end, mode)}`
               : `${mode === "year" ? t("hist.monthlyAttendance") : t("hist.dailyAttendance")} ${t("hist.for") || ""} ${selectedStaff?.name || currentUser?.name || ""} · ${formatRange(start, end, mode)}`}
           </p>
@@ -1077,69 +1138,50 @@ export default function AttendanceHistoryPage({
             <table className={`data-table attendance-history-table attendance-history-combined-table${canViewAllStaff ? " attendance-history-combined-table--all" : ""}`}>
               <thead>
                 <tr>
-                  <th rowSpan={canViewAllStaff ? 2 : 1}>{t("hist.date")}</th>
-                  {canViewAllStaff ? (
-                    <>
-                      <th colSpan={5} className="group-head">{t("hist.dailyReport")} · {t("hist.allUsersLower")}</th>
-                      <th colSpan={7} className="group-head">
-                        {t("hist.selectedUser")} · {selectedStaff?.name || currentUser?.name || t("hist.myAttendance")}
-                      </th>
-                    </>
-                  ) : (
-                    <>
-                      <th>{t("hist.morningIn")}</th>
-                      <th>{t("hist.lunchOut")}</th>
-                      <th>{t("hist.afternoonIn")}</th>
-                      <th>{t("hist.endOut")}</th>
-                      <th>{t("hist.workingHours")}</th>
-                      <th>{t("hist.status")}</th>
-                      <th>{t("hist.reasonNote")}</th>
-                    </>
-                  )}
-                  {canRequestCorrection && <th rowSpan={canViewAllStaff ? 2 : 1}>{t("hist.action")}</th>}
+                  <th>{t("hist.date")}</th>
+                  {/* Privileged views (single selected user AND "All users") share
+                      the same responsive table: an Employee column plus the scan
+                      times. The old 13-column combined table (daily totals +
+                      selected user) overflowed on tablets/laptops. */}
+                  {canViewAllStaff && <th>{t("hist.employee")}</th>}
+                  <th>{t("hist.morningIn")}</th>
+                  <th>{t("hist.lunchOut")}</th>
+                  <th>{t("hist.afternoonIn")}</th>
+                  <th>{t("hist.endOut")}</th>
+                  <th>{t("hist.workingHours")}</th>
+                  <th>{t("hist.status")}</th>
+                  <th>{t("hist.reasonNote")}</th>
+                  {canRequestCorrection && <th>{t("hist.action")}</th>}
                 </tr>
-                {canViewAllStaff && (
-                  <tr className="group-head-row">
-                    <th>{t("hist.present")}</th>
-                    <th>{t("hist.late")}</th>
-                    <th>{t("hist.absent")}</th>
-                    <th>{t("hist.permission")}</th>
-                    <th>{t("hist.rate")}</th>
-                    <th>{t("hist.morningIn")}</th>
-                    <th>{t("hist.lunchOut")}</th>
-                    <th>{t("hist.afternoonIn")}</th>
-                    <th>{t("hist.endOut")}</th>
-                    <th>{t("hist.workingHours")}</th>
-                    <th>{t("hist.status")}</th>
-                    <th>{t("hist.reasonNote")}</th>
-                  </tr>
-                )}
               </thead>
               <tbody key={mode === "year" ? `page-${currentPage}` : "range"} className={mode === "year" ? "history-page-body" : undefined}>
-                {combinedRows.map(({ row, day }) => (
-                  <tr key={row.date}>
+                {combinedRows.map(({ row }) => (
+                  <tr key={canViewAllStaff ? `${row.staff?.id || "user"}|${row.date}` : row.date}>
                     <td>
                       <span className="history-date-label">{formatDate(row.date)}</span>
                     </td>
                     {canViewAllStaff && (
-                      <>
-                        <td>{day?.present ?? 0}</td>
-                        <td>{day?.late ?? 0}</td>
-                        <td>{day?.absent ?? 0}</td>
-                        <td>{day?.permission ?? 0}</td>
-                        <td>
-                          {day && day.expected > 0 ? (
-                            <div className="daily-rate">
-                              <span className="daily-rate-bar" aria-hidden="true">
-                                <span style={{ width: `${day.rate}%` }} />
-                              </span>
-                              <span className="daily-rate-value">{day.rate}%</span>
-                            </div>
+                      <td>
+                        <span className="history-employee-cell">
+                          {row.staff?.photoUrl ? (
+                            <Image
+                              className="history-person-avatar"
+                              src={row.staff.photoUrl}
+                              alt={row.staff.name}
+                              width={32}
+                              height={32}
+                            />
                           ) : (
-                            <span className="muted">—</span>
+                            <span className="avatar">{row.staff ? getStaffInitials(row.staff.name) : "?"}</span>
                           )}
-                        </td>
-                      </>
+                          <span className="history-person-meta">
+                            <span className="history-person-name">{row.staff?.name || "-"}</span>
+                            <span className="history-person-role">
+                              {[row.staff?.department, row.staff?.role].filter(Boolean).join(" · ") || "-"}
+                            </span>
+                          </span>
+                        </span>
+                      </td>
                     )}
                     <td>{row.record?.morningIn || row.record?.checkIn || "-"}</td>
                     <td>{row.record?.lunchOut || "-"}</td>
@@ -1204,17 +1246,32 @@ export default function AttendanceHistoryPage({
                     )}
                   </tr>
                 ))}
+                {visibleRows.length === 0 && (
+                  <tr>
+                    <td colSpan={canViewAllStaff ? 9 : 8} className="history-empty-cell">
+                      {t("hist.noRecords")}
+                    </td>
+                  </tr>
+                )}
               </tbody>
             </table>
           </div>
 
           <div className={`attendance-history-mobile-list${mode === "year" ? " attendance-history-mobile-list--year" : ""}`}>
             {visibleRows.map((row) => (
-              <article className="mobile-item" key={row.date}>
+              <article className="mobile-item" key={canViewAllStaff ? `${row.staff?.id || "user"}|${row.date}` : row.date}>
                 <div className="mobile-row">
                   <strong>{formatDate(row.date)}</strong>
                   <span className="pill" style={{ background: `${statusColor(row.status)}22`, color: statusColor(row.status) }}>{statusLabel(row.status)}</span>
                 </div>
+                {canViewAllStaff && row.staff && (
+                  <p className="history-mobile-employee">
+                    <strong>{row.staff.name}</strong>
+                    <span className="muted">
+                      {[row.staff.department, row.staff.role].filter(Boolean).join(" · ")}
+                    </span>
+                  </p>
+                )}
                 <div className="history-mobile-times">
                   <span><Clock size={13} /> {t("hist.morningIn")}: {row.record?.morningIn || row.record?.checkIn || "-"}</span>
                   <span>{t("hist.lunchOut")}: {row.record?.lunchOut || "-"}</span>
@@ -1383,10 +1440,10 @@ export default function AttendanceHistoryPage({
                 <div className="history-export-field">
                   <span className="history-export-label">{t("hist.usersLabel")}</span>
                   <div className="history-export-seg" role="group" aria-label="Users">
-                    <button type="button" className={exportScope === "all" ? "active" : ""} onClick={() => setExportScope("all")}>
+                    <button type="button" className={isAllUsersSelected || exportScope === "all" ? "active" : ""} onClick={() => setExportScope("all")}>
                       {t("hist.allUsersLower")} ({snapshot.staff.length})
                     </button>
-                    <button type="button" className={exportScope === "selected" ? "active" : ""} onClick={() => setExportScope("selected")}>
+                    <button type="button" className={!isAllUsersSelected && exportScope === "selected" ? "active" : ""} disabled={isAllUsersSelected} onClick={() => setExportScope("selected")}>
                       {t("hist.selectedUser")}
                     </button>
                   </div>
@@ -1403,13 +1460,13 @@ export default function AttendanceHistoryPage({
               </div>
               <div className="history-export-preview-item">
                 <span className="history-export-preview-value">
-                  {exportScope === "all" ? snapshot.staff.length : 1}
+                  {isAllUsersSelected || exportScope === "all" ? snapshot.staff.length : 1}
                 </span>
                 <span className="history-export-preview-label">{t("hist.usersLabel")}</span>
               </div>
               <div className="history-export-preview-item">
                 <span className="history-export-preview-value">
-                  {exportFormat === "excel" ? "XLS" : exportFormat.toUpperCase()}
+                  {exportFormat === "excel" ? "XLSX" : exportFormat.toUpperCase()}
                 </span>
                 <span className="history-export-preview-label">{t("hist.fileFormat")}</span>
               </div>

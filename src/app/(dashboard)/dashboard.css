@@ -1099,6 +1099,242 @@
   font-variant-numeric: tabular-nums;
 }
 
+.stat-detail-item.is-clickable {
+  cursor: pointer;
+  transition: border-color var(--transition-fast), background var(--transition-fast);
+}
+
+.stat-detail-item.is-clickable:hover {
+  border-color: var(--company);
+  background: var(--surface-2);
+}
+
+.stat-detail-item.is-clickable:focus-visible,
+.dashboard-row-clickable:focus-visible {
+  outline: 2px solid var(--company);
+  outline-offset: -2px;
+}
+
+/* ---------- User-detail dialog (click a user in the attendance table) ---------- */
+
+.user-detail-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 70;
+  display: grid;
+  place-items: center;
+  padding: 1.25rem;
+}
+
+.user-detail-backdrop {
+  position: absolute;
+  inset: 0;
+  border: none;
+  padding: 0;
+  background: rgba(15, 23, 42, 0.55);
+  backdrop-filter: blur(2px);
+  cursor: pointer;
+}
+
+.user-detail-dialog {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: min(38rem, 100%);
+  max-height: min(86vh, 48rem);
+  border-radius: 16px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  box-shadow: var(--shadow-lg);
+  overflow: hidden;
+  animation: dashboardFadeUp 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.user-detail-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 1rem;
+  padding: 1.25rem 1.4rem;
+  border-bottom: 1px solid var(--line-light);
+}
+
+.user-detail-avatar {
+  width: 56px;
+  height: 56px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  object-fit: cover;
+}
+
+.user-detail-avatar-initials {
+  display: grid;
+  place-items: center;
+  font-size: 1.1rem;
+  font-weight: 700;
+  color: var(--ink);
+  background: var(--surface-3);
+}
+
+.user-detail-avatar-button {
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: transparent;
+  cursor: zoom-in;
+  flex-shrink: 0;
+  line-height: 0;
+}
+
+.user-detail-head-copy {
+  min-width: 0;
+  flex: 1;
+}
+
+.user-detail-eyebrow {
+  margin: 0;
+  font-size: 0.64rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--muted);
+}
+
+.user-detail-title {
+  margin: 0.15rem 0 0;
+  font-size: 1.25rem;
+  font-weight: 750;
+  letter-spacing: -0.02em;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
+.user-detail-sub {
+  margin: 0.2rem 0 0;
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+
+.user-detail-status {
+  margin-top: 0.5rem;
+}
+
+.user-detail-close {
+  display: inline-grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  flex-shrink: 0;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--muted);
+  cursor: pointer;
+  transition: background var(--transition-fast), color var(--transition-fast);
+}
+
+.user-detail-close:hover {
+  background: var(--surface-2);
+  color: var(--ink);
+}
+
+.user-detail-body {
+  display: grid;
+  gap: 1.25rem;
+  padding: 1rem 1.4rem 1.4rem;
+  overflow-y: auto;
+}
+
+.user-detail-section-title {
+  margin: 0 0 0.6rem;
+  font-size: 0.85rem;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.user-detail-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr));
+  gap: 0.5rem;
+}
+
+.user-detail-item {
+  display: grid;
+  gap: 0.15rem;
+  padding: 0.55rem 0.65rem;
+  border-radius: 10px;
+  background: var(--surface-2);
+  border: 1px solid var(--line-light);
+}
+
+.user-detail-item.is-wide {
+  grid-column: 1 / -1;
+}
+
+.user-detail-label {
+  font-size: 0.62rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--muted);
+}
+
+.user-detail-value {
+  font-size: 0.82rem;
+  font-weight: 650;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
+.user-detail-empty {
+  margin: 0;
+  padding: 1rem 0;
+  text-align: center;
+  color: var(--muted);
+  font-size: 0.82rem;
+}
+
+.user-detail-section .dashboard-expand-panel {
+  padding: 0;
+  animation: none;
+}
+
+.user-detail-late-note {
+  margin-top: 0.5rem;
+}
+
+@media (max-width: 767px) {
+  .dashboard-page .user-detail-modal {
+    align-items: flex-end;
+    padding: 0;
+  }
+
+  .dashboard-page .user-detail-dialog {
+    width: 100%;
+    max-height: 88dvh;
+    border-radius: 22px 22px 0 0;
+    padding-bottom: env(safe-area-inset-bottom);
+    animation: dashboardSheetIn 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+  }
+
+  .dashboard-page .user-detail-head {
+    padding: 1rem;
+  }
+
+  .dashboard-page .user-detail-body {
+    padding: 0.9rem 1rem 1rem;
+  }
+
+  .dashboard-page .user-detail-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .user-detail-dialog {
+    animation: none;
+  }
+}
+
 /* ============================================================
    Mobile & small-tablet refinement
    A compact, thumb-friendly layout for phones: stacked header,
@@ -1624,5 +1860,481 @@
 
   .dashboard-attendance-mobile-card {
     transition: none;
+  }
+}
+
+/* ============================================================
+   Charts · professional redesign (loaded last in this file)
+   Layout: trend full-width on row 1, two donuts side-by-side
+   on row 2 (donut left + rich legend list right). Token-driven
+   so light/dark + accent themes inherit automatically.
+   ============================================================ */
+
+.dashboard-page .dashboard-chart-grid {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  gap: 1rem;
+  margin-bottom: 0;
+}
+
+.dashboard-page .chart-card--trend {
+  grid-column: span 12;
+}
+
+.dashboard-page .chart-card--donut {
+  grid-column: span 6;
+}
+
+.dashboard-page .dashboard-chart-card {
+  gap: 0.9rem;
+  padding: 1.25rem 1.35rem 1.15rem;
+  border-radius: 20px;
+  border: 1px solid var(--line-light);
+  background: var(--surface);
+  box-shadow: var(--shadow-card);
+  transition: box-shadow var(--transition-base), border-color var(--transition-base),
+    transform var(--transition-base);
+}
+
+.dashboard-page .dashboard-chart-card:hover {
+  border-color: var(--line);
+  box-shadow: var(--shadow-md);
+  transform: translateY(-1px);
+}
+
+/* Header: icon chip + title/sub left, controls/badge right */
+.dashboard-page .chart-card-header--row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
+  flex-wrap: wrap;
+}
+
+.dashboard-page .chart-card-heading {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.7rem;
+  min-width: 0;
+}
+
+.dashboard-page .chart-card-icon {
+  width: 2.35rem;
+  height: 2.35rem;
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  border-radius: 12px;
+  border: 1px solid var(--line-light);
+}
+
+.dashboard-page .chart-card-icon--trend {
+  background: var(--company-subtle);
+  color: var(--company);
+}
+
+.dashboard-page .chart-card-icon--overview {
+  background: rgba(16, 185, 129, 0.12);
+  color: #059669;
+}
+
+.dashboard-page .chart-card-icon--distribution {
+  background: rgba(245, 158, 11, 0.12);
+  color: #d97706;
+}
+
+.dashboard-page .chart-card-header .section-title {
+  font-size: 0.98rem;
+  font-weight: 700;
+  letter-spacing: -0.015em;
+  line-height: 1.25;
+}
+
+.dashboard-page .chart-card-header .muted {
+  margin-top: 0.15rem;
+  font-size: 0.76rem;
+  line-height: 1.45;
+}
+
+.dashboard-page .chart-card-badge {
+  flex-shrink: 0;
+  padding: 0.32rem 0.7rem;
+  border-radius: 999px;
+  border: 1px solid var(--line-light);
+  background: var(--surface-2);
+  color: var(--ink-soft);
+  font-size: 0.74rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* Trend legend pills (click to show/hide a series) */
+.dashboard-page .chart-legend-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  align-items: center;
+}
+
+.dashboard-page .chart-legend-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-height: 2rem;
+  padding: 0 0.7rem;
+  border: 1px solid var(--line-light);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--ink-soft);
+  font: inherit;
+  font-size: 0.74rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background var(--transition-fast), border-color var(--transition-fast),
+    color var(--transition-fast), opacity var(--transition-fast);
+}
+
+.dashboard-page .chart-legend-pill:hover {
+  background: var(--surface-2);
+  border-color: var(--line);
+}
+
+.dashboard-page .chart-legend-pill:focus-visible {
+  outline: 2px solid var(--company);
+  outline-offset: 2px;
+}
+
+.dashboard-page .chart-legend-pill.is-hidden {
+  opacity: 0.45;
+}
+
+.dashboard-page .chart-legend-pill.is-hidden .chart-legend-pill-dot {
+  background: var(--muted-light) !important;
+}
+
+.dashboard-page .chart-legend-pill-dot {
+  width: 8px;
+  height: 8px;
+  flex-shrink: 0;
+  border-radius: 999px;
+}
+
+/* Chart plot areas */
+.dashboard-page .chart-box--trend {
+  min-height: 288px;
+  padding-top: 0;
+  place-items: stretch;
+}
+
+.dashboard-page .dashboard-chart-box .recharts-wrapper,
+.dashboard-page .dashboard-chart-box .recharts-surface {
+  outline: none;
+}
+
+.dashboard-page .dashboard-chart-box .recharts-cartesian-axis-tick text {
+  font-family: inherit;
+  font-weight: 550;
+}
+
+/* Donut layout: chart + legend list */
+.dashboard-page .chart-donut-layout {
+  display: flex;
+  align-items: center;
+  gap: 1.1rem;
+  min-width: 0;
+}
+
+.dashboard-page .chart-donut-wrap {
+  position: relative;
+  flex: 0 0 184px;
+  width: 184px;
+  height: 184px;
+}
+
+.dashboard-page .chart-donut-center {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.1rem;
+  padding: 0 2rem;
+  text-align: center;
+  pointer-events: none;
+}
+
+.dashboard-page .chart-donut-center strong {
+  font-size: 1.65rem;
+  font-weight: 800;
+  line-height: 1.05;
+  letter-spacing: -0.03em;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.dashboard-page .chart-donut-center span {
+  font-size: 0.66rem;
+  font-weight: 650;
+  line-height: 1.3;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  overflow-wrap: anywhere;
+}
+
+.dashboard-page .chart-donut-center em {
+  font-style: normal;
+  font-size: 0.78rem;
+  font-weight: 750;
+  color: var(--company);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Rich donut legend list */
+.dashboard-page .chart-legend-list {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: grid;
+  gap: 0.3rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.dashboard-page .chart-legend-row {
+  width: 100%;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) 3.25rem auto auto;
+  align-items: center;
+  gap: 0.55rem;
+  padding: 0.5rem 0.6rem;
+  border: 1px solid transparent;
+  border-radius: 12px;
+  background: transparent;
+  color: var(--ink-soft);
+  font: inherit;
+  font-size: 0.8rem;
+  text-align: left;
+  cursor: pointer;
+  transition: background var(--transition-fast), border-color var(--transition-fast);
+}
+
+.dashboard-page .chart-legend-row:hover,
+.dashboard-page .chart-legend-row.is-active {
+  background: var(--surface-2);
+  border-color: var(--line-light);
+}
+
+.dashboard-page .chart-legend-row:focus-visible {
+  outline: 2px solid var(--company);
+  outline-offset: 1px;
+}
+
+.dashboard-page .chart-legend-dot {
+  width: 9px;
+  height: 9px;
+  flex-shrink: 0;
+  border-radius: 999px;
+}
+
+.dashboard-page .chart-legend-name {
+  min-width: 0;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.dashboard-page .chart-legend-bar {
+  display: block;
+  height: 5px;
+  border-radius: 999px;
+  background: var(--surface-3);
+  overflow: hidden;
+}
+
+.dashboard-page .chart-legend-bar > span {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  transition: width var(--transition-base);
+}
+
+.dashboard-page .chart-legend-value {
+  font-weight: 800;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.dashboard-page .chart-legend-pct {
+  min-width: 2.6rem;
+  padding: 0.14rem 0.45rem;
+  border-radius: 999px;
+  background: var(--surface-3);
+  color: var(--muted);
+  font-size: 0.68rem;
+  font-weight: 700;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.dashboard-page .chart-empty--donut {
+  min-height: 184px;
+  border: 1.5px dashed var(--line);
+  border-radius: 16px;
+  background: var(--surface-2);
+}
+
+/* Tooltips — floating card, sorted rows, total footer */
+.dashboard-page .dashboard-tooltip {
+  min-width: 10.5rem;
+  padding: 0.7rem 0.8rem;
+  border-radius: 14px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  box-shadow: 0 16px 40px -12px rgba(6, 37, 27, 0.28), 0 4px 12px rgba(6, 37, 27, 0.08);
+}
+
+.dashboard-page .dashboard-tooltip-title {
+  margin: 0 0 0.5rem;
+  font-size: 0.78rem;
+  font-weight: 750;
+  letter-spacing: -0.01em;
+  color: var(--ink);
+}
+
+.dashboard-page .dashboard-tooltip-rows {
+  display: grid;
+  gap: 0.35rem;
+}
+
+.dashboard-page .dashboard-tooltip-row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.78rem;
+}
+
+.dashboard-page .dashboard-tooltip-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+}
+
+.dashboard-page .dashboard-tooltip-label {
+  flex: 1;
+  min-width: 0;
+  color: var(--muted);
+  font-weight: 550;
+}
+
+.dashboard-page .dashboard-tooltip-value {
+  font-weight: 800;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.dashboard-page .dashboard-tooltip-total {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-top: 0.5rem;
+  padding-top: 0.5rem;
+  border-top: 1px solid var(--line-light);
+  font-size: 0.74rem;
+  font-weight: 650;
+  color: var(--muted);
+}
+
+.dashboard-page .dashboard-tooltip-total strong {
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Dark refinements */
+:root[data-theme="dark"] .dashboard-page .dashboard-chart-card {
+  border-color: var(--line);
+  box-shadow: var(--shadow-sm);
+}
+
+:root[data-theme="dark"] .dashboard-page .chart-card-icon--overview {
+  background: rgba(16, 185, 129, 0.18);
+  color: #34d399;
+}
+
+:root[data-theme="dark"] .dashboard-page .chart-card-icon--distribution {
+  background: rgba(245, 158, 11, 0.18);
+  color: #fbbf24;
+}
+
+/* Responsive: donuts stack, trend stays full width */
+@media (max-width: 1100px) {
+  .dashboard-page .chart-card--donut {
+    grid-column: span 12;
+  }
+
+  .dashboard-page .chart-donut-layout {
+    justify-content: center;
+  }
+
+  .dashboard-page .chart-legend-list {
+    max-width: 26rem;
+  }
+}
+
+@media (max-width: 768px) {
+  /* Keep the 12-col grid (globals.css collapses it to 1fr, which would
+     turn span-12 into implicit tracks) — cards simply span full width. */
+  .dashboard-page .dashboard-chart-grid {
+    grid-template-columns: repeat(12, minmax(0, 1fr));
+  }
+
+  .dashboard-page .chart-card--trend,
+  .dashboard-page .chart-card--donut {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (max-width: 640px) {
+  .dashboard-page .dashboard-chart-grid {
+    gap: 0.75rem;
+  }
+
+  .dashboard-page .dashboard-chart-card {
+    padding: 1rem 0.95rem;
+    border-radius: 16px;
+  }
+
+  .dashboard-page .chart-box--trend {
+    min-height: 240px;
+  }
+
+  .dashboard-page .chart-donut-layout {
+    flex-direction: column;
+    gap: 0.75rem;
+  }
+
+  .dashboard-page .chart-legend-list {
+    width: 100%;
+    max-width: none;
+  }
+
+  .dashboard-page .chart-legend-pills {
+    width: 100%;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dashboard-page .dashboard-chart-card,
+  .dashboard-page .chart-legend-pill,
+  .dashboard-page .chart-legend-row {
+    transition: none;
+  }
+
+  .dashboard-page .dashboard-chart-card:hover {
+    transform: none;
   }
 }

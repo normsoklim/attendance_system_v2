@@ -277,18 +277,42 @@ async function buildStaffTable(personRef: (id: string) => string): Promise<Table
 
 /* ── Serialisers ───────────────────────────────────────────── */
 
+/** Characters that make Excel / Google Sheets treat a cell as a formula. */
+const CSV_FORMULA_TRIGGER = /^[=+@\t\r]/;
+/** A leading minus is only dangerous when it is not part of a plain number. */
+const CSV_DANGEROUS_MINUS = /^-(?!\d)/;
+
 function csvCell(value: Cell): string {
   if (value === null || value === undefined) return "";
   if (typeof value === "number") return String(value);
+
   let text = value;
-  // Stop spreadsheet apps from running text such as =HYPERLINK(...) as a formula.
-  if (/^[=+\-@\t\r]/.test(text)) text = `'${text}`;
+  const isPlainNumber = /^-?\d+(?:\.\d+)?$/.test(text);
+  // Stop spreadsheet apps from running text such as =HYPERLINK(...) as a formula,
+  // while leaving ordinary negative numbers (e.g. -12) untouched.
+  if (!isPlainNumber && (CSV_FORMULA_TRIGGER.test(text) || CSV_DANGEROUS_MINUS.test(text))) {
+    text = `'${text}`;
+  }
   if (/[",\n\r]/.test(text)) text = `"${text.replace(/"/g, '""')}"`;
   return text;
 }
 
+/**
+ * Turn a database column key into a human-readable header, e.g.
+ * "morningIn" -> "Morning In", "workedMinutes" -> "Worked Minutes".
+ * Keeps the exported sheet readable instead of exposing raw field names.
+ */
+function columnLabel(column: string): string {
+  return column
+    .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
+    .replace(/[_-]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .replace(/\b\w/g, (char) => char.toUpperCase());
+}
+
 function tableToCsv(table: Table): string {
-  const lines = [table.columns.map(csvCell).join(",")];
+  const lines = [table.columns.map((column) => csvCell(columnLabel(column))).join(",")];
   for (const row of table.rows) {
     lines.push(table.columns.map((column) => csvCell(row[column] ?? null)).join(","));
   }

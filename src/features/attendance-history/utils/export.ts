@@ -2,6 +2,16 @@
 // Shared export utilities for attendance dashboard and history pages
 
 import { formatWorkingHours } from "@/server/modules/attendance/utils/workingHours";
+import {
+  buildXlsxBlob,
+  saveBlob,
+  toXlsxFilename,
+  XS,
+  XLSX_MAX_ROWS_PER_SHEET,
+  type XlsxCellSpec,
+  type XlsxRowSpec,
+  type XlsxSheetSpec,
+} from "./xlsx";
 
 export type ExportCell = string | number;
 export type ExportRow = ExportCell[];
@@ -15,62 +25,373 @@ function escapeHtml(value: string | number): string {
     .replace(/'/g, "&" + "#039;");
 }
 
-function escapeXml(value: string | number): string {
-  return String(value)
-    .replace(/&/g, "&" + "amp;")
-    .replace(/</g, "&" + "lt;")
-    .replace(/>/g, "&" + "gt;")
-    .replace(/"/g, "&" + "quot;")
-    .replace(/'/g, "&" + "apos;");
-}
+/** Characters that make Excel / Google Sheets treat a cell as a formula. */
+const CSV_FORMULA_TRIGGER = /^[=+@\t\r]/;
+/** A leading minus is only dangerous when it is not part of a plain number. */
+const CSV_DANGEROUS_MINUS = /^-(?!\d)/;
 
 /**
- * Download data as a CSV file.
+ * Serialise a single CSV cell.
+ *
+ * - Values are only wrapped in quotes when they actually need it (delimiter,
+ *   quote or line break), which keeps the file readable in a plain text editor.
+ * - Cells that would be interpreted as a spreadsheet formula are prefixed with
+ *   a single quote to prevent CSV / formula injection.
  */
-export function downloadCsv(filename: string, rows: ExportRow[]): void {
-  const csv = rows
-    .map((row) => row.map((cell) => `"${String(cell).replace(/"/g, '""')}"`).join(","))
-    .join("\n");
+function csvCell(value: ExportCell): string {
+  let text = value === null || value === undefined ? "" : String(value);
+
+  const isPlainNumber = typeof value === "number" || /^-?\d+(?:\.\d+)?$/.test(text);
+  const isPlaceholder = text === "-" || text === "—";
+  if (
+    !isPlainNumber &&
+    !isPlaceholder &&
+    (CSV_FORMULA_TRIGGER.test(text) || CSV_DANGEROUS_MINUS.test(text))
+  ) {
+    text = `'${text}`;
+  }
+
+  if (/[",\r\n]/.test(text)) {
+    return `"${text.replace(/"/g, '""')}"`;
+  }
+  return text;
+}
+
+export type CsvOptions = {
+  /** Minimum number of columns. Shorter rows are padded so every line lines up. */
+  columns?: number;
+  /**
+   * Drop trailing empty cells so the file stays as narrow as possible — this
+   * keeps the export within the printable width of an A4 page. Data rows are
+   * unaffected because they are already full width.
+   */
+  trimTrailingEmpty?: boolean;
+};
+
+/**
+ * Download data as a clean, spreadsheet-friendly CSV file.
+ *
+ * Data rows are padded to the same width so the output renders as a tidy,
+ * rectangular grid in Excel / Google Sheets instead of a ragged block. Trailing
+ * empty cells are trimmed so the file stays compact and prints within A4. Rows
+ * are separated with CRLF (the CSV standard) and the file is prefixed with a
+ * UTF-8 BOM so non-ASCII names display correctly.
+ */
+export function downloadCsv(filename: string, rows: ExportRow[], options: CsvOptions = {}): void {
+  const width = Math.max(options.columns ?? 0, 1, ...rows.map((row) => row.length));
+  const trim = options.trimTrailingEmpty ?? true;
+
+  const lines = rows.map((row) => {
+    const cells = row.map(csvCell);
+    while (cells.length < width) cells.push("");
+    if (trim) {
+      while (cells.length > 0 && cells[cells.length - 1] === "") cells.pop();
+    }
+    return cells.join(",");
+  });
+
+  const csv = lines.join("\r\n") + "\r\n";
   const blob = new Blob(["\uFEFF" + csv], { type: "text/csv;charset=utf-8;" });
   const url = URL.createObjectURL(blob);
   const anchor = document.createElement("a");
   anchor.href = url;
   anchor.download = filename;
+  anchor.style.display = "none";
   document.body.appendChild(anchor);
   anchor.click();
   document.body.removeChild(anchor);
-  URL.revokeObjectURL(url);
+  setTimeout(() => URL.revokeObjectURL(url), 150);
 }
 
 /**
- * Download data as an Excel file (HTML table wrapped in .xls blob).
- * Excel can open HTML tables natively.
+ * Clean, modern CSV layout shared by the dashboard and history exports.
+ *
+ * Layout (no ragged packed meta rows, no TOTAL row full of empty cells):
+ *
+ *   Attendance System
+ *   <title>
+ *   <subtitle>
+ *   <blank>
+ *   Report Date: Monday, 9 December 2026
+ *   Department: All Departments
+ *   Records: 42
+ *   Generated: 9 Dec 2026, 3:30 PM
+ *   <blank>
+ *   No.,Employee,Department,Date,Check In,...,Status,Note
+ *   1,...
+ *   <blank>
+ *   Summary
+ *   Total Records,42
+ *   Present,30
+ *   ...
+ *
+ * Meta lines are a single `Label: Value` cell in column A, so in Excel /
+ * Google Sheets the text spills cleanly across the empty neighbouring cells
+ * instead of being truncated in a narrow column. The data block itself is a
+ * pure rectangular table (header row + full-width rows, ISO dates, empty —
+ * not "-" — for missing scans) so it can be sorted, filtered and charted
+ * immediately. Totals live in a Label/Value summary block below the table.
  */
-export function downloadExcel(filename: string, sheetName: string, rows: ExportRow[]): void {
-  const html = [
-    "<html>",
-    "<head><meta charset='utf-8'><style>table{border-collapse:collapse}td,th{border:1px solid #ccc;padding:4px 8px}</style></head>",
-    "<body>",
-    `<table>`,
-    // Escape every cell so untrusted values cannot inject HTML/JS into the
-    // spreadsheet document (defence-in-depth; the file is downloaded, not shown
-    // in the app, but Excel will render the HTML table).
-    rows.map((row) => `<tr>${row.map((cell) => `<td>${escapeHtml(cell)}</td>`).join("")}</tr>`).join(""),
-    "</table>",
-    "</body>",
-    "</html>",
-  ].join("");
+export type ModernCsvSpec = {
+  title: string;
+  subtitle?: string;
+  meta?: { label: string; value: string }[];
+  headers: string[];
+  rows: ExportRow[];
+  summary?: { label: string; value: ExportCell }[];
+  footer?: string;
+};
 
-  const blob = new Blob([html], { type: "application/vnd.ms-excel" });
-  const url = URL.createObjectURL(blob);
-  const anchor = document.createElement("a");
-  anchor.href = url;
-  anchor.download = filename;
-  document.body.appendChild(anchor);
-  anchor.click();
-  document.body.removeChild(anchor);
-  URL.revokeObjectURL(url);
+export function buildModernCsvMatrix({
+  title,
+  subtitle,
+  meta = [],
+  headers,
+  rows,
+  summary = [],
+  footer,
+}: ModernCsvSpec): ExportRow[] {
+  const matrix: ExportRow[] = [[title]];
+  if (subtitle) matrix.push([subtitle]);
+  if (meta.length > 0) {
+    matrix.push([]);
+    for (const item of meta) {
+      if (item.value !== "" && item.value !== undefined && item.value !== null) {
+        matrix.push([`${item.label}: ${item.value}`]);
+      }
+    }
+  }
+  matrix.push([], [...headers], ...rows);
+  if (summary.length > 0) {
+    matrix.push([], ["Summary"]);
+    for (const item of summary) matrix.push([item.label, item.value]);
+  }
+  if (footer) matrix.push([], [footer]);
+  return matrix;
 }
+
+export function downloadModernCsv(filename: string, spec: ModernCsvSpec): void {
+  downloadCsv(filename, buildModernCsvMatrix(spec), { columns: spec.headers.length });
+}
+
+/**
+ * Download data as a real Excel (.xlsx) workbook.
+ *
+ * This used to emit an HTML table in an ".xls" blob: uncompressed, and capped
+ * at the legacy 65,536-row sheet limit, so large exports became huge files
+ * Excel could not open. It now writes a compressed OOXML workbook (see
+ * ./xlsx), splitting into extra sheets past Excel's per-sheet row limit.
+ * The first row is rendered as the styled title, blank rows as spacers, and
+ * remaining rows get zebra striping; numeric cells stay numeric.
+ */
+export async function downloadExcel(
+  filename: string,
+  sheetName: string,
+  rows: ExportRow[]
+): Promise<void> {
+  const width = Math.max(1, ...rows.map((row) => row.length));
+
+  // Size each column from its longest cell so the sheet opens at a sane width.
+  const columnWidths = Array.from({ length: width }, (_, col) => {
+    let max = 10;
+    for (const row of rows) {
+      const value = row[col];
+      if (value !== null && value !== undefined) {
+        max = Math.max(max, String(value).length);
+      }
+    }
+    // Cap at 32 so one long column (e.g. Note) cannot force the whole sheet
+    // to shrink when Excel fits it to one Letter/A4 page wide (see xlsx.ts
+    // pageSetup: A4 landscape, fitToWidth=1).
+    return Math.min(32, Math.max(10, max + 2));
+  });
+
+  const sheets: XlsxSheetSpec[] = [];
+  const totalRows = Math.max(rows.length, 1);
+  for (let start = 0; start < totalRows; start += XLSX_MAX_ROWS_PER_SHEET) {
+    const chunk = rows.slice(start, start + XLSX_MAX_ROWS_PER_SHEET);
+    const xlsxRows: XlsxRowSpec[] = chunk.map((row, rowIndex) => {
+      const globalIndex = start + rowIndex;
+      const isTitle = globalIndex === 0;
+      const isBlank = row.every((cell) => cell === "" || cell === null || cell === undefined);
+      if (isTitle) {
+        // Span the title across the full table width.
+        return [
+          {
+            value: row[0] === null || row[0] === undefined ? "" : String(row[0]),
+            style: XS.title,
+            mergeAcross: width > 1 ? width - 1 : undefined,
+          },
+        ];
+      }
+      if (isBlank) {
+        return [{ value: "", style: XS.spacer }];
+      }
+      const alt = globalIndex % 2 === 0;
+      return row.map((cell) => {
+        const value = cell === null || cell === undefined ? "" : cell;
+        const numeric = typeof value === "number" && Number.isFinite(value);
+        return {
+          value,
+          style: numeric ? (alt ? XS.numAlt : XS.num) : alt ? XS.textAlt : XS.text,
+        };
+      });
+    });
+    sheets.push({
+      name: sheets.length === 0 ? sheetName : `${sheetName} (${sheets.length + 1})`,
+      rows: xlsxRows,
+      columnWidths,
+    });
+  }
+
+  const blob = await buildXlsxBlob(sheets);
+  saveBlob(blob, toXlsxFilename(filename));
+}
+
+/**
+ * Open a generated HTML report in a new tab for printing / saving as PDF.
+ *
+ * The previous flow used `window.open("about:blank")` + `document.write()` +
+ * auto-print on load. That silently fails in modern browsers: popup blockers
+ * return null, `document.write` on an already-loaded blank window can leave
+ * a blank tab, and auto-print without a user gesture is blocked in Safari.
+ * Instead the HTML is served from a Blob URL (opened synchronously from the
+ * click handler, so popup blockers allow it), auto-prints on load, and also
+ * shows a "Print / Save as PDF" button as a guaranteed fallback. If the
+ * popup is still blocked, the HTML report is downloaded as a file so the
+ * user can open it and print to PDF from there.
+ */
+function openPrintHtml(html: string, filename: string): void {
+  const blob = new Blob([html], { type: "text/html;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const printWindow = window.open(url, "_blank");
+  if (!printWindow) {
+    saveBlob(blob, filename.replace(/\.pdf$/i, ".html"));
+    URL.revokeObjectURL(url);
+    alert(
+      "Popup blocked by your browser. The report was downloaded as an HTML file instead — open it and choose Print > Save as PDF. Or allow popups for this site and try exporting PDF again."
+    );
+    return;
+  }
+  // Keep the blob alive until the new tab has loaded and printed.
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
+}
+
+/**
+ * Render a generated HTML report to a real .pdf file and download it.
+ *
+ * The report markup is rendered off-screen at A4-landscape width (1122px),
+ * captured with html2canvas (so Khmer/Latin text renders with the app's
+ * loaded fonts exactly as on screen), sliced into A4 landscape pages, and
+ * saved with jsPDF — a direct file download like CSV/Excel, with no popup
+ * or print dialog involved. Both libraries are lazy-loaded so they only
+ * cost bundle size when a PDF is actually exported.
+ */
+async function downloadPdfFromHtmlDocument(html: string, filename: string): Promise<void> {
+  const [{ jsPDF }, html2canvasModule] = await Promise.all([
+    import("jspdf"),
+    import("html2canvas"),
+  ]);
+  const html2canvas = html2canvasModule.default;
+
+  const parsed = new DOMParser().parseFromString(html, "text/html");
+  parsed.querySelectorAll("script, .print-btn").forEach((node) => node.remove());
+
+  const container = document.createElement("div");
+  container.style.cssText =
+    "position:fixed;left:-10000px;top:0;width:1122px;background:#ffffff;z-index:-1;";
+  const style = document.createElement("style");
+  style.textContent = parsed.head.querySelector("style")?.textContent ?? "";
+  container.appendChild(style);
+  container.appendChild(parsed.body.cloneNode(true));
+  document.body.appendChild(container);
+
+  try {
+    await document.fonts.ready;
+    const canvas = await html2canvas(container, {
+      scale: 2,
+      backgroundColor: "#ffffff",
+      logging: false,
+    });
+
+    // A4 landscape: 297 x 210 mm. Slice the capture into pages, breaking at
+    // table-row boundaries so a row is never cut in half across pages.
+    const pageWidthMm = 297;
+    const pageHeightMm = 210;
+    const maxSliceHeightPx = Math.floor((canvas.width * pageHeightMm) / pageWidthMm);
+
+    const containerTop = container.getBoundingClientRect().top;
+    const scaleY = container.offsetHeight > 0 ? canvas.height / container.offsetHeight : 1;
+    const rowTops = Array.from(container.querySelectorAll("tbody tr")).map((row) =>
+      Math.round((row.getBoundingClientRect().top - containerTop) * scaleY)
+    );
+    const boundaries: number[] = [0];
+    let sliceStart = 0;
+    while (sliceStart < canvas.height) {
+      const limit = sliceStart + maxSliceHeightPx;
+      if (limit >= canvas.height) {
+        boundaries.push(canvas.height);
+        break;
+      }
+      let cut = limit;
+      for (const top of rowTops) {
+        if (top > sliceStart && top <= limit) cut = top;
+      }
+      if (cut <= sliceStart) cut = limit;
+      boundaries.push(cut);
+      sliceStart = cut;
+    }
+
+    const doc = new jsPDF({ orientation: "landscape", unit: "mm", format: "a4" });
+    for (let page = 0; page < boundaries.length - 1; page++) {
+      if (page > 0) doc.addPage("a4", "landscape");
+      const sliceTop = boundaries[page];
+      const sliceHeight = boundaries[page + 1] - sliceTop;
+      const slice = document.createElement("canvas");
+      slice.width = canvas.width;
+      slice.height = sliceHeight;
+      const ctx = slice.getContext("2d");
+      if (!ctx) throw new Error("Canvas 2D context unavailable");
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(0, 0, slice.width, slice.height);
+      ctx.drawImage(canvas, 0, sliceTop, canvas.width, sliceHeight, 0, 0, slice.width, sliceHeight);
+      const sliceHeightMm = (sliceHeight * pageWidthMm) / canvas.width;
+      doc.addImage(slice.toDataURL("image/jpeg", 0.92), "JPEG", 0, 0, pageWidthMm, sliceHeightMm);
+    }
+    doc.save(filename);
+  } finally {
+    container.remove();
+  }
+}
+
+/**
+ * Export a report as a downloadable PDF file; if rendering the PDF fails
+ * for any reason, fall back to opening the print page (Save as PDF there).
+ */
+function exportPdf(html: string, filename: string): void {
+  void downloadPdfFromHtmlDocument(html, filename).catch(() => openPrintHtml(html, filename));
+}
+
+/** Script + button injected into every print page: auto-print on load, with a
+ *  manual button (a direct user gesture) if the browser blocks auto-print. */
+const PRINT_PAGE_SCRIPT = `
+  <button class="print-btn" onclick="window.print()">Print / Save as PDF</button>
+  <script>
+    window.addEventListener("load", function () {
+      setTimeout(function () { window.print(); }, 250);
+    });
+    window.addEventListener("afterprint", function () { window.close(); });
+  </script>`;
+
+/** CSS for the fallback print button (hidden when actually printing). */
+const PRINT_BUTTON_CSS = `
+  .print-btn {
+    display: block; margin: 0 auto 16px; padding: 10px 22px;
+    border: 0; border-radius: 10px; background: #0b6b4f; color: #fff;
+    font: 700 13px "Inter", "Segoe UI", Arial, sans-serif; cursor: pointer;
+  }
+  .print-btn:hover { background: #086444; }
+  @media print { .print-btn { display: none; } }`;
 
 /**
  * Print data as a PDF-like document using the browser's print dialog.
@@ -88,15 +409,12 @@ export function printTableAsPdf({
   headers: string[];
   rows: ExportRow[];
 }): void {
-  const printWindow = window.open("", "_blank");
-  if (!printWindow) return;
-
   const html = `
     <!DOCTYPE html>
     <html>
     <head>
       <meta charset="utf-8" />
-      <title>${escapeHtml(title)}</title>
+      <title>${escapeHtml(title || filename)}</title>
       <style>
         @page { size: A4; margin: 1cm; }
         body { font-family: Arial, sans-serif; font-size: 12px; color: #333; }
@@ -106,6 +424,7 @@ export function printTableAsPdf({
         th, td { border: 1px solid #999; padding: 4px 6px; text-align: left; font-size: 11px; }
         th { background: #f2f2f2; font-weight: bold; }
         .footer { margin-top: 24px; font-size: 10px; color: #999; }
+        ${PRINT_BUTTON_CSS}
       </style>
     </head>
     <body>
@@ -125,15 +444,12 @@ export function printTableAsPdf({
         </tbody>
       </table>
       <div class="footer">Generated by Attendance System</div>
-      <script>
-        window.onload = function() { window.print(); window.close(); };
-      </script>
+      ${PRINT_PAGE_SCRIPT}
     </body>
     </html>
   `;
 
-  printWindow.document.write(html);
-  printWindow.document.close();
+  exportPdf(html, filename);
 }
 
 /**
@@ -165,12 +481,6 @@ export function printStyledTablePdf({
   /** Column indexes rendered centered with a numeric badge. */
   numericColumns?: number[];
 }): void {
-  const printWindow = window.open("about:blank", "_blank", "width=1024,height=768");
-  if (!printWindow) {
-    alert("Popup blocked by your browser. Please allow popups for this site and try exporting PDF again.");
-    return;
-  }
-
   const isNumericCol = (index: number) => numericColumns.includes(index);
 
   const bodyRows = rows
@@ -178,7 +488,7 @@ export function printStyledTablePdf({
       const cells = row
         .map((cell, index) =>
           isNumericCol(index)
-            ? `<td class="num"><span class="num-badge">${escapeHtml(cell)}</span></td>`
+            ? `<td class="num">${escapeHtml(cell)}</td>`
             : `<td>${escapeHtml(cell)}</td>`
         )
         .join("");
@@ -214,7 +524,7 @@ export function printStyledTablePdf({
         .join("")}</div>`
     : "";
 
-  printWindow.document.write(`<!doctype html>
+  const html = `<!doctype html>
     <html>
       <head>
         <meta charset="utf-8" />
@@ -230,41 +540,31 @@ export function printStyledTablePdf({
             -webkit-print-color-adjust: exact;
             print-color-adjust: exact;
           }
-          .sheet { padding: 8px 10px 24px; }
+          .sheet { padding: 28px 32px 24px; }
           .brand {
             display: flex;
-            align-items: center;
+            align-items: flex-start;
             justify-content: space-between;
-            gap: 16px;
-            padding: 18px 22px;
-            border-radius: 14px;
-            background: linear-gradient(135deg, #073b2b 0%, #086444 56%, #0a8a5a 100%);
+            gap: 24px;
+            padding: 20px 24px;
+            border-radius: 12px;
+            background: linear-gradient(135deg, #073b2b 0%, #086444 60%, #0a8a5a 100%);
             color: #ffffff;
           }
           .brand-kicker {
-            font-size: 9px;
+            margin: 7px 0 0;
+            font-size: 10px;
             font-weight: 700;
-            letter-spacing: 0.16em;
+            letter-spacing: 0.14em;
             text-transform: uppercase;
-            color: rgba(255, 255, 255, 0.7);
-            margin: 0 0 4px;
+            color: #bfe9d8;
+            white-space: nowrap;
           }
-          .brand-title { margin: 0; font-size: 19px; font-weight: 800; letter-spacing: -0.02em; line-height: 1.2; }
-          .brand-sub { margin: 4px 0 0; font-size: 11px; color: rgba(255, 255, 255, 0.72); }
-          .brand-mark {
-            flex-shrink: 0;
-            width: 40px;
-            height: 40px;
-            border-radius: 12px;
-            background: rgba(255, 255, 255, 0.15);
-            border: 1px solid rgba(255, 255, 255, 0.22);
-            display: grid;
-            place-items: center;
-            font-weight: 800;
-            font-size: 12px;
-          }
+          .brand-title { margin: 0; font-size: 21px; font-weight: 800; letter-spacing: -0.02em; line-height: 1.2; color: #ffffff; }
+          .brand-sub { margin: 4px 0 0; font-size: 11px; color: #d7f0e6; }
+          .brand-mark { display: none; }
           .meta { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin: 16px 0; }
-          .meta div { border: 1px solid #e2ebe7; background: #f6faf8; padding: 9px 11px; border-radius: 10px; }
+          .meta div { background: #f6faf8; padding: 10px 12px; border-radius: 8px; }
           .meta strong {
             display: block;
             font-size: 9px;
@@ -277,11 +577,9 @@ export function printStyledTablePdf({
           .meta span { font-size: 12px; font-weight: 700; color: #14211d; font-variant-numeric: tabular-nums; }
           .metrics { display: grid; grid-template-columns: repeat(${Math.max(metrics.length, 1)}, 1fr); gap: 8px; margin: 14px 0 18px; }
           .metric {
-            border: 1px solid #e2ebe7;
-            border-radius: 12px;
-            padding: 12px 8px;
+            padding: 10px 8px 12px;
             text-align: center;
-            background: linear-gradient(180deg, #ffffff, #f4faf7);
+            border-bottom: 1px solid #e2ebe7;
           }
           .metric strong { display: block; font-size: 18px; color: #0b6b4f; font-variant-numeric: tabular-nums; }
           .metric span { font-size: 10px; color: #6a7f76; font-weight: 600; }
@@ -295,30 +593,16 @@ export function printStyledTablePdf({
             text-align: left;
             padding: 9px 11px;
             font-size: 10px;
-            letter-spacing: 0.03em;
+            letter-spacing: 0.08em;
             text-transform: uppercase;
           }
           tbody td { padding: 8px 11px; border-top: 1px solid #eef3f1; vertical-align: top; }
           tbody tr:nth-child(even) { background: #f7fbf9; }
-          td.num, th.num { text-align: center; }
-          .num-badge {
-            display: inline-flex;
-            align-items: center;
-            justify-content: center;
-            min-width: 22px;
-            height: 22px;
-            padding: 0 6px;
-            border-radius: 6px;
-            background: #eef6f2;
-            color: #0b6b4f;
-            font-weight: 700;
-            font-size: 11px;
-            font-variant-numeric: tabular-nums;
-          }
+          td.num, th.num { text-align: right; }
           tfoot tr.total td {
             font-weight: 700;
             background: #e6f0ec;
-            border-top: 1px solid #d3e4dc;
+            border-top: 2px solid #0b6b4f;
             padding: 9px 11px;
           }
           .footer {
@@ -330,6 +614,7 @@ export function printStyledTablePdf({
             border-top: 1px solid #eef3f1;
             padding-top: 8px;
           }
+          ${PRINT_BUTTON_CSS}
           @page { size: A4 landscape; margin: 12mm; }
         </style>
       </head>
@@ -337,11 +622,10 @@ export function printStyledTablePdf({
         <div class="sheet">
           <div class="brand">
             <div>
-              <p class="brand-kicker">${escapeHtml(kicker)}</p>
               <h1 class="brand-title">${escapeHtml(title)}</h1>
               <p class="brand-sub">${escapeHtml(subtitle)}</p>
             </div>
-            <div class="brand-mark">QR</div>
+            <p class="brand-kicker">${escapeHtml(kicker)}</p>
           </div>
           ${metaHtml}
           ${metricsHtml}
@@ -353,19 +637,15 @@ export function printStyledTablePdf({
             </table>
           </div>
           <div class="footer">
-            <span>Generated by QR Code Attendance System</span>
+            <span>Generated by Attendance System</span>
             <span>${escapeHtml(new Date().toLocaleString("en-GB"))}</span>
           </div>
         </div>
-        <script>
-          window.onload = () => {
-            window.print();
-            window.onafterprint = () => window.close();
-          };
-        </script>
+        ${PRINT_PAGE_SCRIPT}
       </body>
-    </html>`);
-  printWindow.document.close();
+    </html>`;
+
+  exportPdf(html, filename);
 }
 
 export type ReportGranularity = "daily" | "weekly" | "monthly" | "yearly";
@@ -444,7 +724,35 @@ function reportTotalsCells(totals: ReportTotals): ExportRow {
   return ["TOTAL", "", "", totals.present, totals.late, totals.absent, totals.permission, totals.expected, `${totals.rate}%`, formatWorkingHours(totals.workingMinutes)];
 }
 
-/** Clean, spreadsheet-friendly CSV with a branded title/meta header and totals row. */
+/**
+ * CSV-only headers, sized to fit ONE Letter/A4 page wide when the file is
+ * opened in Excel/Sheets at default column widths (a CSV cannot carry column
+ * widths or page setup — that lives in the .xlsx/.pdf exports, which are set
+ * to A4 landscape, fit-to-1-page-wide). To fit: a single human-readable
+ * Period column (the ISO key duplicated it), no Expected column
+ * (Present+Late+Absent; the total stays in the Summary block), and short
+ * headers. 10 narrow columns fit Letter/A4 portrait and landscape alike.
+ * The rate stays numeric under a "(%)" header so it can be sorted/charted.
+ * Excel/PDF keep REPORT_HEADERS.
+ */
+export const REPORT_CSV_HEADERS = [
+  "No.",
+  "Period",
+  "Employee",
+  "Department",
+  "Present",
+  "Late",
+  "Absent",
+  "Perm.",
+  "Rate (%)",
+  "Work Hrs",
+];
+
+/**
+ * Clean, modern CSV for the history report: branded title block, one
+ * `Label: Value` meta line per row, a pure rectangular data table, then a
+ * Label/Value summary block — no packed meta rows or empty-cell TOTAL row.
+ */
 export function downloadCsvReport({
   filename,
   meta,
@@ -456,37 +764,52 @@ export function downloadCsvReport({
   rows: ReportRow[];
   totals: ReportTotals;
 }) {
-  const matrix: ExportRow[] = [
-    ["ATTENDANCE REPORT"],
-    [meta.title],
-    [`${meta.groupLabel} · ${meta.rangeLabel}`],
-    [],
-    ["Group by", meta.groupLabel, "", "Range", meta.rangeLabel],
-    ["Users", meta.usersLabel, "", "Generated", meta.generatedAt],
-    [],
-    [...REPORT_HEADERS],
-    ...rows.map(reportRowCells),
-    [],
-    reportTotalsCells(totals),
-    [],
-    ["Generated by QR Code Attendance System", new Date().toLocaleString("en-GB")],
-  ];
-  downloadCsv(filename, matrix);
+  downloadModernCsv(filename, {
+    title: "Attendance System",
+    subtitle: meta.title,
+    meta: [
+      { label: "Group by", value: meta.groupLabel },
+      { label: "Range", value: meta.rangeLabel },
+      { label: "Users", value: meta.usersLabel },
+      { label: "Generated", value: meta.generatedAt },
+    ],
+    headers: REPORT_CSV_HEADERS,
+    rows: rows.map((row, index) => [
+      index + 1,
+      row.periodLabel,
+      row.staffName,
+      row.department === "-" ? "" : row.department,
+      row.present,
+      row.late,
+      row.absent,
+      row.permission,
+      row.rate,
+      formatWorkingHours(row.workingMinutes),
+    ]),
+    summary: [
+      { label: "Total Present", value: totals.present },
+      { label: "Total Late", value: totals.late },
+      { label: "Total Absent", value: totals.absent },
+      { label: "Total Permission", value: totals.permission },
+      { label: "Total Expected", value: totals.expected },
+      { label: "Overall Attendance Rate (%)", value: totals.rate },
+      { label: "Total Working Hours", value: formatWorkingHours(totals.workingMinutes) },
+    ],
+    footer: `Generated by Attendance System · ${new Date().toLocaleString("en-GB")}`,
+  });
 }
 
-type ExcelCellSpec = { value: ExportCell; style?: string; mergeAcross?: number };
-type ExcelRowSpec = { cells: ExcelCellSpec[] };
-
-function excelRow(cells: ExcelCellSpec[]): ExcelRowSpec {
-  return { cells };
-}
-
-function excelCell(value: ExportCell, style?: string, mergeAcross?: number): ExcelCellSpec {
-  return { value, style, mergeAcross };
-}
-
-/** Excel (SpreadsheetML) export with a styled title, header and totals. */
-export function downloadExcelReport({
+/**
+ * Excel (.xlsx) export with a styled title, header and totals.
+ *
+ * Writes a real compressed OOXML workbook (see ./xlsx) instead of the old
+ * uncompressed SpreadsheetML ".xls" blob, which grew to tens of megabytes
+ * and hit the legacy 65,536-row limit on large ranges — Excel then refused
+ * to open it. Data is split across extra sheets (each repeating the banner
+ * + header block) before Excel's 1,048,576-row per-sheet limit, and the
+ * totals row is written once, on the last sheet.
+ */
+export async function downloadExcelReport({
   filename,
   sheetName,
   meta,
@@ -498,118 +821,93 @@ export function downloadExcelReport({
   meta: ReportMeta;
   rows: ReportRow[];
   totals: ReportTotals;
-}) {
-  const styles = `<Styles>
-    <Style ss:ID="Default" ss:Name="Normal"><Alignment ss:Vertical="Center"/><Font ss:FontName="Arial" ss:Size="10"/></Style>
-    <Style ss:ID="sBanner"><Font ss:FontName="Arial" ss:Size="9" ss:Bold="1" ss:Color="#BFE9D8"/><Interior ss:Color="#073B2B" ss:Pattern="Solid"/><Alignment ss:Vertical="Center"/></Style>
-    <Style ss:ID="sTitle"><Font ss:FontName="Arial" ss:Size="18" ss:Bold="1" ss:Color="#FFFFFF"/><Interior ss:Color="#086444" ss:Pattern="Solid"/><Alignment ss:Vertical="Center"/></Style>
-    <Style ss:ID="sSub"><Font ss:FontName="Arial" ss:Size="10" ss:Color="#D7F0E6"/><Interior ss:Color="#086444" ss:Pattern="Solid"/><Alignment ss:Vertical="Center"/></Style>
-    <Style ss:ID="sMeta"><Font ss:FontName="Arial" ss:Size="9" ss:Color="#607069"/><Interior ss:Color="#F6FAF8" ss:Pattern="Solid"/></Style>
-    <Style ss:ID="sMetaVal"><Font ss:FontName="Arial" ss:Size="10" ss:Bold="1" ss:Color="#14211D"/><Interior ss:Color="#F6FAF8" ss:Pattern="Solid"/></Style>
-    <Style ss:ID="sHeader"><Font ss:FontName="Arial" ss:Size="10" ss:Bold="1" ss:Color="#FFFFFF"/><Interior ss:Color="#0B6B4F" ss:Pattern="Solid"/><Alignment ss:Horizontal="Center" ss:Vertical="Center" ss:WrapText="1"/><Borders><Border ss:Position="Bottom" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#073B2B"/></Borders></Style>
-    <Style ss:ID="sText"><Alignment ss:Vertical="Center"/><Font ss:FontName="Arial" ss:Size="10" ss:Color="#14211D"/><Borders><Border ss:Position="Bottom" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#EEF3F1"/></Borders></Style>
-    <Style ss:ID="sTextAlt"><Alignment ss:Vertical="Center"/><Font ss:FontName="Arial" ss:Size="10" ss:Color="#14211D"/><Interior ss:Color="#F7FBF9" ss:Pattern="Solid"/><Borders><Border ss:Position="Bottom" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#EEF3F1"/></Borders></Style>
-    <Style ss:ID="sNum"><Alignment ss:Horizontal="Center" ss:Vertical="Center"/><Font ss:FontName="Arial" ss:Size="10" ss:Bold="1" ss:Color="#0B6B4F"/><Borders><Border ss:Position="Bottom" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#EEF3F1"/></Borders></Style>
-    <Style ss:ID="sNumAlt"><Alignment ss:Horizontal="Center" ss:Vertical="Center"/><Font ss:FontName="Arial" ss:Size="10" ss:Bold="1" ss:Color="#0B6B4F"/><Interior ss:Color="#F7FBF9" ss:Pattern="Solid"/><Borders><Border ss:Position="Bottom" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#EEF3F1"/></Borders></Style>
-    <Style ss:ID="sTotal"><Font ss:FontName="Arial" ss:Size="10" ss:Bold="1" ss:Color="#14211D"/><Interior ss:Color="#E6F0EC" ss:Pattern="Solid"/><Alignment ss:Vertical="Center"/></Style>
-    <Style ss:ID="sTotalNum"><Font ss:FontName="Arial" ss:Size="10" ss:Bold="1" ss:Color="#0B6B4F"/><Interior ss:Color="#E6F0EC" ss:Pattern="Solid"/><Alignment ss:Horizontal="Center" ss:Vertical="Center"/></Style>
-    <Style ss:ID="sSpacer"><Font ss:FontName="Arial" ss:Size="4"/></Style>
-    <Style ss:ID="sFooter"><Font ss:FontName="Arial" ss:Size="8" ss:Italic="1" ss:Color="#9AA8A2"/></Style>
-  </Styles>`;
+}): Promise<void> {
+  const cell = (
+    value: ExportCell,
+    style: number,
+    mergeAcross?: number
+  ): XlsxCellSpec => ({ value, style, mergeAcross });
 
-  const dataRows: ExcelRowSpec[] = [
-    excelRow([excelCell("ATTENDANCE REPORT", "sBanner", 9)]),
-    excelRow([excelCell(meta.title, "sTitle", 9)]),
-    excelRow([excelCell(`${meta.groupLabel} · ${meta.rangeLabel}`, "sSub", 9)]),
-    excelRow([excelCell("", "sSpacer")]),
-    excelRow([
-      excelCell("GROUP BY", "sMeta"),
-      excelCell(meta.groupLabel, "sMetaVal", 3),
-      excelCell("RANGE", "sMeta"),
-      excelCell(meta.rangeLabel, "sMetaVal", 3),
-      excelCell("USERS", "sMeta"),
-      excelCell(meta.usersLabel, "sMetaVal", 1),
-    ]),
-    excelRow([
-      excelCell("GENERATED", "sMeta"),
-      excelCell(meta.generatedAt, "sMetaVal", 9),
-    ]),
-    excelRow([excelCell("", "sSpacer")]),
-    excelRow(REPORT_HEADERS.map((header) => excelCell(header, "sHeader"))),
+  // Rows 1-8: banner, title, subtitle, meta block and column header. The
+  // meta block spans exactly the 10 table columns (1+2 + 1+2 + 1+3).
+  const headerBlock: XlsxRowSpec[] = [
+    [cell("ATTENDANCE REPORT", XS.banner, 9)],
+    [cell(meta.title, XS.title, 9)],
+    [cell(`${meta.groupLabel} · ${meta.rangeLabel}`, XS.subtitle, 9)],
+    [cell("", XS.spacer)],
+    [
+      cell("GROUP BY", XS.metaLabel),
+      cell(meta.groupLabel, XS.metaValue, 1),
+      cell("RANGE", XS.metaLabel),
+      cell(meta.rangeLabel, XS.metaValue, 1),
+      cell("USERS", XS.metaLabel),
+      cell(meta.usersLabel, XS.metaValue, 2),
+    ],
+    [cell("GENERATED", XS.metaLabel), cell(meta.generatedAt, XS.metaValue, 8)],
+    [cell("", XS.spacer)],
+    REPORT_HEADERS.map((header) => cell(header, XS.header)),
   ];
 
-  rows.forEach((row, index) => {
-    const alt = index % 2 === 1;
-    const textStyle = alt ? "sTextAlt" : "sText";
-    const numStyle = alt ? "sNumAlt" : "sNum";
-    const cells = reportRowCells(row);
-    dataRows.push(excelRow([
-      excelCell(cells[0] as ExportCell, textStyle),
-      excelCell(cells[1] as ExportCell, textStyle),
-      excelCell(cells[2] as ExportCell, textStyle),
-      excelCell(cells[3] as ExportCell, numStyle),
-      excelCell(cells[4] as ExportCell, numStyle),
-      excelCell(cells[5] as ExportCell, numStyle),
-      excelCell(cells[6] as ExportCell, numStyle),
-      excelCell(cells[7] as ExportCell, numStyle),
-      excelCell(cells[8] as ExportCell, numStyle),
-      excelCell(cells[9] as ExportCell, numStyle),
-    ]));
-  });
-
   const totalsCells = reportTotalsCells(totals);
-  dataRows.push(excelRow([excelCell("", "sTotal")]));
-  dataRows.push(excelRow([
-    excelCell(totalsCells[0] as ExportCell, "sTotal", 2),
-    excelCell(totalsCells[3] as ExportCell, "sTotalNum"),
-    excelCell(totalsCells[4] as ExportCell, "sTotalNum"),
-    excelCell(totalsCells[5] as ExportCell, "sTotalNum"),
-    excelCell(totalsCells[6] as ExportCell, "sTotalNum"),
-    excelCell(totalsCells[7] as ExportCell, "sTotalNum"),
-    excelCell(totalsCells[8] as ExportCell, "sTotalNum"),
-    excelCell(totalsCells[9] as ExportCell, "sTotalNum"),
-  ]));
+  const totalsBlock: XlsxRowSpec[] = [
+    [cell("", XS.totalLabel)],
+    [
+      cell(totalsCells[0] as ExportCell, XS.totalLabel, 2),
+      cell(totalsCells[3] as ExportCell, XS.totalNum),
+      cell(totalsCells[4] as ExportCell, XS.totalNum),
+      cell(totalsCells[5] as ExportCell, XS.totalNum),
+      cell(totalsCells[6] as ExportCell, XS.totalNum),
+      cell(totalsCells[7] as ExportCell, XS.totalNum),
+      cell(totalsCells[8] as ExportCell, XS.totalNum),
+      cell(totalsCells[9] as ExportCell, XS.totalNum),
+    ],
+  ];
 
-  const rowsXml = dataRows.map((row) => {
-    const cellsXml = row.cells.map((cell) => {
-      const numeric = typeof cell.value === "number" && Number.isFinite(cell.value);
-      const styleAttr = cell.style ? ` ss:StyleID="${cell.style}"` : "";
-      const mergeAttr = cell.mergeAcross ? ` ss:MergeAcross="${cell.mergeAcross}"` : "";
-      return `<Cell${styleAttr}${mergeAttr}><Data ss:Type="${numeric ? "Number" : "String"}">${escapeXml(cell.value)}</Data></Cell>`;
-    }).join("");
-    return `<Row>${cellsXml}</Row>`;
-  }).join("");
+  const toXlsxRow = (row: ReportRow, index: number): XlsxRowSpec => {
+    const alt = index % 2 === 1;
+    const textStyle = alt ? XS.textAlt : XS.text;
+    const numStyle = alt ? XS.numAlt : XS.num;
+    const cells = reportRowCells(row);
+    return [
+      cell(cells[0] as ExportCell, textStyle),
+      cell(cells[1] as ExportCell, textStyle),
+      cell(cells[2] as ExportCell, textStyle),
+      cell(cells[3] as ExportCell, numStyle),
+      cell(cells[4] as ExportCell, numStyle),
+      cell(cells[5] as ExportCell, numStyle),
+      cell(cells[6] as ExportCell, numStyle),
+      cell(cells[7] as ExportCell, numStyle),
+      cell(cells[8] as ExportCell, numStyle),
+      cell(cells[9] as ExportCell, numStyle),
+    ];
+  };
 
-  const xml = `<?xml version="1.0"?>
-    <Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet"
-      xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet">
-      ${styles}
-      <Worksheet ss:Name="${escapeXml(sheetName)}">
-        <Table>
-          <Column ss:Width="110"/>
-          <Column ss:Width="160"/>
-          <Column ss:Width="120"/>
-          <Column ss:Width="72"/>
-          <Column ss:Width="64"/>
-          <Column ss:Width="72"/>
-          <Column ss:Width="90"/>
-          <Column ss:Width="80"/>
-          <Column ss:Width="70"/>
-          <Column ss:Width="100"/>
-          ${rowsXml}
-        </Table>
-      </Worksheet>
-    </Workbook>`;
+  const capacity =
+    XLSX_MAX_ROWS_PER_SHEET - headerBlock.length - totalsBlock.length;
+  const sheets: XlsxSheetSpec[] = [];
+  const chunkCount = Math.max(1, Math.ceil(rows.length / capacity));
+  for (let chunkIndex = 0; chunkIndex < chunkCount; chunkIndex++) {
+    const start = chunkIndex * capacity;
+    const chunkRows = rows
+      .slice(start, start + capacity)
+      .map((row, i) => toXlsxRow(row, start + i));
+    const isLast = chunkIndex === chunkCount - 1;
+    sheets.push({
+      name:
+        chunkIndex === 0 ? sheetName : `${sheetName} (${chunkIndex + 1})`,
+      rows: [
+        ...headerBlock,
+        ...chunkRows,
+        ...(isLast ? totalsBlock : []),
+      ],
+      // Character-unit widths, roughly matching the old point widths.
+      columnWidths: [16, 24, 18, 10, 10, 12, 13, 11, 9, 14],
+      printTitleRows: headerBlock.length,
+    });
+  }
 
-  const blob = new Blob([xml], { type: "application/vnd.ms-excel;charset=utf-8" });
-  const url = URL.createObjectURL(blob);
-  const anchor = document.createElement("a");
-  anchor.href = url;
-  anchor.download = filename.endsWith(".xls") ? filename : `${filename}.xls`;
-  document.body.appendChild(anchor);
-  anchor.click();
-  document.body.removeChild(anchor);
-  setTimeout(() => URL.revokeObjectURL(url), 150);
+  const blob = await buildXlsxBlob(sheets);
+  saveBlob(blob, toXlsxFilename(filename));
 }
 
 /** Clean, print-ready PDF report with meta, summary cards and a zebra table. */
@@ -626,18 +924,12 @@ export function printReportPdf({
   rows: ReportRow[];
   totals: ReportTotals;
 }) {
-  const printWindow = window.open("about:blank", "_blank", "width=1024,height=768");
-  if (!printWindow) {
-    alert("Popup blocked by your browser. Please allow popups for this site and try exporting PDF again.");
-    return;
-  }
-
   const bodyRows = rows.map((row) => {
     const cells = reportRowCells(row);
     return `<tr>${cells
       .map((cell, index) =>
         index >= 3
-          ? `<td class="num"><span class="num-badge">${escapeHtml(cell)}</span></td>`
+          ? `<td class="num">${escapeHtml(cell)}</td>`
           : `<td>${escapeHtml(cell)}</td>`
       )
       .join("")}</tr>`;
@@ -660,7 +952,7 @@ export function printReportPdf({
     .map((item) => `<div class="metric"><strong>${escapeHtml(item.value)}</strong><span>${escapeHtml(item.label)}</span></div>`)
     .join("");
 
-  printWindow.document.write(`<!doctype html>
+  const html = `<!doctype html>
     <html>
       <head>
         <meta charset="utf-8" />
@@ -676,41 +968,31 @@ export function printReportPdf({
             -webkit-print-color-adjust: exact;
             print-color-adjust: exact;
           }
-          .sheet { padding: 8px 10px 24px; }
+          .sheet { padding: 28px 32px 24px; }
           .brand {
             display: flex;
-            align-items: center;
+            align-items: flex-start;
             justify-content: space-between;
-            gap: 16px;
-            padding: 18px 22px;
-            border-radius: 14px;
-            background: linear-gradient(135deg, #073b2b 0%, #086444 56%, #0a8a5a 100%);
+            gap: 24px;
+            padding: 20px 24px;
+            border-radius: 12px;
+            background: linear-gradient(135deg, #073b2b 0%, #086444 60%, #0a8a5a 100%);
             color: #ffffff;
           }
           .brand-kicker {
-            font-size: 9px;
+            margin: 7px 0 0;
+            font-size: 10px;
             font-weight: 700;
-            letter-spacing: 0.16em;
+            letter-spacing: 0.14em;
             text-transform: uppercase;
-            color: rgba(255, 255, 255, 0.7);
-            margin: 0 0 4px;
+            color: #bfe9d8;
+            white-space: nowrap;
           }
-          .brand-title { margin: 0; font-size: 19px; font-weight: 800; letter-spacing: -0.02em; line-height: 1.2; }
-          .brand-sub { margin: 4px 0 0; font-size: 11px; color: rgba(255, 255, 255, 0.72); }
-          .brand-mark {
-            flex-shrink: 0;
-            width: 40px;
-            height: 40px;
-            border-radius: 12px;
-            background: rgba(255, 255, 255, 0.15);
-            border: 1px solid rgba(255, 255, 255, 0.22);
-            display: grid;
-            place-items: center;
-            font-weight: 800;
-            font-size: 12px;
-          }
+          .brand-title { margin: 0; font-size: 21px; font-weight: 800; letter-spacing: -0.02em; line-height: 1.2; color: #ffffff; }
+          .brand-sub { margin: 4px 0 0; font-size: 11px; color: #d7f0e6; }
+          .brand-mark { display: none; }
           .meta { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin: 16px 0; }
-          .meta div { border: 1px solid #e2ebe7; background: #f6faf8; padding: 9px 11px; border-radius: 10px; }
+          .meta div { background: #f6faf8; padding: 10px 12px; border-radius: 8px; }
           .meta strong {
             display: block;
             font-size: 9px;
@@ -723,11 +1005,9 @@ export function printReportPdf({
           .meta span { font-size: 12px; font-weight: 700; color: #14211d; font-variant-numeric: tabular-nums; }
           .metrics { display: grid; grid-template-columns: repeat(6, 1fr); gap: 8px; margin: 14px 0 18px; }
           .metric {
-            border: 1px solid #e2ebe7;
-            border-radius: 12px;
-            padding: 12px 8px;
+            padding: 10px 8px 12px;
             text-align: center;
-            background: linear-gradient(180deg, #ffffff, #f4faf7);
+            border-bottom: 1px solid #e2ebe7;
           }
           .metric strong { display: block; font-size: 18px; color: #0b6b4f; font-variant-numeric: tabular-nums; }
           .metric span { font-size: 10px; color: #6a7f76; font-weight: 600; }
@@ -741,30 +1021,16 @@ export function printReportPdf({
             text-align: left;
             padding: 9px 11px;
             font-size: 10px;
-            letter-spacing: 0.03em;
+            letter-spacing: 0.08em;
             text-transform: uppercase;
           }
           tbody td { padding: 8px 11px; border-top: 1px solid #eef3f1; vertical-align: top; }
           tbody tr:nth-child(even) { background: #f7fbf9; }
-          td.num, th.num { text-align: center; }
-          .num-badge {
-            display: inline-flex;
-            align-items: center;
-            justify-content: center;
-            min-width: 22px;
-            height: 22px;
-            padding: 0 6px;
-            border-radius: 6px;
-            background: #eef6f2;
-            color: #0b6b4f;
-            font-weight: 700;
-            font-size: 11px;
-            font-variant-numeric: tabular-nums;
-          }
+          td.num, th.num { text-align: right; }
           tfoot tr.total td {
             font-weight: 700;
             background: #e6f0ec;
-            border-top: 1px solid #d3e4dc;
+            border-top: 2px solid #0b6b4f;
             padding: 9px 11px;
           }
           .footer {
@@ -776,6 +1042,7 @@ export function printReportPdf({
             border-top: 1px solid #eef3f1;
             padding-top: 8px;
           }
+          ${PRINT_BUTTON_CSS}
           @page { size: A4 landscape; margin: 12mm; }
         </style>
       </head>
@@ -783,11 +1050,10 @@ export function printReportPdf({
         <div class="sheet">
           <div class="brand">
             <div>
-              <p class="brand-kicker">Attendance Report</p>
               <h1 class="brand-title">${escapeHtml(meta.title)}</h1>
               <p class="brand-sub">${escapeHtml(meta.groupLabel)} · ${escapeHtml(meta.rangeLabel)}</p>
             </div>
-            <div class="brand-mark">QR</div>
+            <p class="brand-kicker">Attendance System</p>
           </div>
           <div class="meta">
             <div><strong>Group by</strong><span>${escapeHtml(meta.groupLabel)}</span></div>
@@ -804,17 +1070,13 @@ export function printReportPdf({
             </table>
           </div>
           <div class="footer">
-            <span>Generated by QR Code Attendance System</span>
+            <span>Generated by Attendance System</span>
             <span>${escapeHtml(new Date().toLocaleString("en-GB"))}</span>
           </div>
         </div>
-        <script>
-          window.onload = () => {
-            window.print();
-            window.onafterprint = () => window.close();
-          };
-        </script>
+        ${PRINT_PAGE_SCRIPT}
       </body>
-    </html>`);
-  printWindow.document.close();
+    </html>`;
+
+  exportPdf(html, filename);
 }

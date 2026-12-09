@@ -5679,7 +5679,34 @@ button.stat-card {
 }
 
 .attendance-history-combined-table--all {
-  min-width: 62rem;
+  /* Unified 9-column table (single user + All users): fits most laptops
+     without forcing the page wider than the viewport. */
+  min-width: 54rem;
+}
+
+@media (max-width: 1100px) {
+  .attendance-history-combined-table-wrap {
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .attendance-history-combined-table--all {
+    min-width: 48rem;
+  }
+
+  .attendance-history-combined-table th,
+  .attendance-history-combined-table td {
+    padding: 0.55rem 0.6rem;
+    font-size: 0.82rem;
+  }
+
+  .history-employee-cell {
+    min-width: 8rem;
+  }
+
+  .history-note {
+    overflow-wrap: anywhere;
+  }
 }
 
 .attendance-history-combined-table--all .group-head-row th:nth-child(-n + 5),
@@ -5948,6 +5975,59 @@ button.stat-card {
   text-align: center;
   color: var(--muted);
   font-size: 0.82rem;
+}
+
+/* "All users" filter card + employee cell in the all-users history table */
+.history-person-card--all {
+  border-style: dashed;
+}
+
+.history-person-card--all.active {
+  border-style: solid;
+}
+
+.history-all-users-avatar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.history-employee-cell {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.55rem;
+  min-width: 10rem;
+}
+
+.history-employee-cell .avatar,
+.history-employee-cell .history-person-avatar {
+  width: 2rem;
+  height: 2rem;
+  min-width: 2rem;
+  border-radius: 50%;
+  object-fit: cover;
+}
+
+.history-empty-cell {
+  padding: 1.25rem 1rem !important;
+  text-align: center;
+  color: var(--muted);
+}
+
+.history-mobile-employee {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.35rem 0.6rem;
+  margin: 0.15rem 0 0.35rem;
+  color: var(--ink);
+  font-size: 0.85rem;
+}
+
+.history-mobile-employee .muted {
+  margin: 0;
+  font-size: 0.75rem;
 }
 
 .history-export-menu {

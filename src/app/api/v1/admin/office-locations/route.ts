@@ -6,6 +6,7 @@
 // PATCH  /api/v1/admin/office-locations  -> update an existing office location
 // DELETE /api/v1/admin/office-locations  -> deactivate an office location
 
+import { randomUUID } from "node:crypto";
 import { NextResponse } from "next/server";
 import { RoleName } from "@prisma/client";
 import { prisma } from "@/server/database/prisma";
@@ -86,6 +87,7 @@ export async function POST(request: Request) {
 
     const location = await prisma.officeLocation.create({
       data: {
+        id: randomUUID(),
         name,
         latitude,
         longitude,

@@ -8,7 +8,6 @@ import {
   AlertTriangle,
   CalendarDays,
   ChevronDown,
-  ChevronUp,
   Clock3,
   Download,
   FileSpreadsheet,
@@ -23,10 +22,11 @@ import {
 import Image from "next/image";
 import React, { useEffect, useMemo, useState } from "react";
 import {
+  Area,
   CartesianGrid,
   Cell,
+  ComposedChart,
   Line,
-  LineChart,
   Pie,
   PieChart,
   ResponsiveContainer,
@@ -49,21 +49,20 @@ import {
 import type {
   AttendanceRecord,
   AttendanceSnapshot,
+  StaffMember,
+  UserProfile,
 } from "@/shared/types";
 import { useSession } from "@/app/lib/session-context";
 import { useLanguage } from "@/app/lib/language-context";
 import type { TranslationKey } from "@/app/lib/i18n/translations";
 import {
-  downloadCsv,
+  buildModernCsvMatrix,
   downloadExcel,
+  downloadModernCsv,
   printStyledTablePdf,
   type ExportRow,
 } from "@/features/attendance-history/utils/export";
 import { formatDateDisplay } from "@/lib/format/dates";
-
-/*──────────────────────────────────────────────────────────────*/
-//  Helpers
-/*──────────────────────────────────────────────────────────────*/
 
 function todayIso() {
   return new Intl.DateTimeFormat("en-CA", {
@@ -210,6 +209,8 @@ type TooltipDatum = {
     value?: number | string;
     color?: string;
     xValue?: string;
+    percent?: number;
+    fullDate?: string;
   };
 };
 
@@ -217,33 +218,92 @@ function DonutTooltip({ active, payload }: { active?: boolean; payload?: Tooltip
   if (!active || !payload?.length) return null;
   const item = payload[0].payload;
   if (!item) return null;
+  const pct = typeof item.percent === "number" ? `${Math.round(item.percent)}%` : "";
   return (
     <div className="dashboard-tooltip">
-      <TooltipRow color={item.color || "#64748b"} label={item.name || ""} value={item.value ?? 0} />
+      <TooltipRow
+        color={item.color || "#64748b"}
+        label={item.name || ""}
+        value={pct ? `${item.value ?? 0} · ${pct}` : (item.value ?? 0)}
+      />
     </div>
   );
 }
 
-function LineTooltip({ active, payload }: { active?: boolean; payload?: TooltipDatum[] }) {
+function LineTooltip({ active, payload, label }: { active?: boolean; payload?: TooltipDatum[]; label?: string }) {
   if (!active || !payload?.length) return null;
 
-  // Recharts tooltip payload items have .payload with name/value/color, and xValue at top level
-  const xValue = payload[0]?.xValue || payload[0]?.payload?.xValue || "";
-  const items = payload.map((p) => ({
-    name: p?.payload?.name || p?.name || "Unknown",
-    value: p?.payload?.value ?? p?.value ?? 0,
-    color: p?.payload?.color || p?.color || "#64748b",
-  }));
+  const first = payload[0];
+  const title =
+    first?.payload?.fullDate || first?.xValue || first?.payload?.xValue || label || "";
+  const items = payload
+    .map((p) => ({
+      name: p?.payload?.name || p?.name || "Unknown",
+      value: Number(p?.payload?.value ?? p?.value ?? 0),
+      color: p?.payload?.color || p?.color || "#64748b",
+    }))
+    .sort((a, b) => b.value - a.value);
+  const total = items.reduce((sum, item) => sum + item.value, 0);
 
   return (
     <div className="dashboard-tooltip">
-      <p className="dashboard-tooltip-title">{xValue}</p>
+      <p className="dashboard-tooltip-title">{title}</p>
       <div className="dashboard-tooltip-rows">
         {items.map((item, index) => (
           <TooltipRow key={`tooltip-${index}-${item.name}`} color={item.color} label={item.name} value={item.value} />
         ))}
       </div>
+      {items.length > 1 && (
+        <div className="dashboard-tooltip-total">
+          <span>Total</span>
+          <strong>{total}</strong>
+        </div>
+      )}
     </div>
+  );
+}
+
+type DonutSlice = { key: string; name: string; value: number; color: string };
+
+/** Rich legend list beside a donut — hover highlights the slice, click filters the table. */
+function DonutLegendList({
+  data,
+  activeIndex,
+  onHover,
+  onSelect,
+}: {
+  data: DonutSlice[];
+  activeIndex: number | null;
+  onHover: (index: number | null) => void;
+  onSelect: (key: string) => void;
+}) {
+  const total = data.reduce((sum, item) => sum + item.value, 0);
+  return (
+    <ul className="chart-legend-list" onMouseLeave={() => onHover(null)}>
+      {data.map((item, index) => {
+        const pct = total > 0 ? Math.round((item.value / total) * 100) : 0;
+        return (
+          <li key={item.key}>
+            <button
+              type="button"
+              className={`chart-legend-row${activeIndex === index ? " is-active" : ""}`}
+              onMouseEnter={() => onHover(index)}
+              onFocus={() => onHover(index)}
+              onClick={() => onSelect(item.key)}
+              title={item.name}
+            >
+              <span className="chart-legend-dot" style={{ background: item.color }} />
+              <span className="chart-legend-name">{item.name}</span>
+              <span className="chart-legend-bar" aria-hidden="true">
+                <span style={{ width: `${pct}%`, background: item.color }} />
+              </span>
+              <span className="chart-legend-value">{item.value}</span>
+              <span className="chart-legend-pct">{pct}%</span>
+            </button>
+          </li>
+        );
+      })}
+    </ul>
   );
 }
 
@@ -323,6 +383,218 @@ function StaffDetailPanel({
   );
 }
 
+/** One calculated attendance-table row — also the payload of the user-detail dialog. */
+type StaffRow = {
+  staff: StaffMember;
+  record?: AttendanceRecord;
+  finalStatus: string;
+  noteText: string;
+  workingHours: WorkingHoursResult | null;
+};
+
+function formatInfoDate(value?: string | null): string | undefined {
+  if (!value) return undefined;
+  const iso = value.includes("T") ? value.slice(0, 10) : value;
+  return formatDateDisplay(iso);
+}
+
+/**
+ * Dialog shown when a user in the attendance table (desktop row, mobile card,
+ * or stat drill-down list) is clicked: the user's profile information plus
+ * their attendance detail for the selected date.
+ */
+function UserDetailDialog({
+  detail,
+  profile,
+  selectedDate,
+  t,
+  statusLabel,
+  onClose,
+  onViewPhoto,
+}: {
+  detail: StaffRow;
+  profile?: UserProfile;
+  selectedDate: string;
+  t: (key: TranslationKey) => string;
+  statusLabel: (status: string) => string;
+  onClose: () => void;
+  onViewPhoto?: () => void;
+}) {
+  const { staff, record, finalStatus, noteText, workingHours } = detail;
+
+  const employeeTypeLabel =
+    staff.employeeType === "intern"
+      ? t("staff.intern")
+      : staff.employeeType === "probation"
+        ? t("staff.probation")
+        : t("staff.regular");
+
+  const employmentStatusKey: Record<string, TranslationKey> = {
+    active: "staff.statusActive",
+    on_leave: "staff.statusOnLeave",
+    suspended: "staff.statusSuspended",
+    resigned: "staff.statusResigned",
+    terminated: "staff.statusTerminated",
+    retired: "staff.statusRetired",
+  };
+  const employmentStatusLabel = staff.employmentStatus
+    ? employmentStatusKey[staff.employmentStatus]
+      ? t(employmentStatusKey[staff.employmentStatus])
+      : staff.employmentStatus
+    : undefined;
+
+  const genderKey: Record<string, TranslationKey> = {
+    male: "staff.male",
+    female: "staff.female",
+    other: "staff.other",
+  };
+  const genderValue = staff.gender?.toLowerCase();
+  const genderLabel = genderValue
+    ? genderKey[genderValue]
+      ? t(genderKey[genderValue])
+      : staff.gender
+    : undefined;
+
+  const infoItems: { label: string; value?: string; wide?: boolean }[] = [
+    { label: t("staff.role"), value: staff.role || profile?.position },
+    { label: t("staff.position"), value: profile?.position },
+    { label: t("dash.department"), value: staff.department },
+    { label: t("staff.email"), value: staff.email || profile?.email },
+    { label: t("staff.phone"), value: staff.phone || profile?.phone },
+    { label: t("staff.gender"), value: genderLabel },
+    { label: t("staff.dob"), value: formatInfoDate(staff.dateOfBirth || profile?.dateOfBirth) },
+    { label: t("profile.employeeType"), value: employeeTypeLabel },
+    { label: t("staff.employmentStatus"), value: employmentStatusLabel },
+    { label: t("staff.joined"), value: formatInfoDate(staff.joinDate) },
+    { label: t("staff.startDate"), value: formatInfoDate(staff.startDate) },
+    { label: t("staff.endDate"), value: formatInfoDate(staff.endDate) },
+    { label: t("dash.cardId"), value: staff.cardId },
+    {
+      label: t("dash.telegram"),
+      value: staff.telegramConnected ? t("dash.telegramConnected") : t("dash.telegramNotConnected"),
+    },
+    {
+      label: t("staff.permissionDaysLabel"),
+      value:
+        staff.permissionUsedDays !== undefined
+          ? `${staff.permissionUsedDays} ${t("staff.daysPerYear")}`
+          : undefined,
+    },
+    { label: t("staff.address"), value: staff.address || profile?.address, wide: true },
+  ].filter((item) => Boolean(item.value?.trim()));
+
+  return (
+    <div
+      className="user-detail-modal"
+      role="dialog"
+      aria-modal="true"
+      aria-label={`${t("dash.userDetails")} — ${staff.name}`}
+    >
+      <button
+        className="user-detail-backdrop"
+        type="button"
+        onClick={onClose}
+        aria-label={t("dash.close")}
+      />
+      <div className="user-detail-dialog">
+        <div className="user-detail-head">
+          {staff.photoUrl && onViewPhoto ? (
+            <button
+              type="button"
+              className="user-detail-avatar-button"
+              onClick={onViewPhoto}
+              aria-label={`View ${staff.name} profile image`}
+            >
+              <Image
+                className="avatar-photo user-detail-avatar"
+                src={staff.photoUrl}
+                alt={staff.name}
+                width={56}
+                height={56}
+              />
+            </button>
+          ) : staff.photoUrl ? (
+            <Image
+              className="avatar-photo user-detail-avatar"
+              src={staff.photoUrl}
+              alt={staff.name}
+              width={56}
+              height={56}
+            />
+          ) : (
+            <span className="avatar user-detail-avatar user-detail-avatar-initials">
+              {getStaffInitials(staff.name)}
+            </span>
+          )}
+          <div className="user-detail-head-copy">
+            <p className="user-detail-eyebrow">{t("dash.userDetails")}</p>
+            <h2 className="user-detail-title">{staff.name}</h2>
+            <p className="user-detail-sub">
+              {[staff.role, staff.department].filter(Boolean).join(" · ")}
+            </p>
+            <span
+              className={`pill user-detail-status ${finalStatus !== "-" ? statusClass(finalStatus) : "pending"}`}
+            >
+              {statusLabel(finalStatus)}
+            </span>
+          </div>
+          <button
+            className="user-detail-close"
+            type="button"
+            onClick={onClose}
+            aria-label={t("dash.close")}
+          >
+            <X size={20} />
+          </button>
+        </div>
+
+        <div className="user-detail-body">
+          <section className="user-detail-section" aria-label={t("dash.userInformation")}>
+            <h3 className="user-detail-section-title">{t("dash.userInformation")}</h3>
+            {infoItems.length > 0 ? (
+              <div className="user-detail-grid">
+                {infoItems.map((item) => (
+                  <div
+                    key={item.label}
+                    className={`user-detail-item${item.wide ? " is-wide" : ""}`}
+                  >
+                    <span className="user-detail-label">{item.label}</span>
+                    <span className="user-detail-value">{item.value}</span>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <p className="user-detail-empty">{t("dash.noUserInfo")}</p>
+            )}
+            {profile?.bio && <p className="dashboard-expand-note">{profile.bio}</p>}
+          </section>
+
+          <section className="user-detail-section" aria-label={t("dash.attendanceDetails")}>
+            <h3 className="user-detail-section-title">{t("dash.attendanceDetails")}</h3>
+            <StaffDetailPanel
+              staffName={staff.name}
+              record={record}
+              selectedDate={selectedDate}
+              workingHours={workingHours}
+              t={t}
+            />
+            {record?.morningIn && isLate(record.morningIn) && (
+              <p className="alert-inline dashboard-late-note user-detail-late-note">
+                {t("dash.late")} {getLateMinutes(record.morningIn)} {t("dash.min")}
+              </p>
+            )}
+            {noteText && noteText !== record?.note && (
+              <p className="dashboard-expand-note">
+                {t("dash.note")} {noteText}
+              </p>
+            )}
+          </section>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function DashboardEmptyState({ message }: { message: string }) {
   return (
     <div className="dashboard-empty-state">
@@ -354,7 +626,7 @@ export default function Dashboard({ snapshot }: { snapshot: AttendanceSnapshot }
   // "incomplete" = missing one or more scans (working hours not counted).
   const [workingHoursFilter, setWorkingHoursFilter] = useState<"all" | "full" | "under" | "incomplete">("all");
   const [currentPage, setCurrentPage] = useState(1);
-  const [expandedStaffId, setExpandedStaffId] = useState<string | null>(null);
+  const [selectedUser, setSelectedUser] = useState<StaffRow | null>(null);
   const [profileImage, setProfileImage] = useState<{ src: string; name: string; role: string } | null>(null);
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
   const [refreshing, setRefreshing] = useState(false);
@@ -362,6 +634,10 @@ export default function Dashboard({ snapshot }: { snapshot: AttendanceSnapshot }
   const [departmentDropdownOpen, setDepartmentDropdownOpen] = useState(false);
   const [workingHoursDropdownOpen, setWorkingHoursDropdownOpen] = useState(false);
   const [selectedStat, setSelectedStat] = useState<"present" | "late" | "absent" | "rate" | null>(null);
+  // Chart interactions: toggle trend series from the legend, highlight donut slices on hover.
+  const [hiddenTrendSeries, setHiddenTrendSeries] = useState<Set<string>>(new Set());
+  const [activeOverviewIndex, setActiveOverviewIndex] = useState<number | null>(null);
+  const [activeDistributionIndex, setActiveDistributionIndex] = useState<number | null>(null);
   const ROWS_PER_PAGE = 10;
 
   const isToday = selectedDate === todayIso();
@@ -415,26 +691,88 @@ export default function Dashboard({ snapshot }: { snapshot: AttendanceSnapshot }
     ]);
   }
 
+  /**
+   * Clean, modern CSV/Excel matrix for the dashboard table (see
+   * `buildModernCsvMatrix`): branded title, one `Label: Value` meta line per
+   * row, then a pure rectangular table — No., empty (not "-") for missing
+   * scans, no Note column — followed by a Label/Value summary.
+   * The PDF export keeps using `buildExportRows` above.
+   */
+  function buildDashboardCsvSpec() {
+    const generatedAt = new Intl.DateTimeFormat("en-US", {
+      timeZone: "Asia/Phnom_Penh",
+      dateStyle: "medium",
+      timeStyle: "short",
+    }).format(new Date());
+
+    const totalWorkingMinutes = visibleStaffRows.reduce(
+      (sum, { workingHours }) => sum + (workingHours?.isComplete ? workingHours.totalMinutes : 0),
+      0
+    );
+    const countStatus = (statuses: string[]) =>
+      visibleStaffRows.filter((row) => statuses.includes(row.finalStatus)).length;
+
+    const scan = (value?: string | null) => (value ? formatTime(value) : "");
+
+    return {
+      title: "Attendance System",
+      subtitle: t("dash.title"),
+      meta: [
+        { label: t("dash.date"), value: formatLongDate(selectedDate) },
+        { label: t("dash.department"), value: departmentFilter || t("dash.allDepartments") },
+        { label: t("dash.staff"), value: String(visibleStaffRows.length) },
+        { label: t("dash.generated"), value: generatedAt },
+      ],
+      // No Date or Note column: this is a single-day report (the date is in
+      // the title/meta block) and notes stay in the on-screen detail panel,
+      // so the table is 9 columns and fits one Letter/A4 page wide at
+      // Excel's default column widths.
+      headers: [
+        "No.",
+        t("dash.employee"),
+        t("dash.department"),
+        t("dash.checkIn"),
+        t("dash.lunchOut"),
+        t("dash.afternoonIn"),
+        t("dash.checkOut"),
+        t("dash.workingHours"),
+        t("dash.status"),
+      ],
+      rows: visibleStaffRows.map(({ staff, record, finalStatus, workingHours }, index) => [
+        index + 1,
+        staff.name,
+        staff.department || "",
+        scan(record?.morningIn || record?.checkIn),
+        scan(record?.lunchOut),
+        scan(record?.afternoonIn),
+        scan(record?.endOut || record?.checkOut),
+        workingHours?.isComplete ? formatWorkingHours(workingHours.totalMinutes) : "",
+        statusLabel(finalStatus),
+      ]),
+      summary: [
+        { label: `Total ${t("dash.staff")}`, value: visibleStaffRows.length },
+        { label: t("dash.present"), value: countStatus(["present", "joined_event", "incomplete"]) },
+        { label: t("dash.late"), value: countStatus(["late"]) },
+        { label: t("dash.absent"), value: countStatus(["absent"]) },
+        { label: t("dash.permission"), value: countStatus(["permission"]) },
+        { label: `Total ${t("dash.workingHours")}`, value: formatWorkingHours(totalWorkingMinutes) },
+      ],
+      footer: `Generated by Attendance System · ${generatedAt}`,
+    };
+  }
+
+  function buildDashboardExportMatrix(): ExportRow[] {
+    return buildModernCsvMatrix(buildDashboardCsvSpec());
+  }
+
   function exportDashboardCsv() {
     const filename = `attendance-dashboard-${selectedDate}.csv`;
-    downloadCsv(filename, [
-      [t("dash.title"), formatLongDate(selectedDate)],
-      [t("dash.date"), selectedDate],
-      [],
-      exportHeaders,
-      ...buildExportRows(),
-    ]);
+    downloadModernCsv(filename, buildDashboardCsvSpec());
   }
 
   function exportDashboardExcel() {
-    const filename = `attendance-dashboard-${selectedDate}.xls`;
-    downloadExcel(filename, t("dash.title"), [
-      [t("dash.title")],
-      [formatLongDate(selectedDate)],
-      [],
-      exportHeaders,
-      ...buildExportRows(),
-    ]);
+    const filename = `attendance-dashboard-${selectedDate}.xlsx`;
+    void downloadExcel(filename, t("dash.title"), buildDashboardExportMatrix());
   }
 
   function exportDashboardPdf() {
@@ -527,6 +865,21 @@ export default function Dashboard({ snapshot }: { snapshot: AttendanceSnapshot }
     document.addEventListener("mousedown", handleDocumentClick);
     return () => document.removeEventListener("mousedown", handleDocumentClick);
   }, [departmentDropdownOpen, workingHoursDropdownOpen]);
+
+  // Close the user-detail dialog with Escape and lock body scroll while open.
+  useEffect(() => {
+    if (!selectedUser) return;
+    function handleKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape") setSelectedUser(null);
+    }
+    document.addEventListener("keydown", handleKeyDown);
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.removeEventListener("keydown", handleKeyDown);
+      document.body.style.overflow = previousOverflow;
+    };
+  }, [selectedUser]);
 
   /*──────────────────────────────────────────*/
   //  Derived data
@@ -645,12 +998,17 @@ export default function Dashboard({ snapshot }: { snapshot: AttendanceSnapshot }
   /*──────────────────────────────────────────*/
 
   // Attendance Overview: Present, Absent, Late
-  const overviewChartData = [
-    { name: t("dash.present"), value: counts.present, color: "#059669" },
-    { name: t("dash.absent"), value: counts.absent, color: "#dc2626" },
-    { name: t("dash.late"), value: counts.late, color: "#d97706" },
-    { name: t("dash.joinedEvent"), value: counts.joined_event, color: "#0369a1" },
+  const overviewChartData: DonutSlice[] = [
+    { key: "present", name: t("dash.present"), value: counts.present, color: "#10b981" },
+    { key: "absent", name: t("dash.absent"), value: counts.absent, color: "#f43f5e" },
+    { key: "late", name: t("dash.late"), value: counts.late, color: "#f59e0b" },
+    { key: "joined_event", name: t("dash.joinedEvent"), value: counts.joined_event, color: "#0ea5e9" },
   ].filter((item) => item.value > 0);
+  const overviewTotal = overviewChartData.reduce((sum, item) => sum + item.value, 0);
+  const overviewWithPct = overviewChartData.map((item) => ({
+    ...item,
+    percent: overviewTotal > 0 ? (item.value / overviewTotal) * 100 : 0,
+  }));
 
   // Attendance Trend: last 7 days
   const trendData = useMemo(() => {
@@ -668,8 +1026,14 @@ export default function Dashboard({ snapshot }: { snapshot: AttendanceSnapshot }
       const absentCount = dateRecords.filter((record) => record.status === "absent").length;
       const joinedEventCount = dateRecords.filter((record) => record.status === "joined_event").length;
 
+      const parsed = parseIsoDate(date);
       return {
-        date: date.slice(5),
+        date: new Intl.DateTimeFormat("en-GB", { weekday: "short" }).format(parsed),
+        fullDate: new Intl.DateTimeFormat("en-GB", {
+          weekday: "short",
+          day: "numeric",
+          month: "short",
+        }).format(parsed),
         Present: presentCount,
         Late: lateCount,
         Absent: absentCount,
@@ -680,21 +1044,39 @@ export default function Dashboard({ snapshot }: { snapshot: AttendanceSnapshot }
   }, [selectedDate, snapshot.permissions, snapshot.records]);
 
   const trendSeries: { key: string; labelKey: TranslationKey; color: string }[] = [
-    { key: "Present", labelKey: "dash.present", color: "#059669" },
-    { key: "Late", labelKey: "dash.late", color: "#d97706" },
-    { key: "Absent", labelKey: "dash.absent", color: "#dc2626" },
-    { key: "Permission", labelKey: "dash.permission", color: "#7c3aed" },
-    { key: "Joined Event", labelKey: "dash.joinedEvent", color: "#0369a1" },
+    { key: "Present", labelKey: "dash.present", color: "#10b981" },
+    { key: "Late", labelKey: "dash.late", color: "#f59e0b" },
+    { key: "Absent", labelKey: "dash.absent", color: "#f43f5e" },
+    { key: "Permission", labelKey: "dash.permission", color: "#8b5cf6" },
+    { key: "Joined Event", labelKey: "dash.joinedEvent", color: "#0ea5e9" },
   ];
 
   // Attendance Distribution: percentage of Present, Absent, Late, On Leave
-  const distributionChartData = [
-    { name: t("dash.present"), value: counts.present, color: "#059669" },
-    { name: t("dash.absent"), value: counts.absent, color: "#dc2626" },
-    { name: t("dash.late"), value: counts.late, color: "#d97706" },
-    { name: t("dash.permission"), value: counts.permission, color: "#7c3aed" },
-    { name: t("dash.joinedEvent"), value: counts.joined_event, color: "#0369a1" },
+  const distributionChartData: DonutSlice[] = [
+    { key: "present", name: t("dash.present"), value: counts.present, color: "#10b981" },
+    { key: "absent", name: t("dash.absent"), value: counts.absent, color: "#f43f5e" },
+    { key: "late", name: t("dash.late"), value: counts.late, color: "#f59e0b" },
+    { key: "permission", name: t("dash.permission"), value: counts.permission, color: "#8b5cf6" },
+    { key: "joined_event", name: t("dash.joinedEvent"), value: counts.joined_event, color: "#0ea5e9" },
   ].filter((item) => item.value > 0);
+  const distributionTotal = distributionChartData.reduce((sum, item) => sum + item.value, 0);
+  const distributionWithPct = distributionChartData.map((item) => ({
+    ...item,
+    percent: distributionTotal > 0 ? (item.value / distributionTotal) * 100 : 0,
+  }));
+
+  const toggleTrendSeries = (key: string) =>
+    setHiddenTrendSeries((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+
+  const selectDonutSlice = (key: string) => {
+    setFilterStatus(key);
+    setCurrentPage(1);
+  };
 
   /*──────────────────────────────────────────*/
   //  Table data with filtering, sorting, pagination (4.3)
@@ -764,6 +1146,16 @@ export default function Dashboard({ snapshot }: { snapshot: AttendanceSnapshot }
       ["present", "joined_event", "incomplete", "late", "early"].includes(row.finalStatus)
     );
   }, [selectedStat, staffCalculatedRows]);
+
+  // Profile (position/bio/contact fallback) for the user-detail dialog,
+  // resolved via the app user linked to this staff record.
+  const selectedUserProfile = useMemo(() => {
+    if (!selectedUser) return undefined;
+    const appUser = snapshot.users.find((u) => u.staffId === selectedUser.staff.id);
+    return snapshot.profiles.find(
+      (p) => p.userId === appUser?.id || p.userId === selectedUser.staff.id
+    );
+  }, [selectedUser, snapshot.users, snapshot.profiles]);
 
   const selectedStatLabel =
     selectedStat === "present"
@@ -862,136 +1254,239 @@ export default function Dashboard({ snapshot }: { snapshot: AttendanceSnapshot }
       {/* 4.2 Charts Grid */}
       <div className="dashboard-chart-grid">
         
-        {/* Attendance Trend - Larger chart spanning full width */}
-        <article className="card dashboard-chart-card trend-chart-large">
-          <div className="chart-card-header">
-            <h2 className="section-title">{t("dash.trendTitle")}</h2>
-            <p className="muted">{t("dash.trendSub")}</p>
-          </div>
-          <div className="dashboard-chart-box trend-chart-box">
-            <ResponsiveContainer width="100%" height={200}>
-              <LineChart data={trendData} margin={{ top: 8, right: 16, left: -12, bottom: 0 }}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#e5e7eb" />
-                <XAxis dataKey="date" tick={{ fontSize: 12 }} />
-                <YAxis allowDecimals={false} tick={{ fontSize: 12 }} />
-                <Tooltip content={<LineTooltip />} />
-                {trendSeries.map((series) => (
-                  <Line
-                    key={series.key}
-                    type="monotone"
-                    dataKey={series.key}
-                    stroke={series.color}
-                    strokeWidth={2.5}
-                    dot={{ r: 3 }}
-                    activeDot={{ r: 5 }}
-                  />
-                ))}
-              </LineChart>
-            </ResponsiveContainer>
-          </div>
-          <div className="dashboard-chart-legend">
-            {trendSeries.map((item) => (
-              <span key={item.key}>
-                <i style={{ background: item.color }} />
-                {t(item.labelKey)}
+        {/* Attendance Trend — full-width gradient area + slim secondary lines */}
+        <article className="card dashboard-chart-card chart-card--trend">
+          <div className="chart-card-header chart-card-header--row">
+            <div className="chart-card-heading">
+              <span className="chart-card-icon chart-card-icon--trend" aria-hidden="true">
+                <TrendingUp size={17} />
               </span>
-            ))}
+              <div>
+                <h2 className="section-title">{t("dash.trendTitle")}</h2>
+                <p className="muted">{t("dash.trendSub")}</p>
+              </div>
+            </div>
+            <div className="chart-legend-pills" role="group" aria-label={t("dash.trendTitle")}>
+              {trendSeries.map((item) => {
+                const hidden = hiddenTrendSeries.has(item.key);
+                return (
+                  <button
+                    key={item.key}
+                    type="button"
+                    className={`chart-legend-pill${hidden ? " is-hidden" : ""}`}
+                    onClick={() => toggleTrendSeries(item.key)}
+                    aria-pressed={!hidden}
+                    title={t(item.labelKey)}
+                  >
+                    <span className="chart-legend-pill-dot" style={{ background: item.color }} />
+                    {t(item.labelKey)}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+          <div className="dashboard-chart-box chart-box--trend">
+            <ResponsiveContainer width="100%" height={288}>
+              <ComposedChart data={trendData} margin={{ top: 12, right: 12, left: -14, bottom: 0 }}>
+                <defs>
+                  <linearGradient id="trendPresentFill" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stopColor="#10b981" stopOpacity={0.28} />
+                    <stop offset="100%" stopColor="#10b981" stopOpacity={0.02} />
+                  </linearGradient>
+                </defs>
+                <CartesianGrid vertical={false} stroke="var(--line-light)" strokeDasharray="4 6" />
+                <XAxis
+                  dataKey="date"
+                  tickLine={false}
+                  axisLine={false}
+                  tick={{ fontSize: 11, fill: "var(--muted)" }}
+                  dy={8}
+                />
+                <YAxis
+                  allowDecimals={false}
+                  tickLine={false}
+                  axisLine={false}
+                  tick={{ fontSize: 11, fill: "var(--muted)" }}
+                  width={44}
+                />
+                <Tooltip
+                  content={<LineTooltip />}
+                  cursor={{ stroke: "var(--line)", strokeWidth: 1, strokeDasharray: "4 4" }}
+                />
+                {!hiddenTrendSeries.has("Present") && (
+                  <Area
+                    type="monotone"
+                    dataKey="Present"
+                    name={t("dash.present")}
+                    stroke="#10b981"
+                    strokeWidth={2.5}
+                    fill="url(#trendPresentFill)"
+                    dot={false}
+                    activeDot={{ r: 5, strokeWidth: 2, stroke: "var(--surface)" }}
+                    animationDuration={700}
+                  />
+                )}
+                {trendSeries
+                  .filter((series) => series.key !== "Present" && !hiddenTrendSeries.has(series.key))
+                  .map((series) => (
+                    <Line
+                      key={series.key}
+                      type="monotone"
+                      dataKey={series.key}
+                      name={t(series.labelKey)}
+                      stroke={series.color}
+                      strokeWidth={2}
+                      dot={false}
+                      activeDot={{ r: 4, strokeWidth: 2, stroke: "var(--surface)" }}
+                      animationDuration={700}
+                    />
+                  ))}
+              </ComposedChart>
+            </ResponsiveContainer>
           </div>
         </article>
 
-        {/* Attendance Overview - Larger */}
-        <article className="card dashboard-chart-card overview-chart-large">
-          <div className="chart-card-header">
-            <h2 className="section-title">{t("dash.overviewTitle")}</h2>
-            <p className="muted">{t("dash.overviewSub")} {isToday ? t("dash.today") : selectedDate}.</p>
-          </div>
-          <div className="dashboard-chart-box dashboard-donut-box overview-chart-box">
-            {overviewChartData.length === 0 ? (
-              <p className="dashboard-chart-empty">{t("dash.noData")}</p>
-            ) : (
-              <>
-                <ResponsiveContainer width="100%" height={200}>
-                  <PieChart>
-                    <Pie
-                      data={overviewChartData}
-                      dataKey="value"
-                      nameKey="name"
-                      innerRadius={64}
-                      outerRadius={100}
-                      paddingAngle={3}
-                      strokeWidth={0}
-                    >
-                      {overviewChartData.map((entry) => (
-                        <Cell key={entry.name} fill={entry.color} />
-                      ))}
-                    </Pie>
-                    <Tooltip content={<DonutTooltip />} />
-                  </PieChart>
-                </ResponsiveContainer>
-                <div className="dashboard-donut-center">
-                  <strong>{checkedIn}</strong>
-                  <span>{t("dash.of")} {totalStaff} {t("dash.checkedIn")}</span>
-                </div>
-              </>
-            )}
-          </div>
-          <div className="dashboard-chart-legend">
-            {overviewChartData.map((item) => (
-              <span key={item.name}>
-                <i style={{ background: item.color }} />
-                {item.name}
+        {/* Attendance Overview — donut + rich legend */}
+        <article className="card dashboard-chart-card chart-card--donut">
+          <div className="chart-card-header chart-card-header--row">
+            <div className="chart-card-heading">
+              <span className="chart-card-icon chart-card-icon--overview" aria-hidden="true">
+                <UserCheck size={17} />
               </span>
-            ))}
+              <div>
+                <h2 className="section-title">{t("dash.overviewTitle")}</h2>
+                <p className="muted">{t("dash.overviewSub")} {isToday ? t("dash.today") : selectedDate}.</p>
+              </div>
+            </div>
+            <span className="chart-card-badge">{attendanceRate}%</span>
           </div>
-        </article>
-        {/* Attendance Distribution - Polar Area Chart - Larger */}
-        <article className="card dashboard-chart-card distribution-chart-large">
-          <div className="chart-card-header">
-            <h2 className="section-title">{t("dash.distributionTitle")}</h2>
-            <p className="muted">{t("dash.distributionSub")}</p>
-          </div>
-          <div className="dashboard-chart-box dashboard-donut-box distribution-chart-box">
-            {distributionChartData.length === 0 ? (
-              <p className="dashboard-chart-empty">{t("dash.noData")}</p>
-            ) : (
-              <>
-                <ResponsiveContainer width="100%" height={200}>
+          {overviewChartData.length === 0 ? (
+            <p className="dashboard-chart-empty chart-empty--donut">{t("dash.noData")}</p>
+          ) : (
+            <div className="chart-donut-layout">
+              <div className="chart-donut-wrap">
+                <ResponsiveContainer width="100%" height={184}>
                   <PieChart>
                     <Pie
-                      data={distributionChartData}
+                      data={overviewWithPct}
                       dataKey="value"
                       nameKey="name"
-                      innerRadius={0}
-                      outerRadius={90}
-                      paddingAngle={2}
-                      strokeWidth={0}
+                      innerRadius={62}
+                      outerRadius={84}
+                      paddingAngle={3}
+                      cornerRadius={6}
+                      stroke="var(--surface)"
+                      strokeWidth={2}
+                      startAngle={90}
+                      endAngle={450}
+                      onMouseEnter={(_, index) => setActiveOverviewIndex(index)}
+                      onMouseLeave={() => setActiveOverviewIndex(null)}
                     >
-                      {distributionChartData.map((entry) => (
-                        <Cell key={entry.name} fill={entry.color} />
+                      {overviewWithPct.map((entry, index) => (
+                        <Cell
+                          key={entry.key}
+                          fill={entry.color}
+                          opacity={activeOverviewIndex === null || activeOverviewIndex === index ? 1 : 0.35}
+                        />
                       ))}
                     </Pie>
                     <Tooltip content={<DonutTooltip />} />
                   </PieChart>
                 </ResponsiveContainer>
-                <div className="dashboard-donut-center">
-                  <strong>{totalStaff}</strong>
-                  <span>{t("dash.totalStaff")}</span>
+                <div className="chart-donut-center" aria-live="polite">
+                  {activeOverviewIndex !== null && overviewWithPct[activeOverviewIndex] ? (
+                    <>
+                      <strong>{overviewWithPct[activeOverviewIndex].value}</strong>
+                      <span>{overviewWithPct[activeOverviewIndex].name}</span>
+                      <em>{Math.round(overviewWithPct[activeOverviewIndex].percent)}%</em>
+                    </>
+                  ) : (
+                    <>
+                      <strong>{checkedIn}</strong>
+                      <span>{t("dash.of")} {totalStaff} {t("dash.checkedIn")}</span>
+                    </>
+                  )}
                 </div>
-              </>
-            )}
+              </div>
+              <DonutLegendList
+                data={overviewChartData}
+                activeIndex={activeOverviewIndex}
+                onHover={setActiveOverviewIndex}
+                onSelect={selectDonutSlice}
+              />
+            </div>
+          )}
+        </article>
+        {/* Attendance Distribution — donut + rich legend */}
+        <article className="card dashboard-chart-card chart-card--donut">
+          <div className="chart-card-header chart-card-header--row">
+            <div className="chart-card-heading">
+              <span className="chart-card-icon chart-card-icon--distribution" aria-hidden="true">
+                <Clock3 size={17} />
+              </span>
+              <div>
+                <h2 className="section-title">{t("dash.distributionTitle")}</h2>
+                <p className="muted">{t("dash.distributionSub")}</p>
+              </div>
+            </div>
+            <span className="chart-card-badge">{totalStaff} {t("dash.staff")}</span>
           </div>
-          <div className="dashboard-chart-legend">
-            {distributionChartData.map((item) => {
-              const total = distributionChartData.reduce((sum, d) => sum + d.value, 0);
-              const pct = total > 0 ? Math.round((item.value / total) * 100) : 0;
-              return (
-                <span key={item.name}>
-                  <i style={{ background: item.color }} />
-                  {item.name} {pct}%
-                </span>
-              );
-            })}
-          </div>
+          {distributionChartData.length === 0 ? (
+            <p className="dashboard-chart-empty chart-empty--donut">{t("dash.noData")}</p>
+          ) : (
+            <div className="chart-donut-layout">
+              <div className="chart-donut-wrap">
+                <ResponsiveContainer width="100%" height={184}>
+                  <PieChart>
+                    <Pie
+                      data={distributionWithPct}
+                      dataKey="value"
+                      nameKey="name"
+                      innerRadius={62}
+                      outerRadius={84}
+                      paddingAngle={3}
+                      cornerRadius={6}
+                      stroke="var(--surface)"
+                      strokeWidth={2}
+                      startAngle={90}
+                      endAngle={450}
+                      onMouseEnter={(_, index) => setActiveDistributionIndex(index)}
+                      onMouseLeave={() => setActiveDistributionIndex(null)}
+                    >
+                      {distributionWithPct.map((entry, index) => (
+                        <Cell
+                          key={entry.key}
+                          fill={entry.color}
+                          opacity={activeDistributionIndex === null || activeDistributionIndex === index ? 1 : 0.35}
+                        />
+                      ))}
+                    </Pie>
+                    <Tooltip content={<DonutTooltip />} />
+                  </PieChart>
+                </ResponsiveContainer>
+                <div className="chart-donut-center" aria-live="polite">
+                  {activeDistributionIndex !== null && distributionWithPct[activeDistributionIndex] ? (
+                    <>
+                      <strong>{distributionWithPct[activeDistributionIndex].value}</strong>
+                      <span>{distributionWithPct[activeDistributionIndex].name}</span>
+                      <em>{Math.round(distributionWithPct[activeDistributionIndex].percent)}%</em>
+                    </>
+                  ) : (
+                    <>
+                      <strong>{totalStaff}</strong>
+                      <span>{t("dash.totalStaff")}</span>
+                    </>
+                  )}
+                </div>
+              </div>
+              <DonutLegendList
+                data={distributionChartData}
+                activeIndex={activeDistributionIndex}
+                onHover={setActiveDistributionIndex}
+                onSelect={selectDonutSlice}
+              />
+            </div>
+          )}
         </article>
 
         
@@ -1220,7 +1715,7 @@ export default function Dashboard({ snapshot }: { snapshot: AttendanceSnapshot }
           <div className="card-title-section">
             <h2 className="section-title">{t("dash.tableTitle")}</h2>
             <p className="muted">
-              {paginatedRows.length} {t("dash.of")} {visibleStaffRows.length} {t("dash.staff")} · {t("dash.page")} {currentPage} {t("dash.of")} {totalPages}
+              {paginatedRows.length} {t("dash.of")} {visibleStaffRows.length} {t("dash.staff")} · {t("dash.page")} {currentPage} {t("dash.of")} {totalPages} · {t("dash.clickUserHint")}
             </p>
           </div>
         </div>
@@ -1240,14 +1735,24 @@ export default function Dashboard({ snapshot }: { snapshot: AttendanceSnapshot }
               </tr>
             </thead>
             <tbody>
-              {paginatedRows.map(({ staff, record, finalStatus, workingHours }) => {
-                const isExpanded = expandedStaffId === staff.id;
+              {paginatedRows.map(({ staff, record, finalStatus, noteText, workingHours }) => {
+                const openUserDetail = () =>
+                  setSelectedUser({ staff, record, finalStatus, noteText, workingHours });
                 return (
-                  <React.Fragment key={staff.id}>
                     <tr
+                      key={staff.id}
                       className="dashboard-row-clickable"
-                      aria-expanded={isExpanded}
-                      onClick={() => setExpandedStaffId(isExpanded ? null : staff.id)}
+                      tabIndex={0}
+                      aria-haspopup="dialog"
+                      aria-label={`${t("dash.viewUserDetails")} — ${staff.name}`}
+                      title={t("dash.viewUserDetails")}
+                      onClick={openUserDetail}
+                      onKeyDown={(event) => {
+                        if (event.key === "Enter" || event.key === " ") {
+                          event.preventDefault();
+                          openUserDetail();
+                        }
+                      }}
                     >
                       <td>
                         <div className="staff-line">
@@ -1277,7 +1782,7 @@ export default function Dashboard({ snapshot }: { snapshot: AttendanceSnapshot }
                             <p className="muted staff-line-dept">{staff.department}</p>
                           </div>
                           <span className="staff-line-chevron" aria-hidden="true">
-                            {isExpanded ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+                            <ChevronDown size={14} />
                           </span>
                         </div>
                       </td>
@@ -1312,20 +1817,6 @@ export default function Dashboard({ snapshot }: { snapshot: AttendanceSnapshot }
                         </span>
                       </td>
                     </tr>
-                    {isExpanded && (
-                      <tr>
-                        <td colSpan={8} className="dashboard-expand-cell">
-                          <StaffDetailPanel
-                            staffName={staff.name}
-                            record={record}
-                            selectedDate={selectedDate}
-                            workingHours={workingHours}
-                            t={t}
-                          />
-                        </td>
-                      </tr>
-                    )}
-                  </React.Fragment>
                 );
               })}
               {paginatedRows.length === 0 && (
@@ -1342,20 +1833,22 @@ export default function Dashboard({ snapshot }: { snapshot: AttendanceSnapshot }
         {/* 4.3 Attendance Table — mobile card list (shown instead of the table on small screens) */}
         <div className="dashboard-attendance-mobile-list">
           {paginatedRows.length === 0 && <DashboardEmptyState message={t("dash.noData")} />}
-          {paginatedRows.map(({ staff, record, finalStatus, workingHours }) => {
-            const isExpanded = expandedStaffId === staff.id;
+          {paginatedRows.map(({ staff, record, finalStatus, noteText, workingHours }) => {
+            const openUserDetail = () =>
+              setSelectedUser({ staff, record, finalStatus, noteText, workingHours });
             return (
               <article
                 key={staff.id}
-                className={`dashboard-attendance-mobile-card${isExpanded ? " is-expanded" : ""}`}
+                className="dashboard-attendance-mobile-card"
                 role="button"
                 tabIndex={0}
-                aria-expanded={isExpanded}
-                onClick={() => setExpandedStaffId(isExpanded ? null : staff.id)}
+                aria-haspopup="dialog"
+                aria-label={`${t("dash.viewUserDetails")} — ${staff.name}`}
+                onClick={openUserDetail}
                 onKeyDown={(event) => {
                   if (event.key === "Enter" || event.key === " ") {
                     event.preventDefault();
-                    setExpandedStaffId(isExpanded ? null : staff.id);
+                    openUserDetail();
                   }
                 }}
               >
@@ -1382,7 +1875,7 @@ export default function Dashboard({ snapshot }: { snapshot: AttendanceSnapshot }
                       {statusLabel(finalStatus)}
                     </span>
                     <span className="dashboard-mobile-chevron" aria-hidden="true">
-                      {isExpanded ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
+                      <ChevronDown size={16} />
                     </span>
                   </div>
                 </div>
@@ -1416,17 +1909,6 @@ export default function Dashboard({ snapshot }: { snapshot: AttendanceSnapshot }
                   <p className="alert-inline dashboard-late-note dashboard-mobile-late-note">
                     {t("dash.late")} {getLateMinutes(record.morningIn)} {t("dash.min")}
                   </p>
-                )}
-                {isExpanded && (
-                  <div className="dashboard-mobile-details">
-                    <StaffDetailPanel
-                      staffName={staff.name}
-                      record={record}
-                      selectedDate={selectedDate}
-                      workingHours={workingHours}
-                      t={t}
-                    />
-                  </div>
                 )}
               </article>
             );
@@ -1495,8 +1977,24 @@ export default function Dashboard({ snapshot }: { snapshot: AttendanceSnapshot }
                 <p className="stat-detail-empty">{t("dash.noData")}</p>
               ) : (
                 <ul className="stat-detail-list">
-                  {statDetailRows.map(({ staff, record, finalStatus }) => (
-                    <li key={staff.id} className="stat-detail-item">
+                  {statDetailRows.map(({ staff, record, finalStatus, noteText, workingHours }) => (
+                    <li
+                      key={staff.id}
+                      className="stat-detail-item is-clickable"
+                      role="button"
+                      tabIndex={0}
+                      aria-haspopup="dialog"
+                      aria-label={`${t("dash.viewUserDetails")} — ${staff.name}`}
+                      onClick={() =>
+                        setSelectedUser({ staff, record, finalStatus, noteText, workingHours })
+                      }
+                      onKeyDown={(event) => {
+                        if (event.key === "Enter" || event.key === " ") {
+                          event.preventDefault();
+                          setSelectedUser({ staff, record, finalStatus, noteText, workingHours });
+                        }
+                      }}
+                    >
                       {staff.photoUrl ? (
                         <Image
                           className="avatar-photo"
@@ -1551,6 +2049,27 @@ export default function Dashboard({ snapshot }: { snapshot: AttendanceSnapshot }
             </div>
           </div>
         </div>
+      )}
+
+      {selectedUser && (
+        <UserDetailDialog
+          detail={selectedUser}
+          profile={selectedUserProfile}
+          selectedDate={selectedDate}
+          t={t}
+          statusLabel={statusLabel}
+          onClose={() => setSelectedUser(null)}
+          onViewPhoto={
+            selectedUser.staff.photoUrl
+              ? () =>
+                  setProfileImage({
+                    src: selectedUser.staff.photoUrl || "",
+                    name: selectedUser.staff.name,
+                    role: selectedUser.staff.role,
+                  })
+              : undefined
+          }
+        />
       )}
     </section>
   );
