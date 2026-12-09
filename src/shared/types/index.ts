@@ -230,12 +230,12 @@ export type PageType =
   | "report-backup"
   | "reset-password"
   | "profile"
-  | "super-admin-roles";
+  | "user-management";
 
 export const FULL_SNAPSHOT_PAGES: PageType[] = [
   "activity",
   "attendance-history",
   "staff",
   "report",
-  "super-admin-roles",
+  "user-management",
 ];

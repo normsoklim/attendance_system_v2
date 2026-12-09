@@ -29,7 +29,7 @@ const ROUTE_TO_PAGE: Record<string, PageType> = {
   calendar: "calendar",
   "reset-password": "reset-password",
   "my-permission": "my-permission",
-  "super-admin-roles": "super-admin-roles",
+  "user-management": "user-management",
 };
 
 const PAGE_TO_ROUTE: Record<PageType, string> = {
@@ -49,7 +49,7 @@ const PAGE_TO_ROUTE: Record<PageType, string> = {
   calendar: "calendar",
   "reset-password": "reset-password",
   "my-permission": "my-permission",
-  "super-admin-roles": "super-admin-roles",
+  "user-management": "user-management",
 };
 
 export default function DashboardLayout({

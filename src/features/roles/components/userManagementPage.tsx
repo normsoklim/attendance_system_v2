@@ -1,5 +1,5 @@
-// src/features/roles/components/superAdminRolesPage.tsx
-// Superadmin role management: clean user list + modal-based role assignment
+// src/features/roles/components/userManagementPage.tsx
+// User management: clean user list + modal-based role assignment
 
 "use client";
 
@@ -79,7 +79,7 @@ interface SuperAdminUser {
   createdAt: string;
 }
 
-export default function SuperAdminRolesPage({
+export default function UserManagementPage({
   currentUser,
   onRefresh,
 }: {

@@ -46,7 +46,7 @@ const navItems = [
   { id: "permissions", labelKey: "nav.permissions", icon: FilePenLine, group: "Workspace", bossOnly: false },
   { id: "staff", labelKey: "nav.staff", icon: Users, group: "Management", bossOnly: false, hiddenRoles: ["staff", "intern", "not_yet_role"] },
   { id: "departments", labelKey: "nav.departments", icon: Building2, group: "Management", bossOnly: false, allowedRoles: ["super_admin", "admin", "hr"] },
-  { id: "super-admin-roles", labelKey: "nav.superAdminRoles", icon: UserPlus, group: "Management", bossOnly: false, hiddenRoles: ["staff", "intern", "not_yet_role", "hr"] },
+  { id: "user-management", labelKey: "nav.userManagement", icon: UserPlus, group: "Management", bossOnly: false, hiddenRoles: ["staff", "intern", "not_yet_role", "hr"] },
   { id: "schedule", labelKey: "nav.schedule", icon: CalendarDays, group: "Management", bossOnly: false },
   { id: "calendar", labelKey: "nav.calendar", icon: Calendar, group: "Management", bossOnly: false },
   { id: "profile", labelKey: "nav.profile", icon: UserCircle, group: "Account", bossOnly: false },

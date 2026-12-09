@@ -11,5 +11,5 @@ export const ROUTES = {
   ACTIVITIES: "/dashboard/activities",
   PERMISSIONS: "/dashboard/permissions",
   PROFILE: "/dashboard/profile",
-  SUPER_ADMIN_ROLES: "/dashboard/super-admin-roles",
+  USER_MANAGEMENT: "/dashboard/user-management",
 } as const;

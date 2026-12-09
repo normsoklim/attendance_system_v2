@@ -102,7 +102,7 @@ const SEARCH_PAGES = [
     keywords: ["departments", "organization", "teams", "units"],
   },
   {
-    page: "super-admin-roles" as PageType,
+    page: "user-management" as PageType,
     label: "User Management",
     group: "Management",
     icon: UserPlus,

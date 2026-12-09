@@ -18,5 +18,5 @@ export const NAVIGATION_ITEMS: NavItem[] = [
   { title: "Activities", href: ROUTES.ACTIVITIES },
   { title: "Permissions", href: ROUTES.PERMISSIONS },
   { title: "Profile", href: ROUTES.PROFILE },
-  { title: "Super Admin Roles", href: ROUTES.SUPER_ADMIN_ROLES },
+  { title: "User Management", href: ROUTES.USER_MANAGEMENT },
 ];
