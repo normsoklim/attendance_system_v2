@@ -19874,3 +19874,358 @@ html[data-theme="dark"][data-background] .system-loader-shell {
   }
 }
 
+/* ============================================================
+   Attendance History · chart professional redesign
+   Toggleable legend pills with range totals above a cleaner
+   stacked-bar plot; floating tooltip with full date + rate.
+   Loaded last so it wins over the earlier history chart rules.
+   ============================================================ */
+
+.history-chart-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  align-items: center;
+  margin: 0.35rem 0 0.75rem;
+}
+
+.history-chart-legend-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  min-height: 2.1rem;
+  padding: 0 0.75rem;
+  border: 1px solid var(--line-light);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--ink-soft);
+  font: inherit;
+  font-size: 0.78rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background var(--transition-fast), border-color var(--transition-fast),
+    opacity var(--transition-fast);
+}
+
+.history-chart-legend-pill:hover {
+  background: var(--surface-2);
+  border-color: var(--line);
+}
+
+.history-chart-legend-pill:focus-visible {
+  outline: 2px solid var(--company);
+  outline-offset: 2px;
+}
+
+.history-chart-legend-pill.is-hidden {
+  opacity: 0.45;
+}
+
+.history-chart-legend-pill.is-hidden .history-chart-legend-dot {
+  background: var(--muted-light) !important;
+}
+
+.history-chart-legend-dot {
+  width: 9px;
+  height: 9px;
+  flex-shrink: 0;
+  border-radius: 999px;
+}
+
+.history-chart-legend-total {
+  min-width: 1.5rem;
+  padding: 0.1rem 0.45rem;
+  border-radius: 999px;
+  background: var(--surface-3);
+  color: var(--muted);
+  font-size: 0.68rem;
+  font-weight: 750;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.attendance-history-daily-chart {
+  padding: 1.1rem 1.1rem 0.6rem;
+  border: 1px solid var(--line-light);
+  border-radius: 18px;
+  background: var(--surface);
+  box-shadow: var(--shadow-sm);
+}
+
+.attendance-history-daily-chart .recharts-wrapper,
+.attendance-history-daily-chart .recharts-surface {
+  outline: none;
+}
+
+.attendance-history-daily-chart .recharts-cartesian-axis-tick text {
+  font-family: inherit;
+  font-weight: 550;
+}
+
+.history-chart-tooltip {
+  min-width: 11rem;
+  padding: 0.7rem 0.8rem;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface);
+  box-shadow: 0 16px 40px -12px rgba(6, 37, 27, 0.28), 0 4px 12px rgba(6, 37, 27, 0.08);
+}
+
+.history-chart-tooltip-label {
+  margin: 0 0 0.5rem;
+  font-size: 0.78rem;
+  font-weight: 750;
+  letter-spacing: -0.01em;
+  color: var(--ink);
+}
+
+.history-chart-tooltip-rows {
+  display: grid;
+  gap: 0.35rem;
+}
+
+.history-chart-tooltip-row {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.78rem;
+}
+
+.history-chart-tooltip-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+}
+
+.history-chart-tooltip-name {
+  color: var(--muted);
+  font-weight: 550;
+}
+
+.history-chart-tooltip-value {
+  color: var(--ink);
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.history-chart-tooltip-total {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-top: 0.5rem;
+  padding-top: 0.5rem;
+  border-top: 1px solid var(--line-light);
+  font-size: 0.74rem;
+  font-weight: 650;
+  color: var(--muted);
+}
+
+.history-chart-tooltip-total span:last-child {
+  color: var(--ink);
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+:root[data-theme="dark"] .attendance-history-daily-chart {
+  background: var(--surface) !important;
+  border-color: var(--line);
+}
+
+@media (max-width: 640px) {
+  .attendance-history-daily-chart {
+    padding: 0.85rem 0.6rem 0.4rem;
+    border-radius: 14px;
+  }
+
+  .history-chart-legend {
+    gap: 0.35rem;
+  }
+
+  .history-chart-legend-pill {
+    min-height: 2rem;
+    padding: 0 0.6rem;
+    font-size: 0.72rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .history-chart-legend-pill {
+    transition: none;
+  }
+}
+
+/* ══════════════════════════════════════════════════════════════════════
+   CANONICAL LIST TABLE — one UI for every table that lists data
+   (staff, users, departments, permissions, dashboard attendance,
+   attendance history, reports). Rendered by DataTable
+   (src/components/common/DataTable.tsx). Loaded last so these rules
+   win over the older page-scoped table overrides (.perm-page,
+   .staff-page, .dept-page, …) — every list table now shares the same
+   wrapper, header row, cell padding, dividers and hover state.
+   Page classes passed through DataTable only control responsive
+   show/hide and column sizing, never the visual chrome.
+   ══════════════════════════════════════════════════════════════════════ */
+
+/* Wrapper — bordered, rounded surface that scrolls horizontally */
+.table-wrap.list-table-wrap {
+  width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  border: 1px solid var(--line-light);
+  border-radius: 16px;
+  background: var(--surface);
+  box-shadow: none;
+}
+
+/* Flush variant: table is the sole content of a card (staff list) —
+   the card owns the border/radius/shadow, the wrap stays invisible. */
+.list-table-card {
+  padding: 0;
+  overflow: hidden;
+}
+
+.list-table-card > .table-wrap.list-table-wrap {
+  border: none;
+  border-radius: 0;
+  background: transparent;
+}
+
+/* Table */
+.data-table.list-table {
+  width: 100%;
+  min-width: 720px;
+  border-collapse: collapse;
+  background: var(--surface);
+  color: var(--ink);
+}
+
+/* Header row */
+.data-table.list-table thead {
+  background: var(--surface-2);
+  border-bottom: 1px solid var(--line);
+}
+
+.data-table.list-table th {
+  color: var(--muted);
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  text-align: left;
+  white-space: nowrap;
+  padding: 0.75rem 0.85rem;
+  vertical-align: middle;
+}
+
+/* Group header row (attendance history) keeps the same surface */
+.data-table.list-table thead th.group-head,
+.data-table.list-table .group-head-row th {
+  background: var(--surface-2);
+  color: var(--company);
+  text-align: center;
+}
+
+/* Body cells */
+.data-table.list-table td {
+  border-bottom: 1px solid var(--line-light);
+  padding: 0.75rem 0.85rem;
+  vertical-align: middle;
+  font-size: 0.88rem;
+  color: var(--ink);
+}
+
+.data-table.list-table tbody tr {
+  transition: background var(--transition-fast);
+}
+
+.data-table.list-table tbody tr:hover {
+  background: var(--company-subtle);
+}
+
+.data-table.list-table tbody tr:last-child td {
+  border-bottom: none;
+}
+
+/* Right-aligned action column (edit / delete / approve …) */
+.data-table.list-table th.data-table__actions,
+.data-table.list-table td.data-table__actions {
+  text-align: right;
+}
+
+.data-table.list-table td.data-table__actions .toolbar,
+.data-table.list-table td.data-table__actions .dept-row-actions {
+  justify-content: flex-end;
+}
+
+/* Empty / loading row */
+.data-table.list-table .data-table__empty {
+  padding: 2rem 1rem;
+  text-align: center;
+  color: var(--muted);
+  font-size: 0.88rem;
+}
+
+/* Div-based list tables (corrections review, schedule daily/requests,
+   report-backup board) share the same header-row treatment so their
+   column headers match the real tables above. */
+.correction-review-head,
+.schedule-daily-head,
+.schedule-requests-head,
+.rb-board-head {
+  background: var(--surface-2);
+  color: var(--muted);
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+/* Dark theme — same chrome, dark surfaces (tokens already flip) */
+:root[data-theme="dark"] .table-wrap.list-table-wrap {
+  background: var(--surface);
+  border-color: var(--line);
+}
+
+:root[data-theme="dark"] .data-table.list-table thead {
+  background: var(--surface-2);
+  border-bottom-color: var(--line);
+}
+
+:root[data-theme="dark"] .data-table.list-table th {
+  color: var(--muted);
+}
+
+:root[data-theme="dark"] .data-table.list-table td {
+  border-bottom-color: var(--line-light);
+  color: var(--ink);
+}
+
+:root[data-theme="dark"] .data-table.list-table tbody tr:hover {
+  background: var(--company-subtle);
+}
+
+/* Small screens — tighter cells, table scrolls inside its wrapper */
+@media (max-width: 640px) {
+  .data-table.list-table {
+    min-width: 640px;
+  }
+
+  .data-table.list-table th,
+  .data-table.list-table td {
+    padding: 0.55rem 0.6rem;
+    font-size: 0.82rem;
+  }
+
+  .data-table.list-table th {
+    font-size: 0.62rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .data-table.list-table tbody tr {
+    transition: none;
+  }
+}
+

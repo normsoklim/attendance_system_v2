@@ -19,6 +19,7 @@ import {
   TrendingUp,
 } from "lucide-react";
 import Image from "next/image";
+import { DataTable } from "@/components/common/DataTable";
 import React, { useEffect, useMemo, useState } from "react";
 import {
   calculateWorkingHours,
@@ -946,9 +947,9 @@ export default function ReportPage({ snapshot }: { snapshot: AttendanceSnapshot 
             <div className="compact-note" style={{ marginBottom: "0.7rem" }}>
               <h2 className="section-title">Daily Attendance — {formatLongDate(selectedDate)}</h2>
             </div>
-            <div className="table-wrap report-desktop-table">
-              <table className="data-table">
-                <thead>
+            <DataTable
+              wrapClassName="report-desktop-table"
+              header={(
                   <tr>
                     <th>Employee</th>
                     <th>Department</th>
@@ -959,8 +960,8 @@ export default function ReportPage({ snapshot }: { snapshot: AttendanceSnapshot 
                     <th>Working Hours</th>
                     <th>Status</th>
                   </tr>
-                </thead>
-                <tbody>
+              )}
+            >
                   {dailyReport.staffRows
                     .filter(({ staff }) => {
                       if (departmentFilter && staff.department !== departmentFilter) return false;
@@ -1019,9 +1020,7 @@ export default function ReportPage({ snapshot }: { snapshot: AttendanceSnapshot 
                         </tr>
                       );
                     })}
-                </tbody>
-              </table>
-            </div>
+            </DataTable>
             <div className="report-summary">
               <p><strong>Summary:</strong> {dailyReport.present} Present · {dailyReport.late} Late · {dailyReport.absent} Absent · {dailyReport.permission} On Leave</p>
               <p><strong>Total Working Hours:</strong> {dailyReport.totalWorkingHours.toFixed(2)} hours</p>
@@ -1048,9 +1047,9 @@ export default function ReportPage({ snapshot }: { snapshot: AttendanceSnapshot 
             <div className="compact-note" style={{ marginBottom: "0.7rem" }}>
               <h2 className="section-title">Weekly Attendance — {weeklyReport.weekStart} to {weeklyReport.weekEnd}</h2>
             </div>
-            <div className="table-wrap report-desktop-table">
-              <table className="data-table">
-                <thead>
+            <DataTable
+              wrapClassName="report-desktop-table"
+              header={(
                   <tr>
                     <th>Date</th>
                     <th>Day</th>
@@ -1060,8 +1059,8 @@ export default function ReportPage({ snapshot }: { snapshot: AttendanceSnapshot 
                     <th>On Leave</th>
                     <th>Total Staff</th>
                   </tr>
-                </thead>
-                <tbody>
+              )}
+            >
                   {weeklyReport.days.map((day) => (
                     <tr key={day.date}>
                       <td>{day.fullLabel}{day.isWeekend ? " (Weekend)" : ""}</td>
@@ -1073,9 +1072,7 @@ export default function ReportPage({ snapshot }: { snapshot: AttendanceSnapshot 
                       <td>{day.totalStaff}</td>
                     </tr>
                   ))}
-                </tbody>
-              </table>
-            </div>
+            </DataTable>
           </div>
         </div>
       )}
@@ -1097,9 +1094,9 @@ export default function ReportPage({ snapshot }: { snapshot: AttendanceSnapshot 
             <div className="compact-note" style={{ marginBottom: "0.7rem" }}>
               <h2 className="section-title">Monthly Attendance — {monthlyReport.monthLabel}</h2>
             </div>
-            <div className="table-wrap report-desktop-table">
-              <table className="data-table">
-                <thead>
+            <DataTable
+              wrapClassName="report-desktop-table"
+              header={(
                   <tr>
                     <th>Employee</th>
                     <th>Department</th>
@@ -1110,8 +1107,8 @@ export default function ReportPage({ snapshot }: { snapshot: AttendanceSnapshot 
                     <th>Working Hours</th>
                     <th>Attendance Rate</th>
                   </tr>
-                </thead>
-                <tbody>
+              )}
+            >
                   {monthlyReport.staffStats
                     .filter(({ staff }) => {
                       if (departmentFilter && staff.department !== departmentFilter) return false;
@@ -1155,9 +1152,7 @@ export default function ReportPage({ snapshot }: { snapshot: AttendanceSnapshot 
                         </td>
                       </tr>
                     ))}
-                </tbody>
-              </table>
-            </div>
+            </DataTable>
           </div>
         </div>
       )}

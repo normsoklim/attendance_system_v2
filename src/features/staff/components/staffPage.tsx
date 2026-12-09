@@ -17,6 +17,7 @@ import { dialog } from "@/components/common/dialog-manager";
 import { Trash2, Edit2, X, LayoutGrid, List, Search, Send } from "lucide-react";
 import { formatDateDisplay } from "@/lib/format/dates";
 import GlobalLoading from "@/components/layout/global-loading";
+import { DataTable } from "@/components/common/DataTable";
 
 type Translate = (key: TranslationKey) => string;
 
@@ -997,7 +998,6 @@ export default function StaffPage() {
   // Header row shared by the loading state and the populated staff table so the
   // columns stay identical while the staff list is still being fetched.
   const staffTableHeader = (
-    <thead>
       <tr>
         <th>{t("staff.thStaff")}</th>
         <th>{t("staff.thRole")}</th>
@@ -1014,7 +1014,6 @@ export default function StaffPage() {
         <th>{t("staff.sendQr")}</th>
         <th>{t("staff.thRemove")}</th>
       </tr>
-    </thead>
   );
 
   return (
@@ -1218,11 +1217,8 @@ export default function StaffPage() {
                 <GlobalLoading loading message={t("staff.loading")} />
               </div>
             ) : (
-              <div className="card" style={{ padding: 0, overflow: "hidden" }}>
-                <div className="table-wrap">
-                  <table className="data-table" style={{ minWidth: "1200px" }}>
-                    {staffTableHeader}
-                    <tbody>
+              <div className="card list-table-card">
+                <DataTable header={staffTableHeader} minWidth="1200px">
                       <tr>
                         <td colSpan={16}>
                           <div className="staff-table-loader">
@@ -1230,9 +1226,7 @@ export default function StaffPage() {
                           </div>
                         </td>
                       </tr>
-                    </tbody>
-                  </table>
-                </div>
+                </DataTable>
               </div>
             )
           ) : otherStaffRows.length === 0 ? (
@@ -1410,11 +1404,8 @@ export default function StaffPage() {
         </div>
           ) : (
             <>
-            <div className="card staff-desktop-table" style={{ padding: 0, overflow: "hidden" }}>
-              <div className="table-wrap">
-                <table className="data-table" style={{ minWidth: "1200px" }}>
-                  {staffTableHeader}
-                  <tbody>
+            <div className="card staff-desktop-table list-table-card">
+              <DataTable header={staffTableHeader} minWidth="1200px">
                     {paginatedStaffRows.map(({ staff, stats }) => {
                       return (
                         <tr key={staff.id}>
@@ -1518,9 +1509,7 @@ export default function StaffPage() {
                         </tr>
                       );
                     })}
-                  </tbody>
-                </table>
-              </div>
+              </DataTable>
             </div>
 
             {/* Mobile card list — replaces the wide table on phones */}

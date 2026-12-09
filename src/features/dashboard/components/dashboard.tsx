@@ -20,6 +20,7 @@ import {
   X,
 } from "lucide-react";
 import Image from "next/image";
+import { DataTable } from "@/components/common/DataTable";
 import React, { useEffect, useMemo, useState } from "react";
 import {
   Area,
@@ -1720,9 +1721,9 @@ export default function Dashboard({ snapshot }: { snapshot: AttendanceSnapshot }
           </div>
         </div>
 
-        <div className="table-wrap dashboard-attendance-table-wrap">
-          <table className="data-table">
-            <thead>
+        <DataTable
+          wrapClassName="dashboard-attendance-table-wrap"
+          header={(
               <tr>
                 <th>{t("dash.employee")}</th>
                 <th>{t("dash.department")}</th>
@@ -1733,8 +1734,8 @@ export default function Dashboard({ snapshot }: { snapshot: AttendanceSnapshot }
                 <th>{t("dash.workingHours")}</th>
                 <th>{t("dash.status")}</th>
               </tr>
-            </thead>
-            <tbody>
+          )}
+        >
               {paginatedRows.map(({ staff, record, finalStatus, noteText, workingHours }) => {
                 const openUserDetail = () =>
                   setSelectedUser({ staff, record, finalStatus, noteText, workingHours });
@@ -1826,9 +1827,7 @@ export default function Dashboard({ snapshot }: { snapshot: AttendanceSnapshot }
                   </td>
                 </tr>
               )}
-            </tbody>
-          </table>
-        </div>
+        </DataTable>
 
         {/* 4.3 Attendance Table — mobile card list (shown instead of the table on small screens) */}
         <div className="dashboard-attendance-mobile-list">

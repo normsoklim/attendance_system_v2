@@ -15,6 +15,7 @@ import {
   RefreshCw,
 } from "lucide-react";
 import { dialog } from "@/components/common/dialog-manager";
+import { DataTable } from "@/components/common/DataTable";
 import type { UserRole } from "@/shared/types";
 import { getRoleLabel, creatableRoles } from "@/app/lib/rbac";
 import { useLanguage } from "@/app/lib/language-context";
@@ -462,9 +463,9 @@ export default function UserManagementPage({
       </div>
 
       {/* User list table (read-only display) — desktop */}
-      <div className="table-wrap um-desktop-table">
-        <table className="data-table">
-          <thead>
+      <DataTable
+        wrapClassName="um-desktop-table"
+        header={(
             <tr>
               <th style={{ width: "52px" }}>{t("sroles.thUser")}</th>
               <th>{t("sroles.thName")}</th>
@@ -473,8 +474,8 @@ export default function UserManagementPage({
               <th style={{ minWidth: "130px" }}>{t("sroles.thRole")}</th>
               <th style={{ width: "90px" }}>{t("sroles.thAction")}</th>
             </tr>
-          </thead>
-          <tbody>
+        )}
+      >
             {paginatedUsers.map((user) => {
               const isCurrentUser = user.id === currentUser!.id;
               return (
@@ -613,9 +614,7 @@ export default function UserManagementPage({
                 </td>
               </tr>
             )}
-          </tbody>
-        </table>
-      </div>
+      </DataTable>
 
       {/* User list — mobile card layout */}
       <div className="um-mobile-list">

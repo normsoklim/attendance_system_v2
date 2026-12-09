@@ -7,6 +7,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import GlobalLoading from "@/components/layout/global-loading";
 import { Building2, Pencil, Plus, Search, Trash2, Users, X, AlertTriangle } from "lucide-react";
 import { useLanguage } from "@/app/lib/language-context";
+import { DataTable } from "@/components/common/DataTable";
 import type { UserRole } from "@/shared/types";
 
 type Department = {
@@ -238,9 +239,10 @@ export default function DepartmentsPage({ role }: { role: UserRole }) {
           </div>
         ) : (
           <>
-          <div className="table-wrap dept-table-wrap dept-desktop-only">
-            <table className="data-table dept-table">
-              <thead>
+          <DataTable
+            wrapClassName="dept-table-wrap dept-desktop-only"
+            className="dept-table"
+            header={(
                 <tr>
                   <th>{t("dept.name")}</th>
                   <th>{t("dept.description")}</th>
@@ -248,8 +250,8 @@ export default function DepartmentsPage({ role }: { role: UserRole }) {
                   <th>{t("dept.members")}</th>
                   <th className="dept-actions-col">{t("dept.actions")}</th>
                 </tr>
-              </thead>
-              <tbody>
+            )}
+          >
                 {filtered.map((dept) => (
                   <tr key={dept.id}>
                     <td>
@@ -297,9 +299,7 @@ export default function DepartmentsPage({ role }: { role: UserRole }) {
                     </td>
                   </tr>
                 ))}
-              </tbody>
-            </table>
-          </div>
+          </DataTable>
 
           <div className="dept-mobile-list">
             {filtered.map((dept) => (

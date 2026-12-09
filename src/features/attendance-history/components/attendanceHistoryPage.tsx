@@ -5,12 +5,13 @@
 import { BarChart3, CalendarDays, ChevronDown, ChevronLeft, ChevronRight, Clock, Download, FilePenLine, Search, Users, X } from "lucide-react";
 import Image from "next/image";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { getAbsenceCountingStartDate, getStaffInitials, isKhmerPublicHoliday } from "@/server/modules/attendance/utils/attendanceData";
 import { calculateWorkingHours, formatWorkingHours } from "@/server/modules/attendance/utils/workingHours";
 import { LEAVE_TYPE_LABELS, ATTENDANCE_STATUSES, ATTENDANCE_STATUS_COLORS } from "@/shared/types";
 import type { AttendanceStatus } from "@/shared/types";
 import { dialog } from "@/components/common/dialog-manager";
+import { DataTable } from "@/components/common/DataTable";
 import { useLanguage } from "@/app/lib/language-context";
 import type { TranslationKey } from "@/app/lib/i18n/translations";
 import { formatDateDisplay } from "@/lib/format/dates";
@@ -218,21 +219,33 @@ function getRecordStatus(record: AttendanceRecord | undefined, permission: Permi
 }
 
 // Modern, card-style tooltip for the attendance history chart.
-type ChartTooltipEntry = { name?: string | number; value?: number | string; color?: string; dataKey?: string | number };
+type ChartTooltipEntry = {
+  name?: string | number;
+  value?: number | string;
+  color?: string;
+  dataKey?: string | number;
+  payload?: { fullLabel?: string; rate?: number; expected?: number };
+};
 const TOOLTIP_STATUS_COLORS: Record<string, string> = {
-  present: "#0ea472",
+  present: "#10b981",
   late: "#f59e0b",
-  absent: "#f05252",
+  absent: "#f43f5e",
   permission: "#8b5cf6",
 };
 function ChartTooltip({ active, payload, label }: { active?: boolean; payload?: ChartTooltipEntry[]; label?: string | number }) {
   if (!active || !payload || payload.length === 0) return null;
-  const total = payload.reduce((sum, entry) => sum + (Number(entry.value) || 0), 0);
+  const datum = payload[0]?.payload;
+  const title = datum?.fullLabel || (label !== undefined ? String(label) : "");
+  const entries = payload
+    .map((entry) => ({ entry, value: Number(entry.value) || 0 }))
+    .filter(({ value }) => value > 0)
+    .sort((a, b) => b.value - a.value);
+  const total = entries.reduce((sum, { value }) => sum + value, 0);
   return (
     <div className="history-chart-tooltip">
-      {label !== undefined && <p className="history-chart-tooltip-label">{label}</p>}
+      {title && <p className="history-chart-tooltip-label">{title}</p>}
       <div className="history-chart-tooltip-rows">
-        {payload.map((entry) => {
+        {entries.map(({ entry, value }) => {
           const nameKey = String(entry.name ?? "").toLowerCase();
           const color =
             TOOLTIP_STATUS_COLORS[nameKey] ??
@@ -245,7 +258,7 @@ function ChartTooltip({ active, payload, label }: { active?: boolean; payload?: 
             <div className="history-chart-tooltip-row" key={String(entry.dataKey ?? entry.name)}>
               <span className="history-chart-tooltip-dot" style={{ background: color }} />
               <span className="history-chart-tooltip-name">{entry.name}</span>
-              <span className="history-chart-tooltip-value">{entry.value}</span>
+              <span className="history-chart-tooltip-value">{value}</span>
             </div>
           );
         })}
@@ -253,7 +266,10 @@ function ChartTooltip({ active, payload, label }: { active?: boolean; payload?: 
       {total > 0 && (
         <div className="history-chart-tooltip-total">
           <span>Total</span>
-          <span>{total}</span>
+          <span>
+            {total}
+            {typeof datum?.rate === "number" && datum.expected ? ` · ${datum.rate}%` : ""}
+          </span>
         </div>
       )}
     </div>
@@ -292,6 +308,8 @@ export default function AttendanceHistoryPage({
   );
   const [userSearch, setUserSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<AttendanceStatus | "all">("all");
+  // Chart series visibility — toggled from the legend pills above the chart.
+  const [hiddenHistorySeries, setHiddenHistorySeries] = useState<Set<string>>(new Set());
   // Custom date range filter — when both ends are set it overrides the
   // mode-based range so users can view an arbitrary span of history.
   const [dateFrom, setDateFrom] = useState("");
@@ -647,6 +665,25 @@ export default function AttendanceHistoryPage({
     absent: acc.absent + day.absent,
     permission: acc.permission + day.permission,
   }), { present: 0, late: 0, absent: 0, permission: 0 }), [dailyReport]);
+
+  // Stacked-bar series for the history chart — order matters: the last visible
+  // series carries the rounded top corners of each bar.
+  const historyChartSeries: { key: "present" | "late" | "absent" | "permission"; label: string; color: string; fill: string; total: number }[] = [
+    { key: "present", label: t("hist.present"), color: "#10b981", fill: "url(#histFillPresent)", total: dailyReportTotals.present },
+    { key: "late", label: t("hist.late"), color: "#f59e0b", fill: "url(#histFillLate)", total: dailyReportTotals.late },
+    { key: "absent", label: t("hist.absent"), color: "#f43f5e", fill: "url(#histFillAbsent)", total: dailyReportTotals.absent },
+    { key: "permission", label: t("hist.permission"), color: "#8b5cf6", fill: "url(#histFillPermission)", total: dailyReportTotals.permission },
+  ];
+  const visibleHistorySeries = historyChartSeries.filter((series) => !hiddenHistorySeries.has(series.key));
+
+  function toggleHistorySeries(key: string) {
+    setHiddenHistorySeries((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  }
 
   // A year has ~365 daily buckets, which is unreadable in the chart. Aggregate the
   // daily figures into 12 monthly buckets for the yearly view; other modes render
@@ -1088,55 +1125,88 @@ export default function AttendanceHistoryPage({
               : `${mode === "year" ? t("hist.monthlyAttendance") : t("hist.dailyAttendance")} ${t("hist.for") || ""} ${selectedStaff?.name || currentUser?.name || ""} · ${formatRange(start, end, mode)}`}
           </p>
 
+          <div className="history-chart-legend" role="group" aria-label={t("hist.status")}>
+            {historyChartSeries.map((series) => {
+              const hidden = hiddenHistorySeries.has(series.key);
+              return (
+                <button
+                  key={series.key}
+                  type="button"
+                  className={`history-chart-legend-pill${hidden ? " is-hidden" : ""}`}
+                  onClick={() => toggleHistorySeries(series.key)}
+                  aria-pressed={!hidden}
+                  title={series.label}
+                >
+                  <span className="history-chart-legend-dot" style={{ background: series.color }} />
+                  {series.label}
+                  <span className="history-chart-legend-total">{series.total}</span>
+                </button>
+              );
+            })}
+          </div>
+
           <div className="attendance-history-daily-chart">
-            <ResponsiveContainer width="100%" height={280}>
-              <BarChart data={chartData} margin={{ top: 12, right: 12, left: -8, bottom: 0 }} barCategoryGap="26%">
+            <ResponsiveContainer width="100%" height={300}>
+              <BarChart data={chartData} margin={{ top: 12, right: 12, left: -10, bottom: 0 }} barCategoryGap="28%">
                 <defs>
                   <linearGradient id="histFillPresent" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="0%" stopColor="#0ea472" />
-                    <stop offset="100%" stopColor="#086444" />
+                    <stop offset="0%" stopColor="#10b981" />
+                    <stop offset="100%" stopColor="#059669" />
                   </linearGradient>
                   <linearGradient id="histFillLate" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="0%" stopColor="#f59e0b" />
-                    <stop offset="100%" stopColor="#d97706" />
+                    <stop offset="0%" stopColor="#fbbf24" />
+                    <stop offset="100%" stopColor="#f59e0b" />
                   </linearGradient>
                   <linearGradient id="histFillAbsent" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="0%" stopColor="#f05252" />
-                    <stop offset="100%" stopColor="#dc2626" />
+                    <stop offset="0%" stopColor="#fb7185" />
+                    <stop offset="100%" stopColor="#f43f5e" />
                   </linearGradient>
                   <linearGradient id="histFillPermission" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="0%" stopColor="#8b5cf6" />
-                    <stop offset="100%" stopColor="#6d28d9" />
+                    <stop offset="0%" stopColor="#a78bfa" />
+                    <stop offset="100%" stopColor="#8b5cf6" />
                   </linearGradient>
                 </defs>
-                <CartesianGrid strokeDasharray="4 4" stroke="var(--line-light)" vertical={false} />
+                <CartesianGrid strokeDasharray="4 6" stroke="var(--line-light)" vertical={false} />
                 <XAxis
                   dataKey="label"
                   tickLine={false}
                   axisLine={false}
                   interval="preserveStartEnd"
-                  tick={{ fontSize: 12, fill: "var(--muted)" }}
+                  tick={{ fontSize: 11, fill: "var(--muted)" }}
+                  dy={8}
                 />
                 <YAxis
                   allowDecimals={false}
                   tickLine={false}
                   axisLine={false}
                   width={40}
-                  tick={{ fontSize: 12, fill: "var(--muted)" }}
+                  tick={{ fontSize: 11, fill: "var(--muted)" }}
                 />
-                <Tooltip cursor={{ fill: "var(--company-subtle)", radius: 8 }} content={<ChartTooltip />} />
-                <Legend iconType="circle" iconSize={8} wrapperStyle={{ paddingTop: 10, fontSize: 12, color: "var(--muted)" }} />
-                <Bar dataKey="present" stackId="status" fill="url(#histFillPresent)" name={t("hist.present")} maxBarSize={mode === "day" ? 64 : 40} />
-                <Bar dataKey="late" stackId="status" fill="url(#histFillLate)" name={t("hist.late")} maxBarSize={mode === "day" ? 64 : 40} />
-                <Bar dataKey="absent" stackId="status" fill="url(#histFillAbsent)" name={t("hist.absent")} maxBarSize={mode === "day" ? 64 : 40} />
-                <Bar dataKey="permission" stackId="status" fill="url(#histFillPermission)" name={t("hist.permission")} radius={[4, 4, 0, 0]} maxBarSize={mode === "day" ? 64 : 40} />
+                <Tooltip cursor={{ fill: "var(--company-subtle)", radius: 10 }} content={<ChartTooltip />} />
+                {visibleHistorySeries.map((series, index) => (
+                  <Bar
+                    key={series.key}
+                    dataKey={series.key}
+                    stackId="status"
+                    fill={series.fill}
+                    name={series.label}
+                    stroke="var(--surface)"
+                    strokeWidth={1.5}
+                    radius={index === visibleHistorySeries.length - 1 ? [6, 6, 0, 0] : [0, 0, 0, 0]}
+                    maxBarSize={mode === "day" ? 64 : 42}
+                    animationDuration={700}
+                  />
+                ))}
               </BarChart>
             </ResponsiveContainer>
           </div>
 
-          <div className={`table-wrap attendance-history-combined-table-wrap${mode === "year" ? " attendance-history-combined-table-wrap--year" : ""}`}>
-            <table className={`data-table attendance-history-table attendance-history-combined-table${canViewAllStaff ? " attendance-history-combined-table--all" : ""}`}>
-              <thead>
+          <DataTable
+            wrapClassName={`attendance-history-combined-table-wrap${mode === "year" ? " attendance-history-combined-table-wrap--year" : ""}`}
+            className={`attendance-history-table attendance-history-combined-table${canViewAllStaff ? " attendance-history-combined-table--all" : ""}`}
+            bodyKey={mode === "year" ? `page-${currentPage}` : "range"}
+            bodyClassName={mode === "year" ? "history-page-body" : undefined}
+            header={(
                 <tr>
                   <th>{t("hist.date")}</th>
                   {/* Privileged views (single selected user AND "All users") share
@@ -1153,8 +1223,8 @@ export default function AttendanceHistoryPage({
                   <th>{t("hist.reasonNote")}</th>
                   {canRequestCorrection && <th>{t("hist.action")}</th>}
                 </tr>
-              </thead>
-              <tbody key={mode === "year" ? `page-${currentPage}` : "range"} className={mode === "year" ? "history-page-body" : undefined}>
+            )}
+          >
                 {combinedRows.map(({ row }) => (
                   <tr key={canViewAllStaff ? `${row.staff?.id || "user"}|${row.date}` : row.date}>
                     <td>
@@ -1253,9 +1323,7 @@ export default function AttendanceHistoryPage({
                     </td>
                   </tr>
                 )}
-              </tbody>
-            </table>
-          </div>
+          </DataTable>
 
           <div className={`attendance-history-mobile-list${mode === "year" ? " attendance-history-mobile-list--year" : ""}`}>
             {visibleRows.map((row) => (

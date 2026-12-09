@@ -8,6 +8,7 @@ import { LEAVE_TYPE_LABELS } from "@/shared/types";
 import React, { useRef, useState } from "react";
 import { playSound } from "@/features/attendance/utils/sounds";
 import { dialog } from "@/components/common/dialog-manager";
+import { DataTable } from "@/components/common/DataTable";
 import { useLanguage } from "@/app/lib/language-context";
 import type { TranslationKey } from "@/app/lib/i18n/translations";
 import { formatDateDisplay, formatDateTimeDisplay } from "@/lib/format/dates";
@@ -783,10 +784,10 @@ export default function PermissionPage({
             <div className="empty-state">{t("perm.noRequests")}</div>
           ) : (
             <>
-              <div className="table-wrap desktop-only">
-                <table className="data-table">
-                  <thead><tr><th>{t("perm.staff")}</th><th>{t("perm.leaveType")}</th><th>{t("perm.days")}</th><th>{t("perm.from")}</th><th>{t("perm.to")}</th><th>{t("perm.status")}</th><th>{t("perm.action")}</th></tr></thead>
-                  <tbody>
+              <DataTable
+                wrapClassName="desktop-only"
+                header={(<tr><th>{t("perm.staff")}</th><th>{t("perm.leaveType")}</th><th>{t("perm.days")}</th><th>{t("perm.from")}</th><th>{t("perm.to")}</th><th>{t("perm.status")}</th><th>{t("perm.action")}</th></tr>)}
+              >
                     {paginatedRequests.map((request) => {
                       const staff = snapshot.staff.find((s) => s.id === request.staffId);
                       const isExpanded = expandedId === request.id;
@@ -810,9 +811,7 @@ export default function PermissionPage({
                         </React.Fragment>
                       );
                     })}
-                  </tbody>
-                </table>
-              </div>
+              </DataTable>
               <div className="mobile-list mobile-only">
                 {paginatedRequests.map((request) => {
                   const staff = snapshot.staff.find((s) => s.id === request.staffId);
