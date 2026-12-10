@@ -16,6 +16,7 @@ import { useLanguage } from "@/app/lib/language-context";
 import type { TranslationKey } from "@/app/lib/i18n/translations";
 import { formatDateDisplay } from "@/lib/format/dates";
 import type { AttendanceRecord, AttendanceSnapshot, PermissionRequest, SessionUser } from "@/shared/types";
+import type { SnapshotScope } from "@/app/lib/session";
 import {
   downloadCsvReport,
   downloadExcelReport,
@@ -278,14 +279,16 @@ function ChartTooltip({ active, payload, label }: { active?: boolean; payload?: 
 
 export default function AttendanceHistoryPage({
   snapshot,
+  snapshotScope,
   currentUser,
   onRequestCorrection,
   onRefresh,
 }: {
   snapshot: AttendanceSnapshot;
+  snapshotScope?: SnapshotScope;
   currentUser: SessionUser | null;
   onRequestCorrection: () => void;
-  onRefresh?: () => void | Promise<void>;
+  onRefresh?: (opts?: { showLoader?: boolean; scope?: SnapshotScope }) => void | Promise<void>;
 }) {
   const isBoss = currentUser?.role === "boss";
   const isSuperAdmin = currentUser?.role === "super_admin";
@@ -315,10 +318,10 @@ export default function AttendanceHistoryPage({
   const [dateFrom, setDateFrom] = useState("");
   const [dateTo, setDateTo] = useState("");
   const [savingStatusId, setSavingStatusId] = useState<string | null>(null);
-  // Shows a loading overlay over the yearly report while fresh data is fetched.
-  // A token guards against races so only the latest request clears the loader.
-  const [isYearLoading, setIsYearLoading] = useState(false);
-  const yearLoadToken = useRef(0);
+  // Guards against duplicate concurrent year fetches (rapid mode/year clicks).
+  // The visible loader is the app-wide GlobalLoading overlay, driven by the
+  // session `loading` flag via refresh({ showLoader: true }) — no local overlay.
+  const yearFetchInFlight = useRef(false);
   const peopleTrackRef = useRef<HTMLDivElement>(null);
 
   const STATUS_LABEL_KEYS: Record<AttendanceStatus, TranslationKey> = {
@@ -547,18 +550,21 @@ export default function AttendanceHistoryPage({
 
   // Yearly report pagination resets to the first page whenever the range or the
   // selected person changes.
-  // Re-fetch the snapshot (network) and show the yearly loading overlay until the
-  // fresh data is ready. A token ensures only the most recent request can clear
-  // the loader, so rapid year changes never flash the spinner off too early.
+  // Professional flow: a "full" snapshot already contains every record, and the
+  // year is only a client-side filter over it — so skip the (large, slow) refetch
+  // entirely in that case. Only when the snapshot is still "startup" scope (current
+  // month only) do we fetch "full", and we do it through the global loader
+  // (showLoader: true) instead of a local card overlay. The in-flight guard
+  // dedupes rapid mode/year clicks into a single request.
   async function loadYearData() {
-    const token = ++yearLoadToken.current;
-    setIsYearLoading(true);
+    if (snapshotScope === "full" || yearFetchInFlight.current) return;
+    yearFetchInFlight.current = true;
     try {
-      await onRefresh?.();
+      await onRefresh?.({ scope: "full", showLoader: true });
     } catch {
-      // Ignore refresh errors — the overlay is dismissed in finally regardless.
+      // Ignore refresh errors — the global loader is dismissed by refresh() itself.
     } finally {
-      if (token === yearLoadToken.current) setIsYearLoading(false);
+      yearFetchInFlight.current = false;
     }
   }
 
@@ -1090,12 +1096,6 @@ export default function AttendanceHistoryPage({
         </div>
 
         <div className="att-card attendance-history-daily attendance-history-combined">
-          {isYearLoading && (
-            <div className="history-loading-overlay" role="status" aria-live="polite" aria-busy="true">
-              <span className="history-loading-spinner" aria-hidden="true" />
-              <span className="history-loading-text">{t("hist.loadingYear")}</span>
-            </div>
-          )}
           <div className="att-card-header">
             <h2 className="att-card-title">
               <BarChart3 size={18} />
@@ -1394,22 +1394,6 @@ export default function AttendanceHistoryPage({
                 </button>
               </div>
             </div>
-          )}
-
-          {mode === "year" && pageCount > 1 && (
-            <nav className="history-pagination-pages" aria-label="Report pages">
-              {Array.from({ length: pageCount }, (_, index) => (
-                <button
-                  key={index}
-                  type="button"
-                  className={`history-page-num${index === currentPage ? " active" : ""}`}
-                  aria-current={index === currentPage ? "page" : undefined}
-                  onClick={() => setPage(index)}
-                >
-                  {index + 1}
-                </button>
-              ))}
-            </nav>
           )}
 
           {mode !== "year" && rows.length > 0 && (

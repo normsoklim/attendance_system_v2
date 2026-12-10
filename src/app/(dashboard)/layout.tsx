@@ -292,6 +292,17 @@ export default function DashboardLayout({
       <main className={`main-panel ${mobileOpen ? "sidebar-open" : ""}`} aria-busy={loading}>
         {children}
       </main>
+
+      {/* Full-screen global loader for refreshes started after the initial load
+          (e.g. fetching the full snapshot for the yearly history report).
+          Rendered as an overlay — not an early return — so the page underneath
+          stays mounted and keeps its state (mode, filters, scroll) while the
+          large fetch runs, and interaction is blocked until it finishes. */}
+      {loading && (
+        <div className="global-loading-overlay" role="status" aria-live="polite">
+          <GlobalLoading loading={true} message={t("shell.loadingData")} />
+        </div>
+      )}
     </div>
   );
 }

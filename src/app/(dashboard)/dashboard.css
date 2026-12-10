@@ -2052,6 +2052,15 @@
   height: 184px;
 }
 
+/* Grouped stacked bar (Attendance Overview): chart takes the flexible
+   space beside the legend list instead of the fixed donut box. */
+.dashboard-page .chart-stacked-wrap {
+  flex: 1 1 auto;
+  width: auto;
+  height: 220px;
+  min-width: 0;
+}
+
 .dashboard-page .chart-donut-center {
   position: absolute;
   inset: 0;
@@ -2315,6 +2324,10 @@
   .dashboard-page .chart-donut-layout {
     flex-direction: column;
     gap: 0.75rem;
+  }
+
+  .dashboard-page .chart-stacked-wrap {
+    width: 100%;
   }
 
   .dashboard-page .chart-legend-list {

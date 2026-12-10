@@ -3,6 +3,7 @@
 import {
   createContext,
   useContext,
+  useRef,
   useState,
   useCallback,
   useEffect,
@@ -94,9 +95,16 @@ export function SessionProvider({
     clearStoredSession();
   }, []);
 
+  // Counts overlapping showLoader refreshes so the global loader stays up until
+  // the last one finishes, and silent refreshes never clear it early.
+  const loaderRefreshCount = useRef(0);
+
   const refresh = useCallback(
     async ({ showLoader = false, scope = snapshotScope } = {}) => {
-      if (showLoader) setLoading(true);
+      if (showLoader) {
+        loaderRefreshCount.current += 1;
+        setLoading(true);
+      }
       setLoadError("");
       try {
         const response = await fetch(
@@ -117,7 +125,10 @@ export function SessionProvider({
           error instanceof Error ? error.message : "Could not load attendance data."
         );
       } finally {
-        setLoading(false);
+        if (showLoader) {
+          loaderRefreshCount.current = Math.max(0, loaderRefreshCount.current - 1);
+          if (loaderRefreshCount.current === 0) setLoading(false);
+        }
       }
     },
     [snapshotScope]

@@ -24,6 +24,8 @@ import { DataTable } from "@/components/common/DataTable";
 import React, { useEffect, useMemo, useState } from "react";
 import {
   Area,
+  Bar,
+  BarChart,
   CartesianGrid,
   Cell,
   ComposedChart,
@@ -998,23 +1000,69 @@ export default function Dashboard({ snapshot }: { snapshot: AttendanceSnapshot }
   //  Chart data (4.2)
   /*──────────────────────────────────────────*/
 
-  // Attendance Overview: Present, Absent, Late
-  const overviewChartData: DonutSlice[] = [
-    { key: "present", name: t("dash.present"), value: counts.present, color: "#10b981" },
-    { key: "absent", name: t("dash.absent"), value: counts.absent, color: "#f43f5e" },
-    { key: "late", name: t("dash.late"), value: counts.late, color: "#f59e0b" },
-    { key: "joined_event", name: t("dash.joinedEvent"), value: counts.joined_event, color: "#0ea5e9" },
-  ].filter((item) => item.value > 0);
-  const overviewTotal = overviewChartData.reduce((sum, item) => sum + item.value, 0);
-  const overviewWithPct = overviewChartData.map((item) => ({
-    ...item,
-    percent: overviewTotal > 0 ? (item.value / overviewTotal) * 100 : 0,
-  }));
+  // Attendance Overview: stacked bar chart with groups — one bar per
+  // department (the group), stacked by attendance status for the selected
+  // date. Buckets are mutually exclusive so each bar sums to the number of
+  // staff in that department with a status (pending "-" rows are excluded):
+  // "present" folds in incomplete/early-out staff, who did attend that day.
+  const overviewSeries: { key: string; labelKey: TranslationKey; color: string }[] = [
+    { key: "present", labelKey: "dash.present", color: "#10b981" },
+    { key: "absent", labelKey: "dash.absent", color: "#f43f5e" },
+    { key: "late", labelKey: "dash.late", color: "#f59e0b" },
+    { key: "permission", labelKey: "dash.permission", color: "#8b5cf6" },
+    { key: "joined_event", labelKey: "dash.joinedEvent", color: "#0ea5e9" },
+  ];
+  const overviewChartData = (() => {
+    const byDepartment = new Map<string, Record<string, number>>();
+    for (const row of staffCalculatedRows) {
+      const department = row.staff.department?.trim() || "-";
+      const bucket = byDepartment.get(department) ?? {
+        present: 0, absent: 0, late: 0, permission: 0, joined_event: 0,
+      };
+      if (row.finalStatus === "present" || row.finalStatus === "incomplete" || row.finalStatus === "early") {
+        bucket.present += 1;
+      } else if (row.finalStatus === "absent") {
+        bucket.absent += 1;
+      } else if (row.finalStatus === "late") {
+        bucket.late += 1;
+      } else if (row.finalStatus === "permission") {
+        bucket.permission += 1;
+      } else if (row.finalStatus === "joined_event") {
+        bucket.joined_event += 1;
+      }
+      byDepartment.set(department, bucket);
+    }
+    return Array.from(byDepartment.entries())
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([department, bucket]) => ({ department, ...bucket }));
+  })();
+  // Legend totals across all groups (same shape as the donut slices before).
+  const overviewLegendData: DonutSlice[] = overviewSeries
+    .map((series) => ({
+      key: series.key,
+      name: t(series.labelKey),
+      value: overviewChartData.reduce((sum, row) => sum + (row[series.key] ?? 0), 0),
+      color: series.color,
+    }))
+    .filter((item) => item.value > 0);
+  const activeOverviewKey =
+    activeOverviewIndex !== null ? overviewLegendData[activeOverviewIndex]?.key : undefined;
 
-  // Attendance Trend: last 7 days
+  // Attendance Trend: last 7 working days. Saturday/Sunday are days off
+  // (see WORK_RULES.dayOff), so they are neither counted nor displayed:
+  // walk backwards from the selected date, skipping weekends, until
+  // 7 working days are collected, then restore chronological order.
   const trendData = useMemo(() => {
-    return Array.from({ length: 7 }, (_, index) => {
-      const date = addDays(selectedDate, index - 6);
+    const workingDates: string[] = [];
+    let cursor = selectedDate;
+    // Guard bounds the walk (7 working days need at most 11 calendar days).
+    for (let guard = 0; workingDates.length < 7 && guard < 30; guard++) {
+      const weekday = parseIsoDate(cursor).getDay();
+      if (weekday !== 0 && weekday !== 6) workingDates.push(cursor);
+      cursor = addDays(cursor, -1);
+    }
+    workingDates.reverse();
+    return workingDates.map((date) => {
       const dateRecords = snapshot.records.filter((record) => record.date === date);
       const approvedPermissions = snapshot.permissions.filter(
         (permission) => permission.status === "approved" && date >= permission.fromDate && date <= (permission.toDate || permission.fromDate)
@@ -1347,7 +1395,7 @@ export default function Dashboard({ snapshot }: { snapshot: AttendanceSnapshot }
           </div>
         </article>
 
-        {/* Attendance Overview — donut + rich legend */}
+        {/* Attendance Overview — stacked bar chart with department groups + rich legend */}
         <article className="card dashboard-chart-card chart-card--donut">
           <div className="chart-card-header chart-card-header--row">
             <div className="chart-card-heading">
@@ -1361,56 +1409,59 @@ export default function Dashboard({ snapshot }: { snapshot: AttendanceSnapshot }
             </div>
             <span className="chart-card-badge">{attendanceRate}%</span>
           </div>
-          {overviewChartData.length === 0 ? (
+          {overviewLegendData.length === 0 ? (
             <p className="dashboard-chart-empty chart-empty--donut">{t("dash.noData")}</p>
           ) : (
             <div className="chart-donut-layout">
-              <div className="chart-donut-wrap">
-                <ResponsiveContainer width="100%" height={184}>
-                  <PieChart>
-                    <Pie
-                      data={overviewWithPct}
-                      dataKey="value"
-                      nameKey="name"
-                      innerRadius={62}
-                      outerRadius={84}
-                      paddingAngle={3}
-                      cornerRadius={6}
-                      stroke="var(--surface)"
-                      strokeWidth={2}
-                      startAngle={90}
-                      endAngle={450}
-                      onMouseEnter={(_, index) => setActiveOverviewIndex(index)}
-                      onMouseLeave={() => setActiveOverviewIndex(null)}
-                    >
-                      {overviewWithPct.map((entry, index) => (
-                        <Cell
-                          key={entry.key}
-                          fill={entry.color}
-                          opacity={activeOverviewIndex === null || activeOverviewIndex === index ? 1 : 0.35}
+              <div className="chart-stacked-wrap">
+                <ResponsiveContainer width="100%" height={220}>
+                  <BarChart data={overviewChartData} margin={{ top: 8, right: 8, left: -14, bottom: 0 }} barCategoryGap="28%">
+                    <CartesianGrid vertical={false} stroke="var(--line-light)" strokeDasharray="4 6" />
+                    <XAxis
+                      dataKey="department"
+                      tickLine={false}
+                      axisLine={false}
+                      interval="preserveStartEnd"
+                      tick={{ fontSize: 11, fill: "var(--muted)" }}
+                      dy={8}
+                    />
+                    <YAxis
+                      allowDecimals={false}
+                      tickLine={false}
+                      axisLine={false}
+                      tick={{ fontSize: 11, fill: "var(--muted)" }}
+                      width={44}
+                    />
+                    <Tooltip
+                      content={<LineTooltip />}
+                      cursor={{ fill: "var(--company-subtle)", radius: 10 }}
+                    />
+                    {overviewSeries
+                      .filter((series) => overviewLegendData.some((item) => item.key === series.key))
+                      .map((series, index, visibleSeries) => (
+                        <Bar
+                          key={series.key}
+                          dataKey={series.key}
+                          name={t(series.labelKey)}
+                          stackId="overviewStatus"
+                          fill={series.color}
+                          stroke="var(--surface)"
+                          strokeWidth={1.5}
+                          radius={index === visibleSeries.length - 1 ? [6, 6, 0, 0] : [0, 0, 0, 0]}
+                          maxBarSize={48}
+                          opacity={activeOverviewKey === undefined || activeOverviewKey === series.key ? 1 : 0.35}
+                          animationDuration={700}
+                          onMouseEnter={() =>
+                            setActiveOverviewIndex(overviewLegendData.findIndex((item) => item.key === series.key))
+                          }
+                          onMouseLeave={() => setActiveOverviewIndex(null)}
                         />
                       ))}
-                    </Pie>
-                    <Tooltip content={<DonutTooltip />} />
-                  </PieChart>
+                  </BarChart>
                 </ResponsiveContainer>
-                <div className="chart-donut-center" aria-live="polite">
-                  {activeOverviewIndex !== null && overviewWithPct[activeOverviewIndex] ? (
-                    <>
-                      <strong>{overviewWithPct[activeOverviewIndex].value}</strong>
-                      <span>{overviewWithPct[activeOverviewIndex].name}</span>
-                      <em>{Math.round(overviewWithPct[activeOverviewIndex].percent)}%</em>
-                    </>
-                  ) : (
-                    <>
-                      <strong>{checkedIn}</strong>
-                      <span>{t("dash.of")} {totalStaff} {t("dash.checkedIn")}</span>
-                    </>
-                  )}
-                </div>
               </div>
               <DonutLegendList
-                data={overviewChartData}
+                data={overviewLegendData}
                 activeIndex={activeOverviewIndex}
                 onHover={setActiveOverviewIndex}
                 onSelect={selectDonutSlice}

@@ -6173,54 +6173,6 @@ button.stat-card {
   overflow: hidden;
 }
 
-/* Loading overlay shown over the yearly report while a large range is fetched. */
-.history-loading-overlay {
-  position: absolute;
-  inset: 0;
-  z-index: 5;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 0.85rem;
-  padding: 2rem 1rem;
-  background: color-mix(in srgb, var(--surface) 82%, transparent);
-  backdrop-filter: blur(3px);
-  -webkit-backdrop-filter: blur(3px);
-  animation: history-loading-fade 0.2s ease;
-}
-
-.history-loading-spinner {
-  width: 2.75rem;
-  height: 2.75rem;
-  border-radius: 50%;
-  border: 3px solid var(--surface-3);
-  border-top-color: var(--company);
-  animation: spin 0.8s linear infinite;
-}
-
-.history-loading-text {
-  color: var(--muted);
-  font-size: 0.9rem;
-  font-weight: 600;
-  letter-spacing: 0.01em;
-}
-
-@keyframes history-loading-fade {
-  from { opacity: 0; }
-  to { opacity: 1; }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .history-loading-overlay {
-    animation: none;
-  }
-
-  .history-loading-spinner {
-    animation: none;
-  }
-}
-
 .attendance-history-combined-table th.group-head {
   text-align: center;
   font-weight: 800;
@@ -6347,40 +6299,6 @@ button.stat-card {
 
 .history-pagination-status strong {
   color: var(--ink);
-}
-
-.history-pagination-pages {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.35rem;
-}
-
-.history-page-num {
-  display: inline-grid;
-  place-items: center;
-  min-width: 2.2rem;
-  height: 2.2rem;
-  padding: 0 0.5rem;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  background: var(--surface);
-  color: var(--muted);
-  font: inherit;
-  font-size: 0.8rem;
-  font-weight: 700;
-  cursor: pointer;
-  transition: background var(--transition-fast), color var(--transition-fast), border-color var(--transition-fast);
-}
-
-.history-page-num:hover {
-  border-color: var(--company);
-  color: var(--company);
-}
-
-.history-page-num.active {
-  border-color: var(--company);
-  background: var(--company);
-  color: #fff;
 }
 
 /* Soft reveal when moving to another page. */
@@ -11596,7 +11514,6 @@ body,
 /* Stepper / pagination buttons */
 :root[data-theme="dark"] .history-stepper button,
 :root[data-theme="dark"] .history-page-btn,
-:root[data-theme="dark"] .history-page-num,
 :root[data-theme="dark"] .history-people-nav-btn,
 :root[data-theme="dark"] .schedule-nav-btn,
 :root[data-theme="dark"] .schedule-month-tab {
@@ -11604,7 +11521,6 @@ body,
   border-color: var(--line) !important;
   color: var(--ink) !important;
 }
-:root[data-theme="dark"] .history-page-num.active,
 :root[data-theme="dark"] .schedule-month-tab.active {
   background: var(--company) !important;
   color: #ffffff !important;
