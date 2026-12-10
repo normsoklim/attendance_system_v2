@@ -55,6 +55,12 @@ export function SessionProvider({
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState("");
   const [sessionInitialized, setSessionInitialized] = useState(false);
+  // Ref mirror of snapshotScope so refresh() can read the latest scope (and
+  // guard against stale responses) without changing identity on every scope flip.
+  const snapshotScopeRef = useRef<SnapshotScope>("startup");
+  useEffect(() => {
+    snapshotScopeRef.current = snapshotScope;
+  }, [snapshotScope]);
 
   // Read stored session from localStorage on client mount.
   // Set initialized once the read completes so child layouts can distinguish
@@ -77,6 +83,7 @@ export function SessionProvider({
       setLoading(true);
       setCurrentUser(user);
       if (nextSnapshot) {
+        snapshotScopeRef.current = "full";
         setSnapshotState(nextSnapshot);
         setSnapshotScopeState("full");
         writeCachedSnapshot(nextSnapshot, "full");
@@ -88,6 +95,7 @@ export function SessionProvider({
   );
 
   const logout = useCallback(() => {
+    snapshotScopeRef.current = "startup";
     setCurrentUser(null);
     setSnapshotState(null);
     setSnapshotScopeState("startup");
@@ -98,40 +106,85 @@ export function SessionProvider({
   // Counts overlapping showLoader refreshes so the global loader stays up until
   // the last one finishes, and silent refreshes never clear it early.
   const loaderRefreshCount = useRef(0);
+  // In-flight fetch per scope: concurrent callers (navigation + year filter +
+  // periodic refresh) share one request instead of firing duplicate large
+  // payloads. The map entry is removed as soon as the fetch settles.
+  const inFlightRefreshes = useRef(new Map<SnapshotScope, Promise<void>>());
 
   const refresh = useCallback(
-    async ({ showLoader = false, scope = snapshotScope } = {}) => {
-      if (showLoader) {
+    async ({ showLoader = false, scope = snapshotScopeRef.current } = {}) => {
+      const existing = inFlightRefreshes.current.get(scope);
+      if (existing) {
+        // Share the in-flight fetch. If this caller asked for the loader, keep
+        // it up until that fetch settles (counted like a normal loader refresh).
+        if (!showLoader) {
+          await existing;
+          return;
+        }
         loaderRefreshCount.current += 1;
         setLoading(true);
-      }
-      setLoadError("");
-      try {
-        const response = await fetch(
-          `/api/v1/attendance?scope=${scope}`,
-          { cache: "no-store" }
-        );
-        const text = await response.text();
-        const data = text ? JSON.parse(text) : null;
-        if (!response.ok) {
-          throw new Error(data?.message || "Could not load attendance data.");
-        }
-        const nextSnapshot = data as AttendanceSnapshot;
-        setSnapshotState(nextSnapshot);
-        setSnapshotScopeState(scope);
-        writeCachedSnapshot(nextSnapshot, scope);
-      } catch (error) {
-        setLoadError(
-          error instanceof Error ? error.message : "Could not load attendance data."
-        );
-      } finally {
-        if (showLoader) {
+        try {
+          await existing;
+        } finally {
           loaderRefreshCount.current = Math.max(0, loaderRefreshCount.current - 1);
           if (loaderRefreshCount.current === 0) setLoading(false);
         }
+        return;
+      }
+
+      const request = (async () => {
+        if (showLoader) {
+          loaderRefreshCount.current += 1;
+          setLoading(true);
+          setLoadError("");
+        }
+        try {
+          const response = await fetch(
+            `/api/v1/attendance?scope=${scope}`,
+            { cache: "no-store" }
+          );
+          const text = await response.text();
+          const data = text ? JSON.parse(text) : null;
+          if (!response.ok) {
+            throw new Error(data?.message || "Could not load attendance data.");
+          }
+          // Discard a stale "startup" (current-month-only) response if a full
+          // snapshot has already landed — applying it would downgrade the scope
+          // and silently lose the history the year report depends on.
+          if (scope === "startup" && snapshotScopeRef.current === "full") return;
+          const nextSnapshot = data as AttendanceSnapshot;
+          snapshotScopeRef.current = scope;
+          setSnapshotState(nextSnapshot);
+          setSnapshotScopeState(scope);
+          writeCachedSnapshot(nextSnapshot, scope);
+          setLoadError("");
+        } catch (error) {
+          // Silent background refreshes keep showing the data already on screen;
+          // only loader refreshes surface an error (the layout shows the error
+          // screen only when there is no snapshot to fall back on).
+          if (showLoader) {
+            setLoadError(
+              error instanceof Error ? error.message : "Could not load attendance data."
+            );
+          }
+        } finally {
+          if (showLoader) {
+            loaderRefreshCount.current = Math.max(0, loaderRefreshCount.current - 1);
+            if (loaderRefreshCount.current === 0) setLoading(false);
+          }
+        }
+      })();
+
+      inFlightRefreshes.current.set(scope, request);
+      try {
+        await request;
+      } finally {
+        if (inFlightRefreshes.current.get(scope) === request) {
+          inFlightRefreshes.current.delete(scope);
+        }
       }
     },
-    [snapshotScope]
+    []
   );
 
   const updateSessionUser = useCallback((user: SessionUser) => {

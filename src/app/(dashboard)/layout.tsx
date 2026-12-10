@@ -63,6 +63,7 @@ export default function DashboardLayout({
   const {
     currentUser,
     snapshot,
+    snapshotScope,
     logout,
     refresh,
     loading,
@@ -159,16 +160,23 @@ export default function DashboardLayout({
     return () => window.clearInterval(timer);
   }, [refresh]);
 
-  // Full snapshot refresh when navigating to pages that need it
+  // Full snapshot refresh when navigating to pages that need it — but only when
+  // the snapshot is not already "full". A full snapshot contains every record
+  // (the periodic silent refresh keeps it fresh), so refetching the large
+  // payload on every navigation only flashes the global loader and slows the app.
   useEffect(() => {
     if (currentUser && FULL_SNAPSHOT_PAGES.includes(currentPage)) {
+      if (snapshotScope === "full") {
+        hasInitialLoaded.current = true;
+        return;
+      }
       refresh({ scope: "full", showLoader: true }).finally(() => {
         hasInitialLoaded.current = true;
       }).catch(() => {
         hasInitialLoaded.current = true;
       });
     }
-  }, [currentPage, currentUser, refresh]);
+  }, [currentPage, currentUser, refresh, snapshotScope]);
 
   // Load snapshot when user is logged in but snapshot hasn't been loaded yet
   // (e.g. first login where the login response did not include a snapshot).
@@ -230,12 +238,15 @@ export default function DashboardLayout({
     const route = page === "dashboard" ? "" : PAGE_TO_ROUTE[page];
     const query = options?.search ? `?search=${encodeURIComponent(options.search)}` : "";
     router.push(route ? `/dashboard/${route}${query}` : `/dashboard${query}`);
-    if (currentUser && FULL_SNAPSHOT_PAGES.includes(page)) {
+    if (currentUser && FULL_SNAPSHOT_PAGES.includes(page) && snapshotScope !== "full") {
       refresh({ scope: "full", showLoader: true }).catch(() => {});
     }
   }
 
-  if (loadError) {
+  // Error screen only when there is nothing to show. If a snapshot already
+  // exists, a failed (background or loader) refresh keeps the current page and
+  // its data on screen instead of replacing the whole app with an error.
+  if (loadError && !snapshot) {
     return (
       <main className="system-loader-shell">
         <p className="system-loader-title">{t("shell.paused")}</p>
@@ -299,7 +310,7 @@ export default function DashboardLayout({
           stays mounted and keeps its state (mode, filters, scroll) while the
           large fetch runs, and interaction is blocked until it finishes. */}
       {loading && (
-        <div className="global-loading-overlay" role="status" aria-live="polite">
+        <div className="global-loading-overlay">
           <GlobalLoading loading={true} message={t("shell.loadingData")} />
         </div>
       )}
