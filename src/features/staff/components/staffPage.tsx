@@ -14,7 +14,7 @@ import type { AttendanceSnapshot, EmployeeType, EmploymentStatus, SessionUser, S
 import { staffKeys } from "../staff.keys";
 import { useStaff } from "../hooks/use-staff";
 import { dialog } from "@/components/common/dialog-manager";
-import { Trash2, Edit2, X, LayoutGrid, List, Search, Send } from "lucide-react";
+import { Trash2, Edit2, X, LayoutGrid, List, Search, Send, Users, Camera, ChevronLeft, ChevronRight, UserRound } from "lucide-react";
 import { formatDateDisplay } from "@/lib/format/dates";
 import GlobalLoading from "@/components/layout/global-loading";
 import { DataTable } from "@/components/common/DataTable";
@@ -42,7 +42,7 @@ function permissionBreakdownText(staff: StaffMember, t: Translate): string {
 function PermissionBreakdown({ staff, t }: { staff: StaffMember; t: Translate }) {
   const text = permissionBreakdownText(staff, t);
   if (!text) return null;
-  return <span className="muted" style={{ fontSize: "0.72rem" }}>{text}</span>;
+  return <span className="staff-perm-breakdown">{text}</span>;
 }
 
 const EMPLOYMENT_STATUSES: { value: EmploymentStatus; labelKey: TranslationKey; color: string }[] = [
@@ -281,64 +281,50 @@ function ProfileEditModal({
   }
 
   return (
-    <div className="staff-modal" style={{
-      position: "fixed", inset: 0, zIndex: 200,
-      display: "flex", alignItems: "center", justifyContent: "center",
-      background: "rgba(0,0,0,0.4)", backdropFilter: "blur(4px)",
-    }} onClick={onClose}>
-      <div
-        className="staff-modal-card"
-        style={{
-          background: "var(--surface)", borderRadius: 20, padding: "1.5rem",
-          width: "min(95vw, 480px)", maxHeight: "90vh", overflowY: "auto",
-          boxShadow: "0 25px 50px -12px rgba(0,0,0,0.25)",
-        }}
-        onClick={(e) => e.stopPropagation()}
-      >
-        <h2 style={{ margin: "0 0 1rem", fontSize: "1.2rem", fontWeight: 700 }}>{t("staff.signContract")}</h2>
+    <div className="staff-modal" role="dialog" aria-modal="true" aria-label={t("staff.signContract")}>
+      <button type="button" className="staff-modal-backdrop" onClick={() => !saving && onClose()} aria-label={t("staff.close")} />
+      <div className="staff-dialog staff-dialog--edit">
+        <div className="staff-dialog-header">
+          <span className="staff-dialog-icon" aria-hidden="true"><UserRound size={20} /></span>
+          <div className="staff-dialog-header-text">
+            <h2 className="staff-dialog-title">{t("staff.signContract")}</h2>
+            <p className="staff-dialog-sub">{staff.name}{staff.department ? ` · ${staff.department}` : ""}</p>
+          </div>
+          <button type="button" className="staff-dialog-close" onClick={onClose} disabled={saving} aria-label={t("staff.close")}>
+            <X size={18} />
+          </button>
+        </div>
+        <div className="staff-dialog-body">
 
         {/* Photo Upload */}
-        {!restrictToCore && <div style={{ display: "flex", alignItems: "center", gap: "1rem", marginBottom: "1.25rem" }}>
-          <div
-            onClick={() => fileRef.current?.click()}
-            style={{
-              width: 80, height: 80, borderRadius: 16, cursor: "pointer",
-              background: photoPreview ? "none" : "var(--soft)",
-              display: "flex", alignItems: "center", justifyContent: "center",
-              overflow: "hidden", border: "2px dashed var(--line)", position: "relative",
-              flexShrink: 0,
-            }}
-          >
+        {!restrictToCore && <div className="staff-photo-row">
+          <div className="staff-photo-box" onClick={() => fileRef.current?.click()}>
             {photoPreview ? (
-              <img src={photoPreview} alt="Profile" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+              <img src={photoPreview} alt="Profile" className="staff-photo-img" />
             ) : (
-               <span style={{ fontSize: "1.5rem", color: "var(--muted)" }}></span>
+              <Camera size={22} aria-hidden="true" />
             )}
           </div>
-          <div>
-            <button
-              type="button"
-              className="btn secondary"
-              style={{ fontSize: "0.8rem", padding: "0.35rem 0.75rem" }}
-              onClick={() => fileRef.current?.click()}
-            >
-              {photoPreview ? t("staff.changePhoto") : t("staff.uploadPhoto")}
-            </button>
-            {photoPreview && (
+          <div className="staff-photo-actions">
+            <div className="staff-photo-buttons">
               <button
                 type="button"
-                style={{
-                  marginLeft: "0.5rem", fontSize: "0.75rem", color: "var(--danger)",
-                  background: "none", border: "none", cursor: "pointer", fontWeight: 600,
-                }}
-                onClick={() => { setPhotoPreview(""); setPhotoFile(null); }}
+                className="staff-btn staff-btn--ghost staff-btn--sm"
+                onClick={() => fileRef.current?.click()}
               >
-                {t("staff.remove")}
+                {photoPreview ? t("staff.changePhoto") : t("staff.uploadPhoto")}
               </button>
-            )}
-            <p style={{ margin: "0.25rem 0 0", fontSize: "0.7rem", color: "var(--muted)" }}>
-              {t("staff.photoHint")}
-            </p>
+              {photoPreview && (
+                <button
+                  type="button"
+                  className="staff-photo-remove"
+                  onClick={() => { setPhotoPreview(""); setPhotoFile(null); }}
+                >
+                  {t("staff.remove")}
+                </button>
+              )}
+            </div>
+            <p className="staff-field-hint">{t("staff.photoHint")}</p>
           </div>
           <input
             ref={fileRef}
@@ -350,7 +336,7 @@ function ProfileEditModal({
         </div>}
 
         {/* Detail Fields */}
-        <div style={{ display: "grid", gap: "0.75rem" }}>
+        <div className="staff-dialog-fields">
           {!restrictToCore && <>
           <div className="field">
             <label>{t("staff.email")}</label>
@@ -461,12 +447,13 @@ function ProfileEditModal({
           </div>}
         </div>
 
-        {/* Actions */}
-        <div style={{ display: "flex", gap: "0.5rem", marginTop: "1.25rem", justifyContent: "flex-end" }}>
-          <button className="btn secondary" onClick={onClose} disabled={saving}>
+        </div>
+        <div className="staff-dialog-footer">
+          <button type="button" className="staff-btn staff-btn--ghost" onClick={onClose} disabled={saving}>
             {t("staff.cancel")}
           </button>
-          <button className="btn" onClick={handleSave} disabled={saving}>
+          <button type="button" className="staff-btn staff-btn--primary" onClick={handleSave} disabled={saving}>
+            {saving && <span className="staff-btn-spinner" aria-hidden="true" />}
             {saving ? t("staff.saving") : t("staff.saveProfile")}
           </button>
         </div>
@@ -629,30 +616,28 @@ function StaffDetailModal({
   ];
 
   return (
-    <div className="staff-modal" style={{ position: "fixed", inset: 0, zIndex: 200, display: "flex", alignItems: "center", justifyContent: "center", background: "rgba(0,0,0,0.4)", backdropFilter: "blur(4px)" }} onClick={onClose}>
-      <div
-        className="staff-modal-card staff-detail-card"
-        style={{ background: "var(--surface)", borderRadius: 20, padding: "1.25rem", width: "min(95vw, 560px)", maxHeight: "90vh", overflowY: "auto", boxShadow: "0 25px 50px -12px rgba(0,0,0,0.25)" }}
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "1rem", marginBottom: "1rem" }}>
-          <div style={{ display: "flex", alignItems: "center", gap: "0.75rem", minWidth: 0 }}>
+    <div className="staff-modal" role="dialog" aria-modal="true" aria-label={staff.name}>
+      <button type="button" className="staff-modal-backdrop" onClick={onClose} aria-label={t("staff.close")} />
+      <div className="staff-dialog staff-dialog--detail">
+        <div className="staff-dialog-header">
+          <div className="staff-detail-head-id">
             {staff.photoUrl ? (
-              <Image src={staff.photoUrl} alt={staff.name} width={64} height={64} style={{ width: 64, height: 64, borderRadius: 14, objectFit: "cover" }} />
+              <Image src={staff.photoUrl} alt={staff.name} width={48} height={48} className="staff-detail-avatar-img" />
             ) : (
-              <span className="avatar" style={{ width: 64, height: 64, borderRadius: 14, fontSize: "1.2rem" }}>{getStaffInitials(staff.name)}</span>
+              <span className="avatar staff-detail-avatar">{getStaffInitials(staff.name)}</span>
             )}
-            <div style={{ minWidth: 0 }}>
-              <h2 style={{ margin: 0, fontSize: "1.15rem", fontWeight: 700, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{staff.name}</h2>
-              <p className="muted" style={{ margin: "0.15rem 0 0" }}>{staff.department}</p>
+            <div className="staff-dialog-header-text">
+              <h2 className="staff-dialog-title staff-detail-name">{staff.name}</h2>
+              <p className="staff-dialog-sub">{staff.department}</p>
             </div>
           </div>
-          <button className="btn secondary" type="button" onClick={onClose} aria-label={t("staff.closeDetails")} title={t("staff.close")} style={{ flex: "0 0 auto", width: 38, padding: 0 }}>
+          <button type="button" className="staff-dialog-close" onClick={onClose} aria-label={t("staff.closeDetails")} title={t("staff.close")}>
             <X size={18} />
           </button>
         </div>
+        <div className="staff-dialog-body">
 
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(6, minmax(0, 1fr))", gap: "0.5rem", textAlign: "center", marginBottom: "1rem" }}>
+        <div className="staff-detail-stats">
           {[
             { label: t("staff.present"), value: stats.present, color: "var(--law)" },
             { label: t("staff.late"), value: stats.late, color: "var(--warning)" },
@@ -668,7 +653,7 @@ function StaffDetailModal({
           ))}
         </div>
 
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: "0.55rem" }}>
+        <div className="staff-detail-grid">
           {details.map(([label, value]) => (
             <div key={label} style={{ padding: "0.65rem 0.75rem", background: "var(--surface-2)", borderRadius: 8, minWidth: 0 }}>
               <p className="muted" style={{ margin: 0, fontSize: "0.68rem", fontWeight: 700, textTransform: "uppercase" }}>{label}</p>
@@ -683,6 +668,7 @@ function StaffDetailModal({
             <p className="muted" style={{ margin: "0.15rem 0 0", fontSize: "0.75rem" }}>{stats.used} {t("staff.used")} · {stats.allowance.label}</p>
             <PermissionBreakdown staff={staff} t={t} />
           </div>
+        </div>
         </div>
       </div>
     </div>
@@ -1017,24 +1003,32 @@ export default function StaffPage() {
   );
 
   return (
-    <section className="staff-page">
+    <section className="dashboard-page staff-page">
       <header className="page-header">
-        <div>
+        <div className="dashboard-header-copy">
           <p className="eyebrow">{t("staff.eyebrow")}</p>
           <h1 className="page-title">{currentUser?.role === "staff" || currentUser?.role === "intern" ? t("staff.myProfile") : t("staff.title")}</h1>
-          <p className="page-subtitle">{t("staff.subtitle")}</p>
+          <p className="page-subtitle">
+            <Users size={14} aria-hidden="true" />
+            {t("staff.subtitle")}
+          </p>
         </div>
         {canViewAllStaff && (
-          <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", flexWrap: "wrap" }}>
-            <label htmlFor="month-filter" style={{ fontWeight: 600, fontSize: "0.9rem" }}>{t("staff.month")}</label>
-            <select
-              id="month-filter"
-              value={selectedMonth}
-              onChange={(e) => setSelectedMonth(e.target.value)}
-              style={{ padding: "0.35rem 0.6rem", borderRadius: "6px", border: "1px solid var(--border)", fontSize: "0.9rem" }}
-            >
-              {monthOptions.map((m) => <option key={m.value} value={m.value}>{m.label}</option>)}
-            </select>
+          <div className="dashboard-header-meta">
+            <div className="metric-chip">
+              <span className="metric-value">{staffList.length}</span>
+              <p className="muted">{t("staff.all")}</p>
+            </div>
+            <label className="staff-month-filter" htmlFor="month-filter">
+              <span>{t("staff.month")}</span>
+              <select
+                id="month-filter"
+                value={selectedMonth}
+                onChange={(e) => setSelectedMonth(e.target.value)}
+              >
+                {monthOptions.map((m) => <option key={m.value} value={m.value}>{m.label}</option>)}
+              </select>
+            </label>
           </div>
         )}
       </header>
@@ -1045,7 +1039,7 @@ export default function StaffPage() {
         const stats = monthStatsById.get(staff.id) ?? computeStaffMonthStats(staff, snapshot, selectedMonth, todayStr, isPastCutoffToday, t, statsContext, monthSystemDays);
 
         return (
-          <article className="card" key={staff.id} style={{ display: "flex", flexDirection: "column", gap: "1rem", padding: "1.25rem", marginBottom: "1.25rem", border: "2px solid var(--company)", background: "var(--company-subtle)" }}>
+          <article className="card staff-profile-card" key={staff.id}>
             {/* Profile Block */}
             <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "0.75rem" }}>
               <div style={{ display: "flex", alignItems: "center", gap: "0.75rem", flex: 1, minWidth: 0 }}>
@@ -1150,94 +1144,112 @@ export default function StaffPage() {
       {/* ── Other staff: Tabs + Grid ── */}
       {canViewAllStaff && (allOtherStaff.length > 0 || showLoader) && (
         <>
-          {/* Tab bar */}
-          <div className="tab-bar" style={{ marginBottom: "0.8rem" }}>
-            <button
-              className={`btn ${activeTab === "all" ? "" : "secondary"}`}
-              onClick={() => setActiveTab("all")}
-              style={{ flex: 1, justifyContent: "center" }}
-            >
-              {t("staff.all")} ({allOtherStaff.length})
-            </button>
-            <button
-              className={`btn ${activeTab === "staff" ? "" : "secondary"}`}
-              onClick={() => setActiveTab("staff")}
-              style={{ flex: 1, justifyContent: "center" }}
-            >
-              {t("staff.staffTab")} ({allOtherStaff.filter((s) => !isInternStaff(s)).length})
-            </button>
-            <button
-              className={`btn ${activeTab === "internship" ? "" : "secondary"}`}
-              onClick={() => setActiveTab("internship")}
-              style={{ flex: 1, justifyContent: "center" }}
-            >
-              {t("staff.interns")} ({allOtherStaff.filter((s) => isInternStaff(s)).length})
-            </button>
-          </div>
+          <div className="card dashboard-records-card staff-records-card">
+            <div className="card-header staff-records-head">
+              <div className="card-title-section">
+                <h2 className="section-title">{t("staff.title")}</h2>
+                <p className="muted">
+                  {otherStaffRows.length} {t("staff.all")}
+                </p>
+              </div>
+              <div className="staff-records-tools">
+                <div className="staff-search">
+                  <Search size={16} aria-hidden="true" />
+                  <input
+                    id="staff-search"
+                    type="search"
+                    value={staffSearch}
+                    onChange={(event) => setStaffSearch(event.target.value)}
+                    placeholder={t("staff.search")}
+                    aria-label={t("staff.search")}
+                  />
+                  {staffSearch && (
+                    <button type="button" className="staff-search-clear" onClick={() => setStaffSearch("")} aria-label={t("staff.close")}>
+                      <X size={14} />
+                    </button>
+                  )}
+                </div>
+                <div className="staff-view-toggle" role="group" aria-label={t("staff.listView")}>
+                  <button
+                    className={`staff-view-btn ${viewMode === "grid" ? "is-active" : ""}`}
+                    type="button"
+                    onClick={() => setViewMode("grid")}
+                    aria-label={t("staff.gridView")}
+                    title={t("staff.gridView")}
+                    aria-pressed={viewMode === "grid"}
+                  >
+                    <LayoutGrid size={16} />
+                  </button>
+                  <button
+                    className={`staff-view-btn ${viewMode === "list" ? "is-active" : ""}`}
+                    type="button"
+                    onClick={() => setViewMode("list")}
+                    aria-label={t("staff.listView")}
+                    title={t("staff.listView")}
+                    aria-pressed={viewMode === "list"}
+                  >
+                    <List size={16} />
+                  </button>
+                </div>
+              </div>
+            </div>
 
-          <div style={{ display: "flex", justifyContent: "space-between", gap: "0.75rem", flexWrap: "wrap", marginBottom: "0.8rem" }}>
-            <div className="staff-search-field">
-              <Search size={16} />
-              <input
-                id="staff-search"
-                type="search"
-                value={staffSearch}
-                onChange={(event) => setStaffSearch(event.target.value)}
-                placeholder={t("staff.search")}
-                aria-label={t("staff.search")}
-              />
-            </div>
-            <div className="tab-bar" style={{ width: "min(100%, 18rem)", marginBottom: 0 }}>
+            <div className="staff-tabs" role="tablist" aria-label={t("staff.title")}>
               <button
-                className={`btn ${viewMode === "grid" ? "" : "secondary"}`}
                 type="button"
-                onClick={() => setViewMode("grid")}
-                aria-label={t("staff.gridView")}
-                title={t("staff.gridView")}
-                style={{ flex: "0 0 auto", width: 42, padding: 0 }}
+                role="tab"
+                aria-selected={activeTab === "all"}
+                className={`staff-tab ${activeTab === "all" ? "is-active" : ""}`}
+                onClick={() => setActiveTab("all")}
               >
-                <LayoutGrid size={16} />
+                {t("staff.all")} ({allOtherStaff.length})
               </button>
               <button
-                className={`btn ${viewMode === "list" ? "" : "secondary"}`}
                 type="button"
-                onClick={() => setViewMode("list")}
-                aria-label={t("staff.listView")}
-                title={t("staff.listView")}
-                style={{ flex: "0 0 auto", width: 42, padding: 0 }}
+                role="tab"
+                aria-selected={activeTab === "staff"}
+                className={`staff-tab ${activeTab === "staff" ? "is-active" : ""}`}
+                onClick={() => setActiveTab("staff")}
               >
-                <List size={16} />
+                {t("staff.staffTab")} ({allOtherStaff.filter((s) => !isInternStaff(s)).length})
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={activeTab === "internship"}
+                className={`staff-tab ${activeTab === "internship" ? "is-active" : ""}`}
+                onClick={() => setActiveTab("internship")}
+              >
+                {t("staff.interns")} ({allOtherStaff.filter((s) => isInternStaff(s)).length})
               </button>
             </div>
-          </div>
 
           {showLoader ? (
             viewMode === "grid" ? (
-              <div className="card">
+              <div className="staff-state">
                 <GlobalLoading loading message={t("staff.loading")} />
               </div>
             ) : (
-              <div className="card list-table-card">
-                <DataTable header={staffTableHeader} minWidth="1200px">
-                      <tr>
-                        <td colSpan={16}>
-                          <div className="staff-table-loader">
-                            <GlobalLoading loading message={t("staff.loading")} />
-                          </div>
-                        </td>
-                      </tr>
-                </DataTable>
-              </div>
+              <DataTable header={staffTableHeader} minWidth="1200px" wrapClassName="staff-table-wrap" className="staff-table">
+                <tr>
+                  <td colSpan={16}>
+                    <div className="staff-table-loader">
+                      <GlobalLoading loading message={t("staff.loading")} />
+                    </div>
+                  </td>
+                </tr>
+              </DataTable>
             )
           ) : otherStaffRows.length === 0 ? (
-            <div className="card">
-              <p className="muted" style={{ margin: 0 }}>{t("staff.noMatch")}</p>
+            <div className="staff-state">
+              <span className="staff-state-icon" aria-hidden="true"><Users size={22} /></span>
+              <p className="staff-state-title">{t("staff.noMatch")}</p>
             </div>
           ) : viewMode === "grid" ? (
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 340px), 1fr))", gap: "1rem" }}>
+          <div className="staff-grid">
           {paginatedStaffRows.map(({ staff, stats }) => {
             return (
-              <article className="card" key={staff.id} style={{ display: "flex", flexDirection: "column", gap: "1rem", padding: "1.25rem" }}>
+              <article className="staff-grid-card" key={staff.id}>
 
                 {/* Profile Block */}
                 <div style={{ display: "flex", alignItems: "flex-start", gap: "0.75rem" }}>
@@ -1278,7 +1290,7 @@ export default function StaffPage() {
                         disabled={sendingQrId === staff.id}
                         title={staff.telegramConnected || staff.email ? t("staff.sendQr") : t("staff.sendQrNoChannel")}
                         aria-label={`${t("staff.sendQr")} ${staff.name}`}
-                        style={{ display: "flex", alignItems: "center", justifyContent: "center", width: 30, height: 30, color: "#fff", background: staff.telegramConnected ? "#0088cc" : staff.email ? "#0891b2" : "#9ca3af", border: "none", borderRadius: 8, cursor: sendingQrId === staff.id ? "wait" : "pointer", padding: 0, opacity: sendingQrId === staff.id ? 0.6 : 1 }}
+                        className={`staff-icon-btn ${staff.telegramConnected ? "staff-icon-btn--telegram" : staff.email ? "staff-icon-btn--mail" : "staff-icon-btn--muted"}`}
                       >
                         <Send size={15} />
                       </button>
@@ -1286,7 +1298,7 @@ export default function StaffPage() {
                         onClick={() => setEditingStaff(staff)}
                         title={t("staff.editRoleStatus")}
                         aria-label={`${t("staff.editRoleStatus")} ${staff.name}`}
-                        style={{ display: "flex", alignItems: "center", justifyContent: "center", width: 30, height: 30, color: "#fff", background: "var(--warning)", border: "none", borderRadius: 8, cursor: "pointer", padding: 0 }}
+                        className="staff-icon-btn staff-icon-btn--edit"
                       >
                         <Edit2 size={15} />
                       </button>
@@ -1294,7 +1306,7 @@ export default function StaffPage() {
                         onClick={() => handleDeleteStaff(staff)}
                         title={t("staff.removeStaff")}
                         aria-label={`${t("staff.removeStaff")} ${staff.name}`}
-                        style={{ display: "flex", alignItems: "center", justifyContent: "center", width: 30, height: 30, color: "#fff", background: "#dc2626", border: "none", borderRadius: 8, cursor: "pointer", padding: 0 }}
+                        className="staff-icon-btn staff-icon-btn--danger"
                       >
                         <Trash2 size={15} />
                       </button>
@@ -1404,8 +1416,8 @@ export default function StaffPage() {
         </div>
           ) : (
             <>
-            <div className="card staff-desktop-table list-table-card">
-              <DataTable header={staffTableHeader} minWidth="1200px">
+            <div className="staff-desktop-table">
+              <DataTable header={staffTableHeader} minWidth="1200px" wrapClassName="staff-table-wrap" className="staff-table">
                     {paginatedStaffRows.map(({ staff, stats }) => {
                       return (
                         <tr key={staff.id}>
@@ -1478,7 +1490,7 @@ export default function StaffPage() {
                           <td>
                             <button
                               onClick={() => setEditingStaff(staff)}
-                              style={{ display: "flex", alignItems: "center", justifyContent: "center", width: 30, height: 30, color: "#fff", background: "var(--warning)", border: "none", borderRadius: 8, cursor: "pointer", padding: 0 }}
+                              className="staff-icon-btn staff-icon-btn--edit"
                               title={t("staff.editRoleStatus")}
                               aria-label={`${t("staff.editRoleStatus")} ${staff.name}`}
                             >
@@ -1489,7 +1501,7 @@ export default function StaffPage() {
                             <button
                               onClick={() => void sendQrToTelegram(staff)}
                               disabled={sendingQrId === staff.id}
-                              style={{ display: "flex", alignItems: "center", justifyContent: "center", width: 30, height: 30, color: "#fff", background: staff.telegramConnected ? "#0088cc" : staff.email ? "#0891b2" : "#9ca3af", border: "none", borderRadius: 8, cursor: sendingQrId === staff.id ? "wait" : "pointer", padding: 0, opacity: sendingQrId === staff.id ? 0.6 : 1 }}
+                              className={`staff-icon-btn ${staff.telegramConnected ? "staff-icon-btn--telegram" : staff.email ? "staff-icon-btn--mail" : "staff-icon-btn--muted"}`}
                               title={staff.telegramConnected || staff.email ? t("staff.sendQr") : t("staff.sendQrNoChannel")}
                               aria-label={`${t("staff.sendQr")} ${staff.name}`}
                             >
@@ -1499,7 +1511,7 @@ export default function StaffPage() {
                           <td>
                             <button
                               onClick={() => handleDeleteStaff(staff)}
-                              style={{ display: "flex", alignItems: "center", justifyContent: "center", width: 30, height: 30, color: "#fff", background: "#dc2626", border: "none", borderRadius: 8, cursor: "pointer", padding: 0 }}
+                              className="staff-icon-btn staff-icon-btn--danger"
                               title={t("staff.removeStaff")}
                               aria-label={`${t("staff.removeStaff")} ${staff.name}`}
                             >
@@ -1605,7 +1617,7 @@ export default function StaffPage() {
           )}
 
           {staffTotalPages > 1 && (
-            <div className="perm-pagination">
+            <div className="perm-pagination staff-pagination">
               <button
                 type="button"
                 className="perm-page-btn"
@@ -1614,7 +1626,7 @@ export default function StaffPage() {
                 aria-label={t("hist.previousPage")}
                 title={t("hist.previousPage")}
               >
-                ←
+                <ChevronLeft size={16} />
               </button>
               <span className="perm-page-status">
                 {t("dash.page")} <strong>{staffPageClamped}</strong> {t("dash.of")} {staffTotalPages}
@@ -1627,10 +1639,11 @@ export default function StaffPage() {
                 aria-label={t("hist.nextPage")}
                 title={t("hist.nextPage")}
               >
-                →
+                <ChevronRight size={16} />
               </button>
             </div>
           )}
+          </div>
         </>
       )}
 

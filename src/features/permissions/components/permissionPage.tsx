@@ -544,26 +544,104 @@ export default function PermissionPage({
   function renderRequestDetails(
     request: AttendanceSnapshot["permissions"][number],
     staff: AttendanceSnapshot["staff"][number] | undefined,
-    compact = false,
   ) {
+    const durationLabel = `${request.days} ${request.days > 1 ? t("perm.daysPlural") : t("perm.day")}`;
     return (
-      <>
-        {!compact && <p className="item-title">{t("perm.reasonFrom")} {staff?.name}</p>}
-        {compact && <p style={{ fontSize: "0.78rem", color: "var(--muted)", marginBottom: "0.2rem" }}>{t("perm.reason")}:</p>}
-        <p style={{ color: request.status === "approved" ? "var(--law)" : request.status === "rejected" ? "var(--academy)" : "var(--warning)", fontWeight: 500, fontSize: "0.85rem", marginTop: compact ? 0 : "0.3rem" }}>
-          {request.reason}
-        </p>
-        <div style={{ display: "flex", gap: "1rem", flexWrap: "wrap", marginTop: "0.3rem", alignItems: "center" }}>
-          {request.requesterEmail && <p className="muted" style={{ fontSize: "0.72rem" }}><Mail size={12} style={{ verticalAlign: "text-bottom" }} /> {request.requesterEmail}</p>}
-          {request.returnDate && <p className="muted" style={{ fontSize: "0.72rem" }}>{t("perm.returnDate")} {formatDateDisplay(request.returnDate)}</p>}
-          {request.documentUrl && (
-            <button type="button" className="btn secondary" style={{ padding: "0.25rem 0.55rem", fontSize: "0.72rem", minHeight: "auto" }} onClick={(e) => { e.stopPropagation(); openDocument(request.documentUrl!); }}>
-              <FileText size={13} /> {t("perm.viewDocument")}
-            </button>
-          )}
-          <p className="muted" style={{ fontSize: "0.72rem" }}>{t("perm.submitted")}: {formatDateTimeDisplay(request.createdAt)}</p>
+      <div className="perm-detail">
+        <div className="perm-detail-head">
+          <div className="perm-detail-person">
+            {staff?.photoUrl ? (
+              <img className="avatar-photo" src={staff.photoUrl} alt={staff.name} />
+            ) : (
+              <span className="avatar">{staff?.name ? staff.name.charAt(0).toUpperCase() : "?"}</span>
+            )}
+            <div className="perm-detail-person-copy">
+              <p className="perm-detail-name">{staff?.name || t("perm.unknown")}</p>
+              {(staff?.email || request.requesterEmail) && (
+                <p className="perm-detail-sub">{staff?.email || request.requesterEmail}</p>
+              )}
+            </div>
+          </div>
+          <span className={`pill ${request.status}`}>{statusLabel(request.status)}</span>
         </div>
-      </>
+
+        <dl className="perm-detail-grid">
+          <div>
+            <dt>{t("perm.leaveType")}</dt>
+            <dd>{leaveTypeLabel(request.leaveType)}</dd>
+          </div>
+          <div>
+            <dt>{t("perm.duration")}</dt>
+            <dd>{durationLabel}</dd>
+          </div>
+          <div>
+            <dt>{t("perm.from")}</dt>
+            <dd>{formatDateDisplay(request.fromDate)}</dd>
+          </div>
+          <div>
+            <dt>{t("perm.to")}</dt>
+            <dd>{formatDateDisplay(request.toDate || request.fromDate)}</dd>
+          </div>
+          {request.returnDate && (
+            <div>
+              <dt>{t("perm.returnDateField")}</dt>
+              <dd>{formatDateDisplay(request.returnDate)}</dd>
+            </div>
+          )}
+          <div>
+            <dt>{t("perm.submitted")}</dt>
+            <dd>{formatDateTimeDisplay(request.createdAt)}</dd>
+          </div>
+          {request.requesterEmail && (
+            <div className="perm-detail-wide">
+              <dt>{t("perm.emailReply")}</dt>
+              <dd>
+                <a
+                  className="perm-detail-email"
+                  href={`mailto:${request.requesterEmail}`}
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  <Mail size={14} /> {request.requesterEmail}
+                </a>
+              </dd>
+            </div>
+          )}
+          {request.reviewedBy && (
+            <div>
+              <dt>{t("activity.reviewedBy")}</dt>
+              <dd>{request.reviewedBy}</dd>
+            </div>
+          )}
+          {request.reviewedAt && (
+            <div>
+              <dt>{t("corr.reviewedAt")}</dt>
+              <dd>{formatDateTimeDisplay(request.reviewedAt)}</dd>
+            </div>
+          )}
+        </dl>
+
+        <div className="perm-detail-block">
+          <span className="perm-detail-label">{t("perm.reason")}</span>
+          <p className="perm-detail-text">{request.reason}</p>
+        </div>
+
+        {request.managerComment && (
+          <div className="perm-detail-block perm-detail-block--comment">
+            <span className="perm-detail-label">{t("perm.managerComment")}</span>
+            <p className="perm-detail-text">{request.managerComment}</p>
+          </div>
+        )}
+
+        {request.documentUrl && (
+          <button
+            type="button"
+            className="btn secondary perm-detail-doc"
+            onClick={(e) => { e.stopPropagation(); openDocument(request.documentUrl!); }}
+          >
+            <FileText size={15} /> {t("perm.viewDocument")}
+          </button>
+        )}
+      </div>
     );
   }
 
@@ -807,7 +885,7 @@ export default function PermissionPage({
                               )}
                             </div></td>
                           </tr>
-                          {isExpanded && (<tr><td colSpan={7} style={{ padding: "0.4rem 0.6rem" }}><div className="card" style={{ padding: "0.85rem", background: "var(--surface-2)", boxShadow: "none" }}>{renderRequestDetails(request, staff)}</div></td></tr>)}
+                          {isExpanded && (<tr><td colSpan={7} className="perm-detail-cell"><div className="perm-detail-wrap">{renderRequestDetails(request, staff)}</div></td></tr>)}
                         </React.Fragment>
                       );
                     })}
@@ -822,7 +900,7 @@ export default function PermissionPage({
                       <div className="mobile-row" style={{ fontSize: "0.85rem", color: "var(--muted)" }}><span><strong>{t("perm.type")}:</strong> {leaveTypeLabel(request.leaveType)}</span><span><strong>{t("perm.duration")}:</strong> {request.days} {request.days > 1 ? t("perm.daysPlural") : t("perm.day")}</span></div>
                       <div className="mobile-row" style={{ fontSize: "0.82rem", color: "var(--muted)" }}><span><strong>{t("perm.from")}:</strong> {formatDateDisplay(request.fromDate)}</span><span><strong>{t("perm.to")}:</strong> {formatDateDisplay(request.toDate)}</span></div>
                       <div className="muted" style={{ fontSize: "0.7rem", marginTop: "0.1rem" }}>{t("perm.submitted")}: {formatDateTimeDisplay(request.createdAt)}</div>
-                      {isExpanded && (<div className="card" style={{ marginTop: "0.75rem", padding: "0.75rem", background: "var(--surface-2)", boxShadow: "none" }}>{renderRequestDetails(request, staff, true)}</div>)}
+                      {isExpanded && (<div className="perm-detail-wrap perm-detail-wrap--mobile">{renderRequestDetails(request, staff)}</div>)}
                       <div className="toolbar" style={{ marginTop: "0.75rem", display: "flex", gap: "0.5rem" }} onClick={(e) => e.stopPropagation()}>
                         {request.status === "pending" && (
                           <>
