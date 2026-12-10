@@ -77,23 +77,39 @@ export default function LoginPage({
 
   // Surface any error returned by the Telegram / Google login callback redirect.
   // Only predefined error codes are mapped to messages — arbitrary URL values
-  // are never reflected into the page (prevents Reflected XSS).
+  // are never reflected into the page (prevents Reflected XSS). Unknown codes
+  // (e.g. legacy human-sentence values from older callback versions) fall back
+  // to a generic message so a failed social login is never silently ignored.
   useEffect(() => {
     try {
       const params = new URLSearchParams(window.location.search);
       const rawCode = params.get("telegramError") || params.get("googleError");
+      if (!rawCode) return;
       const ERROR_MESSAGES: Record<string, string> = {
         invalid_credentials: "Invalid email or password.",
         session_expired: "Your session has expired.",
         unauthorized: "You are not authorized.",
         email_not_verified: "Please verify your email before logging in.",
+        not_configured: "Social sign-in is not configured. Please sign in with your password.",
+        verification_failed: "Telegram sign-in could not be verified. Please try again.",
+        login_failed: "Telegram sign-in failed. Please try again.",
+        account_blocked: "This account is no longer active. Please contact your administrator.",
       };
-      if (rawCode && ERROR_MESSAGES[rawCode]) {
-        setMessage(ERROR_MESSAGES[rawCode]);
-      }
+      setMessage(ERROR_MESSAGES[rawCode] || t("login.failedLogin"));
+      // Strip the error params so a refresh doesn't re-show the stale error.
+      params.delete("telegramError");
+      params.delete("googleError");
+      const cleanSearch = params.toString();
+      window.history.replaceState(
+        null,
+        "",
+        `${window.location.pathname}${cleanSearch ? `?${cleanSearch}` : ""}`,
+      );
     } catch {
       // Ignore malformed URL.
     }
+    // `t` is stable enough for this one-shot read on mount.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // Strong password policy regex (shared with backend)

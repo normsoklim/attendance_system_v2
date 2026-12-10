@@ -51,17 +51,22 @@ function buildSessionRedirect(
   user: SessionUser,
   remember = false,
 ): NextResponse {
-  const payload = JSON.stringify({ user, lastSeen: Date.now() });
+  const payload = encodeURIComponent(
+    JSON.stringify({ user, lastSeen: Date.now() }),
+  );
   const response = NextResponse.redirect(destination);
-  // The callback is reached via a cross-site top-level navigation from Telegram,
-  // so the session cookie must use SameSite=None; Secure to be stored and sent
-  // back on the redirect to the dashboard (the app is served over HTTPS via
-  // ngrok). `response.cookies.set` URL-encodes the value once.
+  // The browser reaches this callback via a same-site top-level navigation
+  // (window.location.href from the login page), so SameSite=Lax is enough for
+  // the cookie to be stored and sent back on the redirect to the dashboard.
+  // `Secure` is only set in production: forcing it unconditionally made the
+  // browser drop the cookie entirely on plain-HTTP origins (localhost dev,
+  // LAN IP), so the dashboard bounced straight back to /login. This mirrors
+  // the Google callback.
   response.cookies.set(SESSION_COOKIE_KEY, payload, {
     ...(remember ? { maxAge: SESSION_TTL_SECONDS } : {}),
     path: "/",
-    sameSite: "none",
-    secure: true,
+    sameSite: "lax",
+    secure: process.env.NODE_ENV === "production",
   });
   return response;
 }
@@ -96,13 +101,31 @@ function buildSessionUser(user: {
 }
 
 /**
- * Resolve the public origin to redirect to. Behind a reverse proxy / ngrok the
- * incoming `request.url` reflects the internal bind address (e.g. 0.0.0.0:3000),
- * so prefer the configured public URL and only fall back to the request origin.
+ * Resolve the public origin to redirect to.
+ *
+ * Prefer the origin the browser actually used to reach this callback
+ * (`request.nextUrl.origin`) so the session cookie is set for — and the
+ * redirect lands on — the same host the user is on (localhost dev, ngrok
+ * tunnel, Vercel preview, production). Previously the configured
+ * NEXT_PUBLIC_APP_URL always won, so e.g. testing on localhost with the
+ * production URL in `.env` redirected to the production domain and the
+ * session appeared to vanish. Only when the request origin is the internal
+ * bind address (0.0.0.0, seen behind some proxies) do we fall back to the
+ * configured public URLs.
  */
 function getAppOrigin(request: NextRequest): string {
+  const requestOrigin = request.nextUrl.origin;
+  try {
+    if (new URL(requestOrigin).hostname !== "0.0.0.0") {
+      return requestOrigin;
+    }
+  } catch {
+    // Fall through to the configured URLs.
+  }
   const configured =
-    process.env.NEXT_PUBLIC_APP_URL || process.env.NEXTAUTH_URL;
+    process.env.TELEGRAM_REDIRECT_URI ||
+    process.env.NEXT_PUBLIC_APP_URL ||
+    process.env.NEXTAUTH_URL;
   if (configured) {
     try {
       return new URL(configured).origin;
@@ -110,13 +133,25 @@ function getAppOrigin(request: NextRequest): string {
       // Ignore malformed config and fall through to the request origin.
     }
   }
-  return request.nextUrl.origin;
+  return requestOrigin;
 }
 
-function redirectToLogin(request: NextRequest, message: string): NextResponse {
+/**
+ * Stable error codes understood by the login page (`telegramError` param).
+ * The login page maps codes to localised messages and never reflects raw
+ * URL values — sending human sentences here (as before) made every failure
+ * invisible to the user ("nothing happened").
+ */
+type TelegramErrorCode =
+  | "not_configured"
+  | "verification_failed"
+  | "login_failed"
+  | "account_blocked";
+
+function redirectToLogin(request: NextRequest, code: TelegramErrorCode): NextResponse {
   const url = new URL("/login", getAppOrigin(request));
-  url.searchParams.set("telegramError", message);
-  console.warn("[telegram][callback] redirecting to login:", message);
+  url.searchParams.set("telegramError", code);
+  console.warn("[telegram][callback] redirecting to login:", code);
   return NextResponse.redirect(url);
 }
 
@@ -124,7 +159,7 @@ export async function GET(request: NextRequest) {
   const botToken = process.env.TELEGRAM_LOGIN_BOT_TOKEN;
   if (!botToken) {
     console.error("[auth/telegram] TELEGRAM_LOGIN_BOT_TOKEN is not configured.");
-    return redirectToLogin(request, "Telegram login is not configured.");
+    return redirectToLogin(request, "not_configured");
   }
 
   console.log(
@@ -161,7 +196,7 @@ export async function GET(request: NextRequest) {
       process.env.NEXT_PUBLIC_TELEGRAM_CLIENT_ID;
     if (!clientId) {
       console.error("[auth/telegram] TELEGRAM_CLIENT_ID is not configured.");
-      return redirectToLogin(request, "Telegram login is not configured.");
+      return redirectToLogin(request, "not_configured");
     }
     try {
       const tgUser = await verifyTelegramIdToken(params.id_token, clientId);
@@ -185,7 +220,7 @@ export async function GET(request: NextRequest) {
     if (!verification.ok) {
       const reason = (verification as { ok: false; error: string }).error;
       console.warn("[auth/telegram] Verification failed:", reason);
-      return redirectToLogin(request, reason);
+      return redirectToLogin(request, "verification_failed");
     }
     const tg = verification.data;
     telegramId = String(tg.id);
@@ -197,7 +232,7 @@ export async function GET(request: NextRequest) {
 
   // Both paths above guarantee a telegramId; this guard also narrows the type.
   if (!telegramId) {
-    return redirectToLogin(request, "Could not complete Telegram login.");
+    return redirectToLogin(request, "login_failed");
   }
 
   try {
@@ -296,13 +331,14 @@ export async function GET(request: NextRequest) {
     }
 
     if (!user) {
-      return redirectToLogin(request, "Could not complete Telegram login.");
+      return redirectToLogin(request, "login_failed");
     }
 
     // Block users whose employment has ended (e.g. resigned) from logging in.
     const blockedMessage = loginBlockedMessage(user.status);
     if (blockedMessage) {
-      return redirectToLogin(request, blockedMessage);
+      console.warn("[telegram][callback] login blocked:", blockedMessage);
+      return redirectToLogin(request, "account_blocked");
     }
 
     const sessionUser = buildSessionUser(user);
@@ -326,6 +362,6 @@ export async function GET(request: NextRequest) {
     );
   } catch (error) {
     console.error("[auth/telegram] Login error:", error);
-    return redirectToLogin(request, "Could not complete Telegram login.");
+    return redirectToLogin(request, "login_failed");
   }
 }

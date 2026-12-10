@@ -71,10 +71,14 @@ export function verifyTelegramLogin(
     return { ok: false, error: "Login payload expired. Please try again." };
   }
 
-  // Build the data-check-string: all fields except `hash`, sorted by key,
-  // joined as `key=value` with newlines.
+  // Build the data-check-string: all Telegram-signed fields except `hash`,
+  // sorted by key, joined as `key=value` with newlines. Our own callback
+  // params (`role` from the login page, `id_token` from the new widget) are
+  // NOT part of Telegram's signed payload and must be excluded — including
+  // them would make every legacy-hash verification fail with "Invalid
+  // signature." whenever a registration role was chosen.
   const checkString = Object.keys(params)
-    .filter((key) => key !== "hash")
+    .filter((key) => key !== "hash" && key !== "role" && key !== "id_token")
     .sort()
     .map((key) => `${key}=${params[key]}`)
     .join("\n");

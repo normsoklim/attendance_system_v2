@@ -152,6 +152,7 @@ const en = {
   "login.errOtpRequired": "Please enter the verification code.",
   "login.signInWithTelegram": "Sign In with Telegram",
   "login.signUpWithTelegram": "Sign Up with Telegram",
+  "login.telegramFailed": "Telegram sign-in failed. Please try again.",
   "login.signInWithGoogle": "Sign In with Google",
   "login.signUpWithGoogle": "Sign Up with Google",
 
@@ -1541,6 +1542,7 @@ const km: Record<keyof typeof en, string> = {
   "login.errOtpRequired": "សូមបញ្ចូលកូដផ្ទៀងផ្ទាត់។",
   "login.signInWithTelegram": "ចូលដោយ Telegram",
   "login.signUpWithTelegram": "ចុះឈ្មោះដោយ Telegram",
+  "login.telegramFailed": "ការចូលដោយ Telegram បានបរាជ័យ។ សូមព្យាយាមម្តងទៀត។",
   "login.signInWithGoogle": "ចូលដោយ Google",
   "login.signUpWithGoogle": "ចុះឈ្មោះដោយ Google",
 
