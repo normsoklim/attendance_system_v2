@@ -2,9 +2,10 @@
 // permission channel using the same Bot Framework flow as the app.
 //
 // This mirrors the fixed buildPermissionCard() output for a sick-leave request
-// whose certificate is a PDF (the case that previously produced an invalid card
-// because Action.OpenUrl was placed inside `body`). The "Open document" action
-// is now in the top-level `actions` array.
+// whose certificate is an image: a square-cornered (style "Default", never
+// "Person"/circle) Medium thumbnail in a labelled "Medical certificate"
+// section, with a top-level "View document" Action.OpenUrl for full size.
+// (Action.OpenUrl must not be placed inside `body` — Teams rejects that.)
 //
 // Usage: node scripts/test-teams-sick-leave.cjs
 
@@ -38,7 +39,7 @@ function card(body, actions, fallbackText) {
   };
 }
 
-// Mirrors buildPermissionCard() for a sick-leave request with a PDF document.
+// Mirrors buildPermissionCard() for a sick-leave request with an image document.
 function buildSickLeaveCard() {
   const message = {
     id: "test-sick-leave-0001",
@@ -48,9 +49,8 @@ function buildSickLeaveCard() {
     fromDate: "2026-12-09",
     toDate: "2026-12-10",
     returnDate: "2026-12-11",
-    reason: "Hospital certificate attached — Teams sick-leave delivery test.",
-    documentUrl:
-      "https://www.w3.org/WAI/ER/tests/xhtml/testfiles/resources/pdf/dummy.pdf",
+    reason: "testing",
+    documentUrl: "https://adaptivecards.io/content/camels.jpg",
   };
 
   const facts = [
@@ -62,7 +62,7 @@ function buildSickLeaveCard() {
   ];
 
   const body = [
-    textBlock("Leave Request", { weight: "Bolder", size: "Medium" }),
+    textBlock("Sick Leave Request", { weight: "Bolder", size: "Medium" }),
     { type: "Container", items: [{ type: "FactSet", facts }] },
   ];
 
@@ -71,28 +71,41 @@ function buildSickLeaveCard() {
     const isImage = /\.(png|jpe?g|gif|webp|bmp|avif)$/i.test(
       message.documentUrl.split("?")[0],
     );
-    if (isImage) {
-      body.push({
-        type: "Image",
-        url: message.documentUrl,
-        alt: "Sick leave document",
-        style: "Person",
-        spacing: "Medium",
-      });
-    } else {
-      body.push(
-        textBlock("Attached document", {
+    body.push({
+      type: "Container",
+      style: "emphasis",
+      items: [
+        textBlock("Medical certificate", {
           weight: "Bolder",
           size: "Small",
           spacing: "Medium",
         }),
-      );
-      documentActions.push({
-        type: "Action.OpenUrl",
-        title: "Open document",
-        url: message.documentUrl,
-      });
-    }
+        isImage
+          ? {
+              type: "Image",
+              url: message.documentUrl,
+              alt: "Sick leave medical certificate",
+              style: "Default",
+              size: "Medium",
+              horizontalAlignment: "Left",
+              spacing: "Small",
+              selectAction: {
+                type: "Action.OpenUrl",
+                url: message.documentUrl,
+              },
+            }
+          : textBlock("Attached document", {
+              size: "Small",
+              isSubtle: true,
+              spacing: "Small",
+            }),
+      ],
+    });
+    documentActions.push({
+      type: "Action.OpenUrl",
+      title: "View document",
+      url: message.documentUrl,
+    });
   }
 
   body.push(textBlock("Awaiting review", { isSubtle: true, spacing: "Medium" }));

@@ -499,40 +499,63 @@ export function buildPermissionCard(message: PermissionTeamsMessage): TeamsAdapt
     if (comment) facts.push(fact("Comment", comment));
   }
 
+  const isSickLeave = message.leaveType === "sick";
+
   const body: CardElement[] = [
-    textBlock("Leave Request", { weight: "Bolder", size: "Medium" }),
+    textBlock(isSickLeave ? "Sick Leave Request" : "Leave Request", {
+      weight: "Bolder",
+      size: "Medium",
+    }),
     container([factSet(facts)]),
   ];
 
-  // Sick leave document: show image inline when it is an image, otherwise
-  // provide an "Open document" button so reviewers can view the certificate.
+  // Sick leave document: a tidy square-cornered thumbnail in a labelled
+  // "Medical certificate" section, plus a "View document" button for the
+  // full-size file. Never use style "Person" here — Teams crops that to a
+  // circle. style "Default" keeps the document's own (square/rectangular)
+  // shape, and size "Medium" stops it stretching full-width and pushing
+  // Approve / Reject below the fold. The thumbnail itself is clickable.
   // Action.OpenUrl must live in the card's top-level `actions` array — placing
   // it inside `body` produces an invalid Adaptive Card that Teams rejects.
   const documentActions: CardAction[] = [];
-  if (message.documentUrl && message.leaveType === "sick") {
+  if (message.documentUrl && isSickLeave) {
     const isImage = /\.(png|jpe?g|gif|webp|bmp|avif)$/i.test(message.documentUrl.split("?")[0]);
-    if (isImage) {
-      body.push({
-        type: "Image",
-        url: message.documentUrl,
-        alt: "Sick leave document",
-        style: "Person",
-        spacing: "Medium",
-      });
-    } else {
-      body.push(
-        textBlock("Attached document", {
-          weight: "Bolder",
-          size: "Small",
-          spacing: "Medium",
-        }),
-      );
-      documentActions.push({
-        type: "Action.OpenUrl",
-        title: "Open document",
-        url: message.documentUrl,
-      });
-    }
+    body.push(
+      container(
+        [
+          textBlock("Medical certificate", {
+            weight: "Bolder",
+            size: "Small",
+            spacing: "Medium",
+          }),
+          isImage
+            ? {
+                type: "Image",
+                url: message.documentUrl,
+                alt: "Sick leave medical certificate",
+                style: "Default",
+                size: "Medium",
+                horizontalAlignment: "Left",
+                spacing: "Small",
+                selectAction: {
+                  type: "Action.OpenUrl",
+                  url: message.documentUrl,
+                },
+              }
+            : textBlock("Attached document", {
+                size: "Small",
+                isSubtle: true,
+                spacing: "Small",
+              }),
+        ],
+        "emphasis",
+      ),
+    );
+    documentActions.push({
+      type: "Action.OpenUrl",
+      title: "View document",
+      url: message.documentUrl,
+    });
   }
 
   if (reviewed) {
@@ -593,7 +616,7 @@ export function buildPermissionCard(message: PermissionTeamsMessage): TeamsAdapt
   return card(
     body,
     actions,
-    `Leave request — ${message.staffName} — ${span}`,
+    `${isSickLeave ? "Sick leave" : "Leave"} request — ${message.staffName} — ${span}`,
   );
 }
 
