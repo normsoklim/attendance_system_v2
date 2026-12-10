@@ -21,6 +21,7 @@ import EarlyCheckoutModal from "@/features/attendance/components/early-checkout-
 import { useLanguage } from "@/app/lib/language-context";
 import { buildAttendanceScanUrl } from "@/features/attendance/utils/scan-url";
 import { formatDateDisplay } from "@/lib/format/dates";
+import { FACE_FEATURES_ENABLED } from "@/config/features";
 
 const PENDING_TOKEN_KEY = "ann-pending-attendance-token";
 const PENDING_CREATED_KEY = "ann-pending-attendance-created";
@@ -1228,13 +1229,14 @@ export default function AttendancePage({
         badge: t("att.helpQrBadge"),
         steps: [t("att.helpQrStep1"), t("att.helpQrStep2"), t("att.helpQrStep3")],
       },
-      {
+      // Face method — hidden by default with face features (kept, not deleted)
+      ...(FACE_FEATURES_ENABLED ? [{
         key: "face",
         icon: <ScanFace size={16} />,
         title: t("att.helpFaceTitle"),
         badge: t("att.helpFaceBadge"),
         steps: [t("att.helpFaceStep1"), t("att.helpFaceStep2"), t("att.helpFaceStep3")],
-      },
+      }] : []),
     ];
 
     return (
@@ -1366,6 +1368,8 @@ export default function AttendancePage({
             <Camera size={18} />
             {t("att.scanQrCamera")}
           </button>
+          {/* Scan Face — hidden by default with face features (kept, not deleted) */}
+          {FACE_FEATURES_ENABLED && (
           <button
             className="btn"
             type="button"
@@ -1375,6 +1379,7 @@ export default function AttendancePage({
             <ScanFace size={18} />
             {t("att.scanFace")}
           </button>
+          )}
           {GALLERY_SCAN_ENABLED && <>
           <button
             className="btn secondary"
@@ -1734,7 +1739,7 @@ export default function AttendancePage({
       </div>
     )}
     <FaceScanModal
-      open={faceScanOpen}
+      open={FACE_FEATURES_ENABLED && faceScanOpen}
       onClose={() => setFaceScanOpen(false)}
       onRequestEarlyCheckout={() => {
         // Face check-out before the scheduled time: show the matching early
