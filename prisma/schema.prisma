@@ -43,7 +43,6 @@ model User {
   emailVerificationTokens  EmailVerificationToken[]
   faceProfile              FaceProfile?
   faceVerifications        FaceVerificationLog[]
-  faceLivenessSessions     FaceLivenessSession[]
   InternReport             InternReport[]
   leaveRequests            LeaveRequest[]
   passwordResetTokens      PasswordResetToken[]
@@ -64,22 +63,6 @@ model Department {
   description String?
   sortOrder   Int      @default(0)
   users       User[]
-}
-
-/// Office location (geofence) settings used for GPS attendance validation.
-/// Managed by Super Admin via /api/v1/admin/office-locations.
-model OfficeLocation {
-  id                String   @id
-  name              String
-  latitude          Float
-  longitude         Float
-  allowedRadiusMeters Int    @default(100)
-  maxAccuracyMeters Int      @default(50)
-  isActive          Boolean  @default(true)
-  createdAt         DateTime @default(now())
-  updatedAt         DateTime @updatedAt
-
-  @@index([isActive])
 }
 
 model Role {
@@ -104,22 +87,22 @@ model UserRole {
 }
 
 model Attendance {
-  id                  String            @id @default(cuid())
+  id                  String               @id @default(cuid())
   userId              String
-  status              AttendanceStatus  @default(PRESENT)
+  status              AttendanceStatus     @default(PRESENT)
   note                String?
-  createdAt           DateTime          @default(now())
+  createdAt           DateTime             @default(now())
   morningIn           DateTime?
   lunchOut            DateTime?
   afternoonIn         DateTime?
   endOut              DateTime?
   workDate            DateTime
-  updatedAt           DateTime          @default(now()) @updatedAt
-  totalWorkingMinutes Int               @default(0)
-  workSchedule        WorkSchedule      @default(NORMAL)
-  user                User              @relation(fields: [userId], references: [id])
-  events              AttendanceEvent[]
+  updatedAt           DateTime             @default(now()) @updatedAt
+  totalWorkingMinutes Int                  @default(0)
+  workSchedule        WorkSchedule         @default(NORMAL)
+  user                User                 @relation(fields: [userId], references: [id])
   auditLogs           AttendanceAuditLog[]
+  events              AttendanceEvent[]
 
   @@unique([userId, workDate])
   @@index([createdAt])
@@ -234,29 +217,6 @@ model FaceVerificationLog {
   @@index([outcome, createdAt])
 }
 
-/// Server-side liveness challenge session (Phase 4).
-/// Table created by migration 20261122081500_add_face_liveness;
-/// restored here to match the existing database schema.
-model FaceLivenessSession {
-  id                    String                      @id @default(cuid())
-  userId                String
-  sessionId             String                      @unique
-  challenges            String
-  currentChallengeIndex Int                         @default(0)
-  results               Json?
-  status                FaceLivenessSessionStatus   @default(PENDING)
-  failedAttempts        Int                         @default(0)
-  passedAt              DateTime?
-  consumedAt            DateTime?
-  expiresAt             DateTime
-  createdAt             DateTime                    @default(now())
-  updatedAt             DateTime                    @updatedAt
-  user                  User                        @relation(fields: [userId], references: [id], onDelete: Cascade)
-
-  @@index([userId, status])
-  @@index([expiresAt])
-}
-
 model CompanySchedule {
   id                    String   @id @default(cuid())
   isActive              Boolean  @default(false)
@@ -300,18 +260,17 @@ model AttendanceEvent {
 /// Table created by migration 20261120010000_add_attendance_scanning_rules;
 /// restored here to match the existing database schema.
 model AttendanceAuditLog {
-  id           String                 @id @default(cuid())
+  id           String     @id @default(cuid())
   attendanceId String
-  eventType    AttendanceEventType?
-  oldValue     String?
-  newValue     String?
-  reason       String
-  correctedBy  String
-  correctedAt  DateTime               @default(now())
-  attendance   Attendance             @relation(fields: [attendanceId], references: [id], onDelete: Cascade)
+  action       String
+  changedBy    String?
+  changedAt    DateTime   @default(now())
+  oldValues    String?
+  newValues    String?
+  attendance   Attendance @relation(fields: [attendanceId], references: [id], onDelete: Cascade)
 
   @@index([attendanceId])
-  @@index([correctedAt])
+  @@index([changedAt])
 }
 
 model AttendanceException {

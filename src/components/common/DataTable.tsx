@@ -44,6 +44,10 @@ export function DataTable({
   bodyClassName,
   "aria-label": ariaLabel,
 }: DataTableProps) {
+  // NOTE: never put explicit whitespace text nodes (e.g. {" "}) inside
+  // <table>/<thead>/<tbody>/<tr> — browsers foster-parent them out of the
+  // table, which breaks hydration. JSX whitespace containing newlines is
+  // stripped by the compiler, so plain formatting here is safe.
   return (
     <div
       className={
@@ -51,18 +55,16 @@ export function DataTable({
         (wrapClassName ? " " + wrapClassName : "")
       }
     >
-      {" "}
       <table
         className={"data-table list-table" + (className ? " " + className : "")}
         style={minWidth ? { minWidth } : undefined}
         aria-label={ariaLabel}
       >
-        {" "}
-        <thead>{header}</thead>{" "}
+        <thead>{header}</thead>
         <tbody key={bodyKey} className={bodyClassName}>
           {children}
-        </tbody>{" "}
-      </table>{" "}
+        </tbody>
+      </table>
     </div>
   );
 }
@@ -75,10 +77,9 @@ export function DataTable({
 }) {
   return (
     <tr className="data-table__empty-row">
-      {" "}
       <td colSpan={colSpan} className="data-table__empty">
         {children}
-      </td>{" "}
+      </td>
     </tr>
   );
 }

@@ -218,7 +218,7 @@ export default function Sidebar({
             src="/Law_Firm_Logo.png"
             alt="ANN & Associates"
             width={160}
-            height={40}
+            height={33}
             style={{ height: "auto", maxHeight: "32px", width: "auto", maxWidth: "160px", objectFit: "contain" }}
             priority
           />
@@ -258,7 +258,7 @@ export default function Sidebar({
               src="/Law_Firm_Logo.png"
               alt="ANN & Associates"
               width={170}
-              height={48}
+              height={35}
               style={{ height: "auto", maxHeight: "36px", width: "auto", maxWidth: "170px", objectFit: "contain" }}
               priority
             />

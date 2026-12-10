@@ -527,7 +527,7 @@ export default function LoginPage({
               src="/Law_Firm_Logo.png"
               alt="ANN & Associates Law Firm"
               width={320}
-              height={120}
+              height={66}
               style={brandStyles.image}
               priority
             />
@@ -595,7 +595,7 @@ export default function LoginPage({
               src="/Law_Firm_Logo.png"
               alt="ANN & Associates Law Firm"
               width={320}
-              height={120}
+              height={66}
               style={brandStyles.image}
               priority
             />
@@ -683,7 +683,7 @@ export default function LoginPage({
             src="/Law_Firm_Logo.png"
             alt="ANN & Associates Law Firm"
             width={320}
-            height={120}
+            height={66}
             style={brandStyles.image}
             priority
           />
