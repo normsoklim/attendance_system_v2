@@ -1,4 +1,5 @@
 import { ROUTES } from "./routes";
+import { FACE_FEATURES_ENABLED } from "./features";
 
 export type NavItem = {
   title: string;
@@ -7,7 +8,10 @@ export type NavItem = {
 
 export const NAVIGATION_ITEMS: NavItem[] = [
   { title: "Dashboard", href: ROUTES.DASHBOARD },
-  { title: "Face Enrollment", href: ROUTES.FACE_ENROLLMENT },
+  // Hidden by default (FACE_FEATURES_ENABLED=false) — kept, not deleted.
+  ...(FACE_FEATURES_ENABLED
+    ? [{ title: "Face Enrollment", href: ROUTES.FACE_ENROLLMENT }]
+    : []),
   { title: "Attendance", href: ROUTES.ATTENDANCE },
   { title: "Attendance History", href: ROUTES.ATTENDANCE_HISTORY },
   { title: "Attendance Corrections", href: ROUTES.ATTENDANCE_CORRECTIONS },

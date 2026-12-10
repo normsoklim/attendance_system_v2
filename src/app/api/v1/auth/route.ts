@@ -45,6 +45,11 @@ function localSessionUser(user: AppUser): SessionUser {
 function isDatabaseConnectionError(error: unknown) {
   return error instanceof Error && (
     error.message.includes("Can't reach database server") ||
+    // Pooled-connection (PgBouncer) prepared-statement collision, e.g.
+    // Postgres 42P05: prepared statement "s0" already exists. Transient
+    // pooler errors must not surface as an unhandled 500.
+    error.message.includes("prepared statement") ||
+    error.message.includes("42P05") ||
     error.name === "PrismaClientInitializationError"
   );
 }

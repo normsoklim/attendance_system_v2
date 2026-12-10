@@ -42,6 +42,7 @@ model User {
   attendanceReminders      AttendanceReminderLog[]
   emailVerificationTokens  EmailVerificationToken[]
   faceProfile              FaceProfile?
+  faceLivenessSessions     FaceLivenessSession[]
   faceVerifications        FaceVerificationLog[]
   InternReport             InternReport[]
   leaveRequests            LeaveRequest[]
@@ -199,6 +200,30 @@ model FaceProfile {
   @@index([status])
 }
 
+/// Server-side liveness challenge session (Phase 4).
+/// Table created by migration 20261122081500_add_face_liveness;
+/// restored here to match the existing database schema (the model was
+/// missing, so `prisma.faceLivenessSession` did not exist on the client).
+model FaceLivenessSession {
+  id                    String                  @id @default(cuid())
+  userId                String
+  sessionId             String                  @unique
+  challenges            String
+  currentChallengeIndex Int                     @default(0)
+  results               Json?
+  status                FaceLivenessSessionStatus @default(PENDING)
+  failedAttempts        Int                     @default(0)
+  passedAt              DateTime?
+  consumedAt            DateTime?
+  expiresAt             DateTime
+  createdAt             DateTime                @default(now())
+  updatedAt             DateTime                @updatedAt
+  user                  User                    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, status])
+  @@index([expiresAt])
+}
+
 /// Audit trail of face verification attempts (Phase 4).
 ///
 /// Only non-biometric metadata is stored: no descriptors, no images.
@@ -231,6 +256,24 @@ model CompanySchedule {
   createdAt             DateTime @default(now())
   updatedAt             DateTime @default(now()) @updatedAt
   earlyCheckInStartTime String   @default("07:00")
+
+  @@index([isActive])
+}
+
+/// Office geofence settings for GPS attendance.
+/// Table created by migration 20261121120000_add_mobile_gps_attendance;
+/// restored here to match the existing database schema (the model was
+/// missing, so `prisma.officeLocation` did not exist on the client).
+model OfficeLocation {
+  id                  String   @id
+  name                String
+  latitude            Float
+  longitude           Float
+  allowedRadiusMeters Int      @default(100)
+  maxAccuracyMeters   Int      @default(50)
+  isActive            Boolean  @default(true)
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
 
   @@index([isActive])
 }

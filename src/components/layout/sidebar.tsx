@@ -30,6 +30,7 @@ import type { TranslationKey } from "@/app/lib/i18n/translations";
 import { ThemeToggleButton } from "@/components/layout/theme-toggle";
 import { LanguageToggleButton } from "@/components/layout/language-toggle";
 import LogoutDialog from "@/components/common/LogoutDialog";
+import { FACE_FEATURES_ENABLED } from "@/config/features";
 
 export type TabAlertCounts = Partial<Record<PageType, number>>;
 
@@ -116,6 +117,9 @@ export default function Sidebar({
   const isPrivileged = currentUser.role === "boss" || currentUser.role === "hr" || currentUser.role === "admin" || currentUser.role === "super_admin";
   const homePage: PageType = isPrivileged ? "dashboard" : "attendance";
   const visibleNavItems = navItems.filter((item) => {
+    // Face enrollment is hidden by default (not in use yet) — kept in navItems,
+    // just filtered out here. Set NEXT_PUBLIC_FACE_FEATURES_ENABLED=true to show it.
+    if (item.id === "face-enrollment" && !FACE_FEATURES_ENABLED) return false;
     if ("hiddenRoles" in item && item.hiddenRoles && (item.hiddenRoles as readonly UserRole[]).includes(currentUser.role)) return false;
     if ("allowedRoles" in item && item.allowedRoles) return (item.allowedRoles as readonly UserRole[]).includes(currentUser.role);
     if ("superAdminOnly" in item && item.superAdminOnly) return currentUser.role === "super_admin";

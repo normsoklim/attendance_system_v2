@@ -12,6 +12,7 @@ import FaceLogin from "./FaceLogin";
 import TelegramLoginButton from "./TelegramLoginButton";
 import GoogleLoginButton from "./GoogleLoginButton";
 import FaceLoginIcon from "./FaceLoginIcon";
+import { FACE_FEATURES_ENABLED } from "@/config/features";
 
 type FieldErrors = {
   fullName?: string;
@@ -513,8 +514,10 @@ export default function LoginPage({
     lineHeight: 1.55,
   } as React.CSSProperties;
 
-  // Show face login component when selected
-  if (loginMethod === "face" && mode === "login") {
+  // Show face login component when selected.
+  // Hidden by default (FACE_FEATURES_ENABLED=false) — kept, not deleted.
+  // Set NEXT_PUBLIC_FACE_FEATURES_ENABLED=true to show it again.
+  if (FACE_FEATURES_ENABLED && loginMethod === "face" && mode === "login") {
     return (
       <main className="login-shell">
         <Starfield />
@@ -698,8 +701,8 @@ export default function LoginPage({
         </div>
 
         <div className="login-form">
-          {/* Login method toggle for login mode */}
-          {mode === "login" && (
+          {/* Login method toggle for login mode — hidden by default with face features */}
+          {FACE_FEATURES_ENABLED && mode === "login" && (
             <div style={toggleContainer}>
               <button
                 type="button"
