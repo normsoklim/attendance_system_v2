@@ -13,7 +13,6 @@ import {
   KeyRound,
   LayoutDashboard,
   LogOut,
-  Menu,
   ScanFace,
   Send,
   UserCircle,
@@ -27,8 +26,6 @@ import type { PageType, SessionUser, AttendanceSnapshot, UserRole } from "@/shar
 import { getRoleLabel } from "@/app/lib/rbac";
 import { useLanguage } from "@/app/lib/language-context";
 import type { TranslationKey } from "@/app/lib/i18n/translations";
-import { ThemeToggleButton } from "@/components/layout/theme-toggle";
-import { LanguageToggleButton } from "@/components/layout/language-toggle";
 import LogoutDialog from "@/components/common/LogoutDialog";
 import { FACE_FEATURES_ENABLED } from "@/config/features";
 
@@ -216,35 +213,11 @@ export default function Sidebar({
 
   return (
     <>
-      <header className="mobile-topbar">
-        <button type="button" className="mobile-topbar-brand" onClick={openHome} aria-label={t("sidebar.goHome")} title={t("sidebar.goHome")}>
-          <Image
-            src="/Law_Firm_Logo.png"
-            alt="ANN & Associates"
-            width={160}
-            height={33}
-            style={{ height: "auto", maxHeight: "32px", width: "auto", maxWidth: "160px", objectFit: "contain" }}
-            priority
-          />
-        </button>
-        <div className="mobile-topbar-actions">
-          <span className="mobile-live-pill">
-            <span className="live-dot" />
-            {t("sidebar.live")}
-          </span>
-          <ThemeToggleButton />
-          <LanguageToggleButton />
-          <button
-            type="button"
-            className="mobile-menu-button"
-            onClick={() => setMobileOpen(true)}
-            aria-label={t("sidebar.openMenu")}
-            aria-expanded={mobileOpen}
-          >
-            <Menu size={22} />
-          </button>
-        </div>
-      </header>
+      {/* No second mobile header here: the Topbar is the single fixed bar on
+          every viewport. Rendering .mobile-topbar as well stacked two fixed
+          bars at the same spot (z-110 under the topbar's z-200), so its logo
+          bled through the translucent topbar and its controls were hidden
+          underneath — the washed-out "& ASSOCIATES" ghost in the screenshot. */}
 
       {mobileOpen && (
         <button

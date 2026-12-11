@@ -476,6 +476,16 @@ export default function Topbar({
           <Menu size={22} />
         </button>
 
+        {isMobile && (
+          /* Compact brand in the (otherwise empty) space next to the menu
+             button. Sized/truncated by .topbar-mobile-brand in globals.css
+             and hidden on very narrow phones so the action buttons fit. */
+          <span className="topbar-mobile-brand" aria-hidden="true">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src="/Law_Firm_Logo.png" alt="" width={160} height={33} />
+          </span>
+        )}
+
         {!isMobile && (
           <div className="topbar-search-wrap" ref={searchRef}>
           <div
@@ -614,6 +624,9 @@ export default function Topbar({
             onClick={() => setUserDropdownOpen((prev) => !prev)}
             role="button"
             tabIndex={0}
+            aria-label={`${currentUser.name} — ${roleLabel}`}
+            aria-haspopup="menu"
+            aria-expanded={userDropdownOpen}
             onKeyDown={(e) => {
               if (e.key === "Enter" || e.key === " ") {
                 setUserDropdownOpen((prev) => !prev);
@@ -639,7 +652,7 @@ export default function Topbar({
               </div>
             )}
 
-            <ChevronDown size={16} className={userDropdownOpen ? "rotated" : undefined} />
+            <ChevronDown size={16} className={`topbar-user-chevron${userDropdownOpen ? " rotated" : ""}`} />
           </div>
 
           {userDropdownOpen && (

@@ -19981,8 +19981,10 @@ html[data-theme="dark"][data-background] .system-loader-shell {
     right: 0 !important;
   }
 
-  /* Ensure no element can push the page wider than 100vw */
-  * {
+  /* Ensure no page-content element can push the page wider than 100vw.
+     Scoped to .main-panel: a bare `*` also clamped the fixed topbar,
+     sidebar drawer and their dropdowns/badges, distorting them. */
+  .main-panel * {
     max-width: 100vw !important;
   }
 }
@@ -22153,5 +22155,94 @@ html[data-theme="dark"][data-background] .system-loader-shell {
   .perm-page .perm-approve-btn:hover:not(:disabled),
   .perm-page .perm-reject-btn:hover:not(:disabled),
   .perm-page .perm-form-submit:hover:not(:disabled) { transform: none; }
+}
+
+/* ══════════════════════════════════════════════════════════════════════
+   TOPBAR · single-bar mobile fix (loaded last, wins over earlier rules)
+   Root cause of the washed-out mobile header: TWO fixed bars were stacked
+   at the top — .mobile-topbar (sidebar, z-110, dark green, logo + LIVE +
+   toggles + hamburger) underneath .topbar (z-200). The topbar's
+   translucent rumduol/shield background let the lower bar's logo bleed
+   through as a faint, truncated "& ASSOCIATES", and its controls were
+   buried under the topbar's. The duplicate .mobile-topbar markup is now
+   removed; .topbar is the only bar. These rules make it fit phones:
+   opaque surface, compact brand, smaller controls/badge, no overflow.
+   ══════════════════════════════════════════════════════════════════════ */
+
+/* Never render a second stacked bar, even if markup returns. */
+.mobile-topbar { display: none !important; }
+
+/* The topbar must be opaque so nothing behind it can ghost through. */
+.topbar { background: var(--surface); }
+
+/* Compact brand shown next to the menu button on phones (topbar.tsx). */
+.topbar-mobile-brand {
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+  max-width: 118px;
+  overflow: hidden;
+  flex-shrink: 1;
+}
+.topbar-mobile-brand img {
+  display: block;
+  height: 26px;
+  width: auto;
+  max-width: 100%;
+  object-fit: contain;
+  object-position: left center;
+}
+
+/* Tablet (769–1024px): the drawer breakpoint is 1024 but the JS mobile
+   flag is <768, so search + user name still render here — shrink them
+   instead of letting the bar overflow. */
+@media (max-width: 1024px) {
+  .topbar-search-wrap { flex-shrink: 1; min-width: 0; }
+  .topbar-search { min-width: 0; max-width: 240px; }
+}
+@media (max-width: 900px) {
+  .topbar .user-information { display: none; }
+}
+
+@media (max-width: 768px) {
+  .topbar { gap: 0.4rem; }
+  .topbar-left { min-width: 0; flex: 1 1 auto; }
+  .topbar-right { flex-shrink: 0; gap: 0.35rem; }
+  .topbar--mobile .topbar-right .notification-bell-btn,
+  .topbar--mobile .topbar-right .theme-toggle-button,
+  .topbar--mobile .topbar-right .language-toggle-button {
+    width: 38px; height: 38px; flex-shrink: 0;
+  }
+  /* Two-digit counts (e.g. "98") must not balloon past the bell button. */
+  .topbar-right .notification-badge {
+    top: -3px; right: -3px;
+    min-width: 16px; height: 16px;
+    padding: 0 4px;
+    font-size: 0.55rem; line-height: 16px;
+    border-width: 1.5px;
+  }
+  .topbar--mobile .topbar-user { flex-shrink: 0; }
+}
+
+@media (max-width: 480px) {
+  .topbar-mobile-brand { max-width: 88px; }
+  .topbar-mobile-brand img { height: 22px; }
+  .topbar--mobile .menu-button,
+  .topbar--mobile .topbar-right .notification-bell-btn,
+  .topbar--mobile .topbar-right .theme-toggle-button,
+  .topbar--mobile .topbar-right .language-toggle-button {
+    width: 34px; height: 34px;
+  }
+  .topbar--mobile .user-avatar { width: 30px; height: 30px; }
+  .topbar--mobile .user-avatar img,
+  .topbar--mobile .user-avatar div { width: 30px; height: 30px; }
+}
+
+/* Very narrow phones (≤360px): drop the brand and the chevron first —
+   menu + language + theme + bell + avatar must always fit on one row. */
+@media (max-width: 360px) {
+  .topbar-mobile-brand { display: none; }
+  .topbar-user-chevron { display: none; }
+  .topbar--mobile .topbar-user { padding: 0 0.2rem; gap: 0; }
 }
 

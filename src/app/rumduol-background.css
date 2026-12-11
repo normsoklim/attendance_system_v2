@@ -482,7 +482,9 @@ html[data-background="shield"]:not([data-custom-background="true"]) .app-sidebar
 }
 html[data-background="rumduol"]:not([data-custom-background="true"]) .topbar,
 html[data-background="shield"]:not([data-custom-background="true"]) .topbar {
-  background-color: color-mix(in srgb, var(--surface) 88%, transparent) !important;
+  /* Opaque: a translucent bar let whatever sits behind it ghost through
+     (the washed-out "& ASSOCIATES" logo on mobile). */
+  background-color: var(--surface) !important;
   background-image: none !important;
 }
 
@@ -553,4 +555,126 @@ html[data-background="rumduol"][data-theme="dark"]:not([data-custom-background="
 html[data-background="shield"][data-theme="dark"]:not([data-custom-background="true"]) .dashboard-page :is(.card-header, .dashboard-pagination, .dashboard-expand-cell, .dashboard-chart-box, .dashboard-chart-empty, .chart-empty--donut, .data-table thead) {
   background-color: transparent !important;
   background-image: none !important;
+}
+
+/* ══════════════════════════════════════════════════════════════════════
+   SHIELD LEAF — CLEAN & MODERN (final override, shield only)
+   Replaces the old single centred lime watermark (which sat behind the
+   content and clashed with the deep-green brand) with an editorial
+   corner composition:
+   · soft mesh-gradient base in the brand greens (light + dark)
+   · the shield-leaf mark cropped off the bottom-right corner, slightly
+     rotated, desaturated toward the brand palette and edge-faded with
+     a radial mask — the centre of the screen stays completely clean
+   · two thin halo rings around the mark for a calm, premium feel
+   · a faint dot grid + diagonal wash on .shield-fade that keeps the
+     content area (left/centre) quiet and readable
+   The Appearance opacity slider still drives the mark via
+   --bg-pattern-opacity (scaled ×1.5 so the 6% default reads softly).
+   ══════════════════════════════════════════════════════════════════════ */
+.shield-bg {
+  background:
+    radial-gradient(ellipse 55% 45% at 85% 92%, rgba(8, 100, 68, 0.1), transparent 65%),
+    radial-gradient(ellipse 45% 35% at 8% 0%, rgba(10, 125, 85, 0.07), transparent 60%),
+    linear-gradient(180deg, #f7faf8 0%, #eef3f0 55%, #e9f1ec 100%);
+}
+html[data-theme="dark"] .shield-bg {
+  background:
+    radial-gradient(ellipse 55% 45% at 85% 92%, rgba(31, 157, 107, 0.14), transparent 65%),
+    radial-gradient(ellipse 45% 35% at 8% 0%, rgba(31, 157, 107, 0.08), transparent 60%),
+    linear-gradient(180deg, #101915 0%, #0e1512 55%, #0c130f 100%);
+}
+
+/* The mark — cropped into the bottom-right corner, never centred. */
+.shield-pattern {
+  top: auto;
+  left: auto;
+  right: -14vmin;
+  bottom: -16vmin;
+  width: min(68vmin, 620px);
+  height: min(68vmin, 620px);
+  background-image: url("/loading-logo.png");
+  background-size: contain;
+  background-position: center;
+  background-repeat: no-repeat;
+  /* Slider-driven (default 6% → ~9% effective), softened by the filter. */
+  opacity: calc(var(--bg-pattern-opacity, 0.06) * 1.5) !important;
+  /* Mute the bright lime toward the brand green and soften contrast. */
+  filter: saturate(0.5) contrast(0.94) brightness(1.03);
+  transform: rotate(-5deg);
+  /* Feather the silhouette so no hard edge cuts across the corner. */
+  -webkit-mask-image: radial-gradient(circle at 50% 50%, #000 58%, transparent 76%);
+  mask-image: radial-gradient(circle at 50% 50%, #000 58%, transparent 76%);
+  transition: opacity 0.45s ease;
+}
+/* Halo rings around the mark (solid inner, dashed outer). */
+.shield-pattern::before,
+.shield-pattern::after {
+  content: "";
+  position: absolute;
+  border-radius: 50%;
+  pointer-events: none;
+}
+.shield-pattern::before {
+  inset: -13%;
+  border: 1px solid rgba(8, 100, 68, 0.16);
+}
+.shield-pattern::after {
+  inset: -26%;
+  border: 1px dashed rgba(8, 100, 68, 0.12);
+}
+html[data-theme="dark"] .shield-pattern {
+  filter: saturate(0.65) contrast(0.96) brightness(1.08);
+}
+html[data-theme="dark"] .shield-pattern::before {
+  border-color: rgba(52, 196, 138, 0.2);
+}
+html[data-theme="dark"] .shield-pattern::after {
+  border-color: rgba(52, 196, 138, 0.14);
+}
+
+/* Readability wash (stronger left/centre, clear toward the corner)
+   over a barely-there dot grid. */
+.shield-fade {
+  background-image:
+    linear-gradient(105deg, rgba(247, 250, 248, 0.72) 0%, rgba(247, 250, 248, 0.25) 42%, transparent 68%),
+    radial-gradient(rgba(8, 100, 68, 0.055) 1px, transparent 1.3px);
+  background-size: auto, 26px 26px;
+  transition: background-color 0.45s ease;
+}
+html[data-theme="dark"] .shield-fade {
+  background-image:
+    linear-gradient(105deg, rgba(14, 21, 18, 0.66) 0%, rgba(14, 21, 18, 0.28) 42%, transparent 68%),
+    radial-gradient(rgba(255, 255, 255, 0.045) 1px, transparent 1.3px);
+  background-size: auto, 26px 26px;
+}
+
+/* Swatch — mini preview of the new corner-cropped composition. */
+.appearance-swatch--shield {
+  background-color: #eef3f0;
+  background-image:
+    radial-gradient(circle at 82% 88%, rgba(8, 100, 68, 0.18), transparent 62%),
+    url("/loading-logo.png");
+  background-size: cover, 46px 46px;
+  background-position: center, 88% 92%;
+  background-repeat: no-repeat;
+}
+
+/* Phones: crop the mark further off-screen so it never crowds content. */
+@media (max-width: 640px) {
+  .shield-pattern {
+    right: -34vmin;
+    bottom: -30vmin;
+    width: min(86vmin, 480px);
+    height: min(86vmin, 480px);
+    opacity: calc(var(--bg-pattern-opacity, 0.06) * 1.15) !important;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .shield-bg,
+  .shield-pattern,
+  .shield-fade {
+    transition: none;
+  }
 }
