@@ -4,6 +4,7 @@ import { Suspense } from "react";
 import { useSession } from "@/app/lib/session-context";
 import { useSearchParams } from "next/navigation";
 import AttendancePage from "@/features/attendance/components/attendancePage";
+import "../../attendance.css";
 
 function AttendanceRouteContent() {
   const { currentUser, snapshot, refresh } = useSession();

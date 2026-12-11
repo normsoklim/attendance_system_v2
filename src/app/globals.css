@@ -5328,6 +5328,84 @@ button.stat-card {
   background: var(--surface-3) !important;
 }
 
+/* QR download buttons — shown to every user under each QR code */
+.qr-download-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.35rem;
+  margin-top: 0.85rem;
+  padding: 0.45rem 0.9rem;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--company);
+  font-size: 0.75rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background var(--transition-fast), border-color var(--transition-fast),
+    color var(--transition-fast), transform var(--transition-fast), box-shadow var(--transition-fast);
+}
+
+.qr-download-btn:hover:not(:disabled) {
+  background: var(--soft);
+  border-color: #a8d5bd;
+  transform: translateY(-1px);
+  box-shadow: 0 4px 12px rgba(8, 100, 68, 0.12);
+}
+
+.qr-download-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.qr-download-btn:focus-visible,
+.qr-download-both-btn:focus-visible {
+  outline: 2px solid var(--company);
+  outline-offset: 2px;
+}
+
+.qr-download-both-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.35rem;
+  margin-left: 0.4rem;
+  padding: 0.45rem 0.95rem;
+  border: none;
+  border-radius: 999px;
+  background: linear-gradient(135deg, var(--company), var(--company-light));
+  color: #ffffff;
+  font-size: 0.75rem;
+  font-weight: 700;
+  cursor: pointer;
+  box-shadow: 0 4px 12px rgba(8, 100, 68, 0.25);
+  transition: filter var(--transition-fast), transform var(--transition-fast),
+    box-shadow var(--transition-fast);
+}
+
+.qr-download-both-btn:hover:not(:disabled) {
+  filter: brightness(1.07);
+  transform: translateY(-1px);
+  box-shadow: 0 6px 16px rgba(8, 100, 68, 0.3);
+}
+
+.qr-download-both-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+  box-shadow: none;
+}
+
+:root[data-theme="dark"] .qr-download-btn {
+  background: var(--surface-2) !important;
+  border-color: var(--line) !important;
+  color: var(--company-light) !important;
+}
+
+:root[data-theme="dark"] .qr-download-btn:hover:not(:disabled) {
+  background: var(--surface-3) !important;
+}
+
 /* â”€â”€â”€ Scan Panel â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
 
 .scan-panel {

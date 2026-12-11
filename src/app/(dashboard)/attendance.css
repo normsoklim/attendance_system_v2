@@ -1,0 +1,1849 @@
+/* ============================================================
+   Attendance screen · modern professional redesign
+   Scoped to .attendance-page (+ the QR scanner modal it owns).
+   Token-driven (--surface, --ink, --company, …) so light/dark
+   themes and accent colours inherit automatically.
+   Loaded by the attendance route after globals.css, so these
+   rules win over the legacy attendance blocks in globals.css.
+   Mobile-first: single column → 2-col layout ≥ 1100px.
+   ============================================================ */
+
+/* ---------- Page shell ---------- */
+.attendance-page {
+  display: grid;
+  gap: 1.1rem;
+  width: 100%;
+  min-width: 0;
+  max-width: 1400px;
+  margin-inline: auto;
+  overflow-x: hidden;
+  animation: attFadeUp 0.4s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@keyframes attFadeUp {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+.attendance-page *,
+.attendance-page *::before,
+.attendance-page *::after {
+  min-width: 0;
+}
+
+/* ---------- Header / hero ---------- */
+.attendance-page .att-header {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem 1.25rem;
+  overflow: hidden;
+  isolation: isolate;
+  padding: 1.35rem 1.5rem;
+  border-radius: 22px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background:
+    radial-gradient(120% 160% at 100% 0%, rgba(52, 211, 153, 0.35), transparent 55%),
+    radial-gradient(90% 140% at 0% 100%, rgba(255, 255, 255, 0.1), transparent 50%),
+    linear-gradient(135deg, #073b2b 0%, #086444 52%, #0a8a5a 100%);
+  box-shadow: 0 18px 40px -16px rgba(8, 100, 68, 0.55), 0 4px 14px rgba(8, 100, 68, 0.18);
+  color: #ffffff;
+}
+
+.attendance-page .att-header::before {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 5px;
+  background: linear-gradient(180deg, #34d399, #10b981);
+  z-index: 2;
+}
+
+.attendance-page .att-header::after {
+  content: "";
+  position: absolute;
+  top: -70%;
+  right: -8%;
+  width: 46%;
+  height: 240%;
+  background: radial-gradient(circle, rgba(52, 211, 153, 0.28), transparent 62%);
+  pointer-events: none;
+  z-index: 0;
+}
+
+.attendance-page .att-header > * {
+  position: relative;
+  z-index: 1;
+}
+
+.attendance-page .att-header-content {
+  display: grid;
+  align-content: start;
+  grid-auto-rows: min-content;
+  gap: 0.3rem;
+  flex: 1 1 16rem;
+  min-width: 0;
+}
+
+.attendance-page .att-header-badge {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  justify-self: start;
+  height: auto;
+  min-height: 0;
+  line-height: 1.25;
+  gap: 0.4rem;
+  width: fit-content;
+  padding: 0.3rem 0.7rem;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: rgba(255, 255, 255, 0.12);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  color: #a7f3d0;
+  font-size: 0.66rem;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+
+.attendance-page .att-header-title {
+  margin: 0.15rem 0 0;
+  font-size: clamp(1.45rem, 4.5vw, 1.9rem);
+  font-weight: 800;
+  line-height: 1.12;
+  letter-spacing: -0.03em;
+  color: #ffffff;
+  overflow-wrap: anywhere;
+}
+
+.attendance-page .att-header-sub {
+  margin: 0.25rem 0 0;
+  max-width: 34rem;
+  color: rgba(255, 255, 255, 0.82);
+  font-size: 0.88rem;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+
+.attendance-page .att-header .qr-display-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  width: fit-content;
+  margin-top: 0.8rem;
+  min-height: 2.6rem;
+  padding: 0.55rem 1rem;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  background: rgba(255, 255, 255, 0.14);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  color: #ffffff;
+  font-size: 0.82rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background var(--transition-fast), transform var(--transition-fast), border-color var(--transition-fast);
+}
+
+.attendance-page .att-header .qr-display-link:hover {
+  background: rgba(255, 255, 255, 0.24);
+  border-color: rgba(255, 255, 255, 0.45);
+  transform: translateY(-1px);
+}
+
+.attendance-page .att-header .qr-display-link:active { transform: scale(0.98); }
+
+.attendance-page .att-header .qr-display-link:focus-visible {
+  outline: 2px solid rgba(255, 255, 255, 0.9);
+  outline-offset: 2px;
+}
+
+/* Live clock card */
+.attendance-page .att-header-clock {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 0.1rem;
+  flex-shrink: 0;
+  padding: 0.8rem 1.05rem;
+  border-radius: 16px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: rgba(255, 255, 255, 0.13);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16);
+  color: #ffffff;
+  text-align: right;
+}
+
+.attendance-page .att-clock-top {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  color: rgba(255, 255, 255, 0.75);
+}
+
+.attendance-page .att-clock-live {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #34d399;
+  box-shadow: 0 0 0 3px rgba(52, 211, 153, 0.25);
+  animation: attLivePulse 1.8s ease-in-out infinite;
+}
+
+@keyframes attLivePulse {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.55; transform: scale(0.8); }
+}
+
+.attendance-page .clock-time {
+  font-size: 1.45rem;
+  font-weight: 800;
+  line-height: 1.1;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+  color: #ffffff;
+  white-space: nowrap;
+}
+
+.attendance-page .clock-label {
+  font-size: 0.66rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: rgba(255, 255, 255, 0.72);
+}
+
+.attendance-page .att-clock-date {
+  margin-top: 0.2rem;
+  font-size: 0.74rem;
+  font-weight: 600;
+  color: rgba(255, 255, 255, 0.85);
+  overflow-wrap: anywhere;
+}
+
+/* ---------- Layout ---------- */
+.attendance-page .att-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1.1rem;
+  align-items: start;
+  width: 100%;
+}
+
+.attendance-page .att-main,
+.attendance-page .att-aside {
+  display: grid;
+  gap: 1.1rem;
+  width: 100%;
+  min-width: 0;
+}
+
+@media (min-width: 1100px) {
+  .attendance-page .att-layout {
+    grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr);
+    gap: 1.25rem;
+  }
+
+  /* No all-staff aside (regular staff/intern view): lay the two cards
+     out side-by-side — My Attendance left, Office QR Codes right — so
+     the content aligns cleanly with the full-width header instead of
+     stretching in one narrow centered column. */
+  .attendance-page .att-layout:not(:has(> .att-aside)) {
+    grid-template-columns: minmax(0, 1fr);
+    max-width: none;
+    margin-inline: 0;
+    width: 100%;
+  }
+
+  .attendance-page .att-layout:not(:has(> .att-aside)) > .att-main {
+    grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr);
+    align-items: start;
+  }
+
+  .attendance-page .att-aside {
+    position: sticky;
+    top: calc(56px + 1rem);
+  }
+}
+
+/* ---------- Cards ---------- */
+.attendance-page .att-card {
+  width: 100%;
+  min-width: 0;
+  padding: 1.25rem;
+  border-radius: 20px;
+  border: 1px solid var(--line-light);
+  background:
+    radial-gradient(130% 120% at 100% 0%, var(--company-subtle), transparent 55%),
+    var(--surface);
+  box-shadow: var(--shadow-card);
+  transition: box-shadow var(--transition-base), border-color var(--transition-base);
+}
+
+.attendance-page .att-card:hover {
+  border-color: var(--line);
+  box-shadow: var(--shadow-md);
+}
+
+.attendance-page .att-card-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.5rem 0.75rem;
+  margin-bottom: 1rem;
+  padding-bottom: 0.85rem;
+  border-bottom: 1px solid var(--line-light);
+}
+
+.attendance-page .att-card-title {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  margin: 0;
+  font-size: 1.02rem;
+  font-weight: 750;
+  letter-spacing: -0.015em;
+  color: var(--ink);
+}
+
+.attendance-page .att-card-title svg {
+  box-sizing: content-box;
+  flex-shrink: 0;
+  padding: 0.42rem;
+  border-radius: 10px;
+  background: var(--company-subtle);
+  color: var(--company);
+}
+
+.attendance-page .att-card-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.28rem 0.7rem;
+  border-radius: 999px;
+  font-size: 0.66rem;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.attendance-page .att-card-badge.green {
+  background: var(--success-bg);
+  color: var(--success);
+}
+
+.attendance-page .att-card-badge.green::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--success);
+  box-shadow: 0 0 0 3px var(--success-bg);
+}
+
+.attendance-page .att-card-note {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  margin-top: 1rem;
+  padding-top: 0.85rem;
+  border-top: 1px solid var(--line-light);
+  color: var(--muted);
+  font-size: 0.76rem;
+  line-height: 1.45;
+}
+
+.attendance-page .att-card-note svg { flex-shrink: 0; color: var(--muted-light); }
+
+/* ---------- My attendance / scan panel ---------- */
+.attendance-page .scan-panel {
+  display: grid;
+  gap: 1rem;
+}
+
+.attendance-page .status-card {
+  position: relative;
+  overflow: hidden;
+  display: grid;
+  gap: 0.85rem;
+  padding: 1.1rem 1.15rem;
+  border-radius: 18px;
+  border: 1px solid var(--line-light);
+  background:
+    radial-gradient(120% 110% at 100% 0%, var(--company-subtle), transparent 58%),
+    var(--surface-2);
+}
+
+.attendance-page .status-card::before {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 4px;
+  background: linear-gradient(180deg, var(--company), var(--company-light));
+}
+
+.attendance-page .status-card-header {
+  display: flex;
+  align-items: center;
+  gap: 0.8rem;
+}
+
+.attendance-page .status-avatar {
+  width: 3.1rem;
+  height: 3.1rem;
+  flex-shrink: 0;
+  display: inline-grid;
+  place-items: center;
+  overflow: hidden;
+  border-radius: 16px;
+  background: linear-gradient(135deg, var(--company), var(--company-light));
+  color: #ffffff;
+  font-size: 0.95rem;
+  font-weight: 800;
+  letter-spacing: 0.01em;
+  box-shadow: 0 8px 18px -6px var(--company-glow);
+}
+
+.attendance-page .status-avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.attendance-page .status-info { flex: 1; min-width: 0; }
+
+.attendance-page .status-name {
+  margin: 0;
+  font-size: 1.05rem;
+  font-weight: 750;
+  letter-spacing: -0.015em;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
+.attendance-page .status-sub {
+  margin: 0.12rem 0 0;
+  font-size: 0.78rem;
+  font-weight: 550;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.attendance-page .status-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  width: fit-content;
+  max-width: 100%;
+  padding: 0.55rem 0.8rem;
+  border-radius: 12px;
+  border: 1px solid transparent;
+  font-size: 0.8rem;
+  font-weight: 650;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.attendance-page .status-badge svg { flex-shrink: 0; }
+
+.attendance-page .status-badge.status-complete {
+  background: var(--success-bg);
+  border-color: var(--success);
+  color: var(--success);
+}
+
+.attendance-page .status-badge.status-progress {
+  background: var(--warning-bg);
+  border-color: var(--warning);
+  color: var(--warning);
+}
+
+.attendance-page .status-badge.status-waiting {
+  background: var(--soft-blue);
+  border-color: #bfdbfe;
+  color: #1e40af;
+}
+
+/* Today's 4-step timeline inside the status card */
+.attendance-page .att-day-steps {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.45rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.attendance-page .att-day-step {
+  display: grid;
+  justify-items: center;
+  gap: 0.15rem;
+  padding: 0.55rem 0.3rem;
+  border-radius: 12px;
+  border: 1px solid var(--line-light);
+  background: var(--surface);
+  text-align: center;
+}
+
+.attendance-page .att-day-step-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--surface-3);
+  border: 2px solid var(--line);
+}
+
+.attendance-page .att-day-step.is-done .att-day-step-dot {
+  background: var(--success);
+  border-color: var(--success);
+  box-shadow: 0 0 0 3px var(--success-bg);
+}
+
+/* Per-step timing status (Early / Normal / Late) — dot + badge follow it,
+   so a late check-in no longer looks like a plain "done" green dot. */
+.attendance-page .att-day-step--early .att-day-step-dot {
+  background: var(--success);
+  border-color: var(--success);
+  box-shadow: 0 0 0 3px var(--success-bg);
+}
+
+.attendance-page .att-day-step--normal .att-day-step-dot {
+  background: var(--warning);
+  border-color: var(--warning);
+  box-shadow: 0 0 0 3px var(--warning-bg);
+}
+
+.attendance-page .att-day-step--late .att-day-step-dot {
+  background: var(--danger);
+  border-color: var(--danger);
+  box-shadow: 0 0 0 3px var(--danger-bg);
+}
+
+.attendance-page .att-day-step-status {
+  display: inline-flex;
+  align-items: center;
+  margin-top: 0.15rem;
+  padding: 0.1rem 0.45rem;
+  border-radius: 999px;
+  font-size: 0.56rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.attendance-page .att-day-step-status--early {
+  background: var(--success-bg);
+  color: var(--success);
+}
+
+.attendance-page .att-day-step-status--normal {
+  background: var(--warning-bg);
+  color: var(--warning);
+}
+
+.attendance-page .att-day-step-status--late {
+  background: var(--danger-bg);
+  color: var(--danger);
+}
+
+.attendance-page .att-day-step-label {
+  font-size: 0.6rem;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+
+.attendance-page .att-day-step-time {
+  font-size: 0.78rem;
+  font-weight: 750;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+
+.attendance-page .att-day-step:not(.is-done) .att-day-step-time { color: var(--muted-light); }
+
+/* Action buttons — big tactile tiles */
+.attendance-page .scanner-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.65rem;
+}
+
+.attendance-page .scanner-actions .btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.55rem;
+  width: 100%;
+  min-width: 0;
+  min-height: 3.4rem;
+  padding: 0.75rem 0.7rem;
+  border-radius: 16px;
+  border: 1.5px solid transparent;
+  font-size: 0.9rem;
+  font-weight: 750;
+  line-height: 1.25;
+  text-align: center;
+  overflow-wrap: break-word;
+  cursor: pointer;
+  transition: transform var(--transition-fast), box-shadow var(--transition-fast),
+    filter var(--transition-fast), background var(--transition-fast), border-color var(--transition-fast);
+}
+
+.attendance-page .scanner-actions .btn svg { flex-shrink: 0; }
+
+.attendance-page .scanner-actions .btn:focus-visible {
+  outline: 2px solid var(--company);
+  outline-offset: 2px;
+}
+
+.attendance-page .scanner-actions .btn:active:not(:disabled) { transform: scale(0.98); }
+
+.attendance-page .scanner-actions .btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+  box-shadow: none !important;
+  filter: grayscale(0.35);
+}
+
+.attendance-page .btn.quick-checkin {
+  background: linear-gradient(135deg, #047857 0%, #10b981 100%);
+  color: #ffffff;
+  box-shadow: 0 12px 26px -8px rgba(5, 150, 105, 0.55);
+}
+
+.attendance-page .btn.quick-checkin:hover:not(:disabled) {
+  transform: translateY(-2px);
+  box-shadow: 0 18px 34px -8px rgba(5, 150, 105, 0.6);
+  filter: brightness(1.05);
+}
+
+.attendance-page .btn.quick-checkout {
+  background: linear-gradient(135deg, #dc2626 0%, #f26b6b 100%);
+  color: #ffffff;
+  box-shadow: 0 12px 26px -8px rgba(220, 38, 38, 0.5);
+}
+
+.attendance-page .btn.quick-checkout:hover:not(:disabled) {
+  transform: translateY(-2px);
+  box-shadow: 0 18px 34px -8px rgba(220, 38, 38, 0.58);
+  filter: brightness(1.05);
+}
+
+/* Scan QR / Face / Gallery — full-width secondary row */
+.attendance-page .scanner-actions .btn:not(.quick-checkin):not(.quick-checkout) {
+  grid-column: 1 / -1;
+  background: var(--surface);
+  color: var(--company);
+  border-color: var(--line);
+  box-shadow: var(--shadow-sm);
+}
+
+.attendance-page .scanner-actions .btn:not(.quick-checkin):not(.quick-checkout):hover:not(:disabled) {
+  background: var(--soft);
+  border-color: #a8d5bd;
+  transform: translateY(-1px);
+  box-shadow: 0 10px 22px -8px rgba(8, 100, 68, 0.25);
+}
+
+/* Late warning */
+.attendance-page .late-warning {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  padding: 0.8rem 0.95rem;
+  border-radius: 14px;
+  border: 1px solid #fcd34d;
+  background: var(--warning-bg);
+}
+
+.attendance-page .late-warning-icon {
+  flex-shrink: 0;
+  width: 2.2rem;
+  height: 2.2rem;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--warning);
+  color: #ffffff;
+}
+
+.attendance-page .late-warning-title {
+  margin: 0;
+  font-size: 0.9rem;
+  font-weight: 750;
+  color: var(--warning);
+}
+
+.attendance-page .late-warning-sub {
+  margin: 0.1rem 0 0;
+  font-size: 0.78rem;
+  color: var(--warning);
+  opacity: 0.85;
+}
+
+/* Submitting / verifying state */
+.attendance-page .scan-status {
+  position: relative;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  gap: 0.85rem;
+  padding: 1rem 1.1rem;
+  border-radius: 16px;
+  border: 1px solid var(--line-light);
+  background:
+    radial-gradient(120% 110% at 100% 0%, var(--company-subtle), transparent 60%),
+    var(--surface-2);
+  box-shadow: var(--shadow-sm);
+  animation: attFadeUp 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.attendance-page .scan-spinner {
+  flex-shrink: 0;
+  width: 2.3rem;
+  height: 2.3rem;
+  border-radius: 50%;
+  background: conic-gradient(from 90deg, transparent 0deg, var(--company) 160deg, var(--company-light) 300deg, transparent 360deg);
+  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 3.5px), #000 calc(100% - 3.5px));
+  mask: radial-gradient(farthest-side, transparent calc(100% - 3.5px), #000 calc(100% - 3.5px));
+  animation: attSpin 0.9s linear infinite;
+}
+
+@keyframes attSpin { to { transform: rotate(360deg); } }
+
+.attendance-page .scan-status > div:nth-child(2) { flex: 1; min-width: 0; }
+
+.attendance-page .scan-status-title {
+  margin: 0;
+  font-size: 0.92rem;
+  font-weight: 750;
+  color: var(--ink);
+}
+
+.attendance-page .scan-status-sub {
+  margin: 0.12rem 0 0;
+  font-size: 0.78rem;
+  color: var(--muted);
+}
+
+.attendance-page .scan-status-bar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 3px;
+  background: var(--surface-3);
+  overflow: hidden;
+}
+
+.attendance-page .scan-status-bar > span {
+  position: absolute;
+  top: 0;
+  left: -40%;
+  width: 40%;
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--company), var(--company-light));
+  animation: attStatusBar 1.25s cubic-bezier(0.65, 0, 0.35, 1) infinite;
+}
+
+@keyframes attStatusBar {
+  0% { left: -40%; }
+  100% { left: 100%; }
+}
+
+/* ---------- QR codes panel ---------- */
+.attendance-page .qr-card {
+  display: grid;
+  gap: 0.9rem;
+  padding: 0;
+  border: none;
+  background: transparent;
+  box-shadow: none;
+  text-align: initial;
+}
+
+.attendance-page .att-qr-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.85rem;
+}
+
+.attendance-page .att-qr-tile {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.55rem;
+  padding: 1rem 0.75rem 0.9rem;
+  border-radius: 18px;
+  border: 1px solid var(--line-light);
+  background: var(--surface-2);
+  overflow: hidden;
+  transition: border-color var(--transition-fast), box-shadow var(--transition-fast), transform var(--transition-fast);
+}
+
+.attendance-page .att-qr-tile::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 4px;
+}
+
+.attendance-page .att-qr-tile--in::before { background: linear-gradient(90deg, #059669, #34d399); }
+.attendance-page .att-qr-tile--out::before { background: linear-gradient(90deg, #dc2626, #f87171); }
+
+.attendance-page .att-qr-tile:hover {
+  border-color: var(--line);
+  box-shadow: var(--shadow-md);
+  transform: translateY(-2px);
+}
+
+.attendance-page .att-qr-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.3rem 0.75rem;
+  border-radius: 999px;
+  font-size: 0.68rem;
+  font-weight: 800;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.attendance-page .att-qr-tile--in .att-qr-badge {
+  background: var(--success-bg);
+  color: var(--success);
+}
+
+.attendance-page .att-qr-tile--out .att-qr-badge {
+  background: var(--danger-bg);
+  color: var(--danger);
+}
+
+.attendance-page .att-qr-frame {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  max-width: 168px;
+  aspect-ratio: 1 / 1;
+  padding: 0.6rem;
+  border-radius: 14px;
+  border: 1px solid var(--line-light);
+  background: #ffffff;
+  box-shadow: 0 8px 22px -8px rgba(6, 37, 27, 0.18);
+}
+
+.attendance-page .att-qr-frame img {
+  width: 100%;
+  height: 100%;
+  max-width: 100%;
+  object-fit: contain;
+  border-radius: 8px;
+}
+
+.attendance-page .att-qr-loading {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+  border-radius: 8px;
+  border: 1.5px dashed var(--line);
+  color: var(--muted-light);
+  font-size: 0.74rem;
+  font-weight: 600;
+  text-align: center;
+  padding: 0.5rem;
+}
+
+.attendance-page .att-qr-caption {
+  margin: 0;
+  font-size: 0.76rem;
+  font-weight: 650;
+  color: var(--muted);
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+.attendance-page .qr-download-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  min-height: 2.5rem;
+  margin-top: 0.15rem;
+  padding: 0.5rem 0.95rem;
+  border-radius: 999px;
+  border: 1.5px solid var(--line);
+  background: var(--surface);
+  color: var(--company);
+  font-size: 0.78rem;
+  font-weight: 750;
+  cursor: pointer;
+  transition: background var(--transition-fast), border-color var(--transition-fast),
+    transform var(--transition-fast), box-shadow var(--transition-fast);
+}
+
+.attendance-page .qr-download-btn:hover:not(:disabled) {
+  background: var(--soft);
+  border-color: #a8d5bd;
+  transform: translateY(-1px);
+  box-shadow: 0 8px 18px -6px rgba(8, 100, 68, 0.3);
+}
+
+.attendance-page .qr-download-btn:disabled { opacity: 0.55; cursor: not-allowed; }
+
+.attendance-page .qr-download-btn:focus-visible,
+.attendance-page .qr-download-both-btn:focus-visible {
+  outline: 2px solid var(--company);
+  outline-offset: 2px;
+}
+
+.attendance-page .qr-card-footer {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 0.5rem 0.75rem;
+  color: var(--muted);
+  font-size: 0.78rem;
+  font-weight: 600;
+  text-align: center;
+}
+
+.attendance-page .qr-card-footer svg { flex-shrink: 0; }
+
+.attendance-page .qr-download-both-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  min-height: 2.6rem;
+  padding: 0.55rem 1.1rem;
+  border: none;
+  border-radius: 999px;
+  background: linear-gradient(135deg, var(--company), var(--company-light));
+  color: #ffffff;
+  font-size: 0.8rem;
+  font-weight: 750;
+  cursor: pointer;
+  box-shadow: 0 10px 22px -8px var(--company-glow);
+  transition: transform var(--transition-fast), filter var(--transition-fast), box-shadow var(--transition-fast);
+}
+
+.attendance-page .qr-download-both-btn:hover:not(:disabled) {
+  transform: translateY(-1px);
+  filter: brightness(1.06);
+  box-shadow: 0 14px 28px -8px var(--company-glow);
+}
+
+.attendance-page .qr-download-both-btn:active:not(:disabled) { transform: scale(0.98); }
+
+.attendance-page .qr-download-both-btn:disabled { opacity: 0.55; cursor: not-allowed; box-shadow: none; }
+
+.attendance-page .qr-card .alert-box {
+  margin-top: 0;
+  border-radius: 12px;
+  padding: 0.7rem 0.9rem;
+  font-size: 0.82rem;
+  font-weight: 600;
+}
+
+/* ---------- Today attendance list ---------- */
+.attendance-page .today-list-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+}
+
+.attendance-page .today-list-header {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+}
+
+.attendance-page .today-list-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  min-width: 0;
+}
+
+.attendance-page .today-list-icon {
+  flex-shrink: 0;
+  width: 2.5rem;
+  height: 2.5rem;
+  display: inline-grid;
+  place-items: center;
+  border-radius: 13px;
+  background: linear-gradient(135deg, var(--company), var(--company-light));
+  color: #ffffff;
+  box-shadow: 0 8px 18px -6px var(--company-glow);
+}
+
+.attendance-page .today-list-heading { min-width: 0; }
+
+.attendance-page .today-list-title {
+  margin: 0;
+  font-size: 1.02rem;
+  font-weight: 750;
+  letter-spacing: -0.015em;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
+.attendance-page .today-list-sub {
+  margin: 0.12rem 0 0;
+  font-size: 0.76rem;
+  font-weight: 550;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+/* Status filter chips — grid on desktop, scroll rail on phones */
+.attendance-page .today-list-stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.5rem;
+}
+
+.attendance-page .stat-chip {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-rows: auto auto;
+  column-gap: 0.5rem;
+  align-items: center;
+  min-width: 0;
+  padding: 0.65rem 0.75rem;
+  border-radius: 14px;
+  border: 1px solid var(--line-light);
+  background: var(--surface-2);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color var(--transition-fast), box-shadow var(--transition-fast), transform var(--transition-fast);
+}
+
+.attendance-page .stat-chip:hover {
+  transform: translateY(-1px);
+  box-shadow: var(--shadow-sm);
+  border-color: var(--line);
+}
+
+.attendance-page .stat-chip:focus-visible {
+  outline: 2px solid var(--company);
+  outline-offset: 2px;
+}
+
+.attendance-page .stat-chip.is-active {
+  border-color: var(--company);
+  box-shadow: 0 0 0 1px var(--company) inset, var(--shadow-sm);
+}
+
+.attendance-page .stat-chip .stat-dot {
+  grid-row: 1 / span 2;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.attendance-page .stat-chip .stat-value {
+  font-size: 1.15rem;
+  font-weight: 800;
+  line-height: 1.1;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+}
+
+.attendance-page .stat-chip .stat-label {
+  font-size: 0.6rem;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.attendance-page .stat-chip.stat-present { background: #f0fdf4; border-color: #bbf7d0; }
+.attendance-page .stat-chip.stat-present .stat-dot { background: var(--success); }
+.attendance-page .stat-chip.stat-late { background: #fffbeb; border-color: #fde68a; }
+.attendance-page .stat-chip.stat-late .stat-dot { background: var(--warning); }
+.attendance-page .stat-chip.stat-absent { background: #fef2f2; border-color: #fecaca; }
+.attendance-page .stat-chip.stat-absent .stat-dot { background: var(--danger); }
+.attendance-page .stat-chip.stat-joined { background: #f0f9ff; border-color: #bae6fd; }
+.attendance-page .stat-chip.stat-joined .stat-dot { background: #0891b2; }
+.attendance-page .stat-chip.stat-permission { background: #eff6ff; border-color: #bfdbfe; }
+.attendance-page .stat-chip.stat-permission .stat-dot { background: #2563eb; }
+.attendance-page .stat-chip.stat-incomplete { background: #fffbeb; border-color: #fde68a; }
+.attendance-page .stat-chip.stat-incomplete .stat-dot { background: #d97706; }
+
+.attendance-page .today-list-filterbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.55rem 0.7rem;
+  border-radius: 12px;
+  border: 1px solid var(--line-light);
+  background: var(--company-subtle);
+}
+
+.attendance-page .today-list-filterbar-text {
+  font-size: 0.78rem;
+  font-weight: 750;
+  color: var(--company-dark);
+}
+
+.attendance-page .today-list-filterbar-clear {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  min-height: 2rem;
+  padding: 0.3rem 0.7rem;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 0.74rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background var(--transition-fast), color var(--transition-fast), border-color var(--transition-fast);
+}
+
+.attendance-page .today-list-filterbar-clear:hover {
+  background: var(--soft);
+  border-color: #a8d5bd;
+  color: var(--company);
+}
+
+/* Staff rows */
+.attendance-page .today-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  max-height: none;
+}
+
+.attendance-page .today-list-item {
+  position: relative;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+  padding: 0.85rem 0.9rem;
+  border-radius: 16px;
+  border: 1px solid var(--line-light);
+  background: var(--surface);
+  transition: border-color var(--transition-fast), box-shadow var(--transition-fast), transform var(--transition-fast);
+}
+
+.attendance-page .today-list-item::before {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 4px;
+  background: var(--muted-light);
+}
+
+.attendance-page .today-list-item.present::before { background: var(--success); }
+.attendance-page .today-list-item.late::before { background: var(--warning); }
+.attendance-page .today-list-item.absent::before { background: var(--danger); }
+.attendance-page .today-list-item.on-leave::before,
+.attendance-page .today-list-item.permission::before { background: #2563eb; }
+.attendance-page .today-list-item.joined-event::before { background: #0891b2; }
+.attendance-page .today-list-item.incomplete::before { background: var(--warning); }
+.attendance-page .today-list-item.day-off::before { background: var(--muted-light); }
+
+.attendance-page .today-list-item:hover {
+  border-color: var(--line);
+  box-shadow: var(--shadow-md);
+  transform: translateY(-1px);
+}
+
+.attendance-page .today-list-item.is-me {
+  border-color: var(--company);
+  background:
+    radial-gradient(120% 110% at 100% 0%, var(--company-subtle), transparent 60%),
+    var(--surface);
+  box-shadow: 0 0 0 1px var(--company) inset, var(--shadow-sm);
+}
+
+.attendance-page .today-list-item.is-me::before {
+  background: linear-gradient(180deg, var(--company), var(--company-light));
+}
+
+.attendance-page .today-item-top {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+}
+
+.attendance-page .staff-avatar-wrap { flex-shrink: 0; display: flex; }
+
+.attendance-page .staff-avatar {
+  width: 2.5rem;
+  height: 2.5rem;
+  display: inline-grid;
+  place-items: center;
+  overflow: hidden;
+  border-radius: 13px;
+  background: linear-gradient(135deg, var(--company), var(--company-light));
+  color: #ffffff;
+  font-size: 0.78rem;
+  font-weight: 800;
+  flex-shrink: 0;
+}
+
+.attendance-page .staff-avatar.staff-avatar-photo {
+  object-fit: cover;
+  border: 2px solid var(--surface);
+  box-shadow: 0 0 0 1px var(--line);
+}
+
+.attendance-page .staff-info { flex: 1; min-width: 0; }
+
+.attendance-page .staff-name {
+  margin: 0;
+  font-size: 0.9rem;
+  font-weight: 700;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
+.attendance-page .today-list-you {
+  display: inline-flex;
+  align-items: center;
+  margin-left: 0.45rem;
+  padding: 0.08rem 0.5rem;
+  border-radius: 999px;
+  background: var(--company);
+  color: #ffffff;
+  font-size: 0.58rem;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  vertical-align: middle;
+  white-space: nowrap;
+}
+
+.attendance-page .staff-dept {
+  margin: 0.1rem 0 0;
+  font-size: 0.74rem;
+  font-weight: 550;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.attendance-page .status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  flex-shrink: 0;
+  padding: 0.3rem 0.7rem;
+  border-radius: 999px;
+  font-size: 0.68rem;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  text-transform: capitalize;
+  white-space: nowrap;
+}
+
+.attendance-page .status-pill::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+  flex-shrink: 0;
+}
+
+.attendance-page .status-pill.present { background: var(--success-bg); color: var(--success); }
+.attendance-page .status-pill.late { background: var(--warning-bg); color: var(--warning); }
+.attendance-page .status-pill.absent { background: var(--danger-bg); color: var(--danger); }
+.attendance-page .status-pill.on-leave,
+.attendance-page .status-pill.permission { background: var(--soft-blue); color: #1e40af; }
+.attendance-page .status-pill.joined-event { background: #e0f2fe; color: #075985; }
+.attendance-page .status-pill.incomplete { background: var(--warning-bg); color: var(--warning); }
+.attendance-page .status-pill.day-off { background: var(--surface-3); color: var(--muted); }
+
+/* Per-staff timeline */
+.attendance-page .today-item-timeline {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.45rem;
+  padding-left: 3.15rem;
+}
+
+.attendance-page .timeline-slot {
+  display: flex;
+  flex-direction: column;
+  gap: 0.08rem;
+  min-width: 0;
+  padding: 0.45rem 0.55rem;
+  border-radius: 11px;
+  border: 1px solid var(--line-light);
+  background: var(--surface-2);
+}
+
+.attendance-page .timeline-slot.filled {
+  background: #f0fdf4;
+  border-color: #bbf7d0;
+}
+
+.attendance-page .timeline-label {
+  font-size: 0.58rem;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.attendance-page .timeline-slot.filled .timeline-label { color: #15803d; }
+
+.attendance-page .timeline-time {
+  font-size: 0.8rem;
+  font-weight: 750;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.attendance-page .timeline-slot.empty .timeline-time {
+  color: var(--muted-light);
+  font-weight: 600;
+}
+
+.attendance-page .timeline-timing {
+  align-self: flex-start;
+  margin-top: 0.15rem;
+  padding: 0.08rem 0.42rem;
+  border-radius: 999px;
+  font-size: 0.56rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.attendance-page .timeline-timing--early { background: var(--success-bg); color: var(--success); }
+.attendance-page .timeline-timing--normal { background: var(--warning-bg); color: var(--warning); }
+.attendance-page .timeline-timing--late { background: var(--danger-bg); color: var(--danger); }
+
+.attendance-page .today-list-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.55rem;
+  padding: 2.25rem 1rem;
+  border-radius: 16px;
+  border: 1.5px dashed var(--line);
+  background: var(--surface-2);
+  text-align: center;
+  color: var(--muted);
+}
+
+.attendance-page .today-list-empty svg { color: var(--muted-light); }
+
+.attendance-page .today-list-empty p {
+  margin: 0;
+  font-size: 0.88rem;
+  font-weight: 650;
+  color: var(--ink);
+}
+
+.attendance-page .today-list-footer {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding-top: 0.8rem;
+  border-top: 1px solid var(--line-light);
+}
+
+.attendance-page .today-list-footer .live-dot {
+  width: 8px;
+  height: 8px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background: #22c55e;
+  box-shadow: 0 0 0 3px rgba(34, 197, 94, 0.18);
+  animation: attLivePulse 1.8s ease-in-out infinite;
+}
+
+.attendance-page .today-list-footer .muted {
+  margin: 0;
+  font-size: 0.74rem;
+  font-weight: 650;
+  color: var(--muted);
+}
+
+/* ---------- QR scanner modal (sibling of .attendance-page) ---------- */
+.qr-scanner-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 500;
+  display: grid;
+  place-items: center;
+  padding: 1rem;
+}
+
+.qr-scanner-backdrop {
+  position: absolute;
+  inset: 0;
+  border: none;
+  background: rgba(5, 20, 16, 0.72);
+  backdrop-filter: blur(5px);
+  -webkit-backdrop-filter: blur(5px);
+  cursor: pointer;
+}
+
+.qr-scanner-dialog {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  gap: 0.9rem;
+  width: min(94vw, 500px);
+  max-height: calc(100dvh - 2rem);
+  overflow-y: auto;
+  padding: 1.1rem;
+  border-radius: 22px;
+  border: 1px solid var(--line-light);
+  background: var(--surface);
+  box-shadow: 0 32px 80px -20px rgba(6, 37, 27, 0.5);
+  animation: attFadeUp 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.qr-scanner-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.qr-scanner-kicker {
+  margin: 0;
+  color: var(--company);
+  font-size: 0.66rem;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.qr-scanner-title {
+  margin: 0.2rem 0 0;
+  font-size: 1.12rem;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  color: var(--ink);
+}
+
+.qr-scanner-close {
+  flex-shrink: 0;
+  width: 2.6rem;
+  height: 2.6rem;
+  display: grid;
+  place-items: center;
+  border-radius: 12px;
+  border: 1px solid var(--line-light);
+  background: var(--surface-2);
+  color: var(--ink);
+  cursor: pointer;
+  transition: background var(--transition-fast), transform var(--transition-fast);
+}
+
+.qr-scanner-close:hover { background: var(--surface-3); }
+.qr-scanner-close:active { transform: scale(0.95); }
+
+.qr-scanner-video-frame {
+  position: relative;
+  overflow: hidden;
+  border-radius: 18px;
+  border: 1px solid var(--line);
+  background: #0f1e1a;
+  aspect-ratio: 4 / 3;
+}
+
+.qr-scanner-video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.qr-scanner-reticle {
+  position: absolute;
+  inset: 16%;
+  border-radius: 18px;
+  pointer-events: none;
+  box-shadow: 0 0 0 999px rgba(0, 0, 0, 0.28);
+  background:
+    linear-gradient(#34d399, #34d399) top left / 34px 4px no-repeat,
+    linear-gradient(#34d399, #34d399) top left / 4px 34px no-repeat,
+    linear-gradient(#34d399, #34d399) top right / 34px 4px no-repeat,
+    linear-gradient(#34d399, #34d399) top right / 4px 34px no-repeat,
+    linear-gradient(#34d399, #34d399) bottom left / 34px 4px no-repeat,
+    linear-gradient(#34d399, #34d399) bottom left / 4px 34px no-repeat,
+    linear-gradient(#34d399, #34d399) bottom right / 34px 4px no-repeat,
+    linear-gradient(#34d399, #34d399) bottom right / 4px 34px no-repeat;
+}
+
+.qr-scanner-scanline {
+  position: absolute;
+  left: 8%;
+  right: 8%;
+  top: 12%;
+  height: 3px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, transparent, #34d399, transparent);
+  box-shadow: 0 0 14px rgba(52, 211, 153, 0.9);
+  animation: attScanLine 2.2s ease-in-out infinite;
+}
+
+@keyframes attScanLine {
+  0%, 100% { top: 12%; opacity: 0.4; }
+  50% { top: 84%; opacity: 1; }
+}
+
+.qr-scanner-canvas { display: none; }
+
+.qr-scanner-status {
+  margin: 0;
+  text-align: center;
+  font-size: 0.88rem;
+  font-weight: 650;
+  color: var(--muted);
+}
+
+.qr-scanner-dialog .alert-box {
+  margin-top: 0;
+  border-radius: 12px;
+  padding: 0.75rem 0.9rem;
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+.qr-scanner-cancel {
+  width: 100%;
+  min-height: 3rem;
+}
+
+/* ---------- Dark theme ---------- */
+:root[data-theme="dark"] .attendance-page .att-header {
+  background:
+    radial-gradient(120% 160% at 100% 0%, rgba(52, 211, 153, 0.22), transparent 55%),
+    linear-gradient(135deg, #052a1f 0%, #0a3d2e 52%, #0d4f3a 100%);
+  border-color: var(--line);
+  box-shadow: 0 18px 40px -16px rgba(0, 0, 0, 0.65);
+}
+
+:root[data-theme="dark"] .attendance-page .att-card,
+:root[data-theme="dark"] .attendance-page .today-list-item {
+  background-color: var(--surface) !important;
+  border-color: var(--line) !important;
+}
+
+:root[data-theme="dark"] .attendance-page .status-card,
+:root[data-theme="dark"] .attendance-page .att-qr-tile,
+:root[data-theme="dark"] .attendance-page .scan-status {
+  background:
+    radial-gradient(120% 110% at 100% 0%, var(--company-subtle), transparent 58%),
+    var(--surface-2) !important;
+  border-color: var(--line) !important;
+}
+
+:root[data-theme="dark"] .attendance-page .att-day-step,
+:root[data-theme="dark"] .attendance-page .timeline-slot {
+  background: var(--surface) !important;
+  border-color: var(--line) !important;
+}
+
+:root[data-theme="dark"] .attendance-page .timeline-slot.filled {
+  background: rgba(5, 150, 105, 0.16) !important;
+  border-color: rgba(52, 196, 138, 0.35) !important;
+}
+
+:root[data-theme="dark"] .attendance-page .timeline-slot.filled .timeline-label { color: #6ee7b7; }
+
+:root[data-theme="dark"] .attendance-page .stat-chip.stat-present { background: rgba(5, 150, 105, 0.16) !important; border-color: rgba(52, 196, 138, 0.35) !important; }
+:root[data-theme="dark"] .attendance-page .stat-chip.stat-late,
+:root[data-theme="dark"] .attendance-page .stat-chip.stat-incomplete { background: rgba(217, 119, 6, 0.16) !important; border-color: rgba(240, 169, 58, 0.35) !important; }
+:root[data-theme="dark"] .attendance-page .stat-chip.stat-absent { background: rgba(220, 38, 38, 0.16) !important; border-color: rgba(242, 107, 107, 0.35) !important; }
+:root[data-theme="dark"] .attendance-page .stat-chip.stat-joined { background: rgba(8, 145, 178, 0.16) !important; border-color: rgba(56, 189, 248, 0.35) !important; }
+:root[data-theme="dark"] .attendance-page .stat-chip.stat-permission { background: rgba(37, 99, 235, 0.16) !important; border-color: rgba(96, 165, 250, 0.35) !important; }
+
+:root[data-theme="dark"] .attendance-page .status-pill.present { background: rgba(5, 150, 105, 0.22) !important; color: #6ee7b7 !important; }
+:root[data-theme="dark"] .attendance-page .status-pill.late,
+:root[data-theme="dark"] .attendance-page .status-pill.incomplete { background: rgba(217, 119, 6, 0.22) !important; color: #fcd28a !important; }
+:root[data-theme="dark"] .attendance-page .status-pill.absent { background: rgba(220, 38, 38, 0.22) !important; color: #fca5a5 !important; }
+:root[data-theme="dark"] .attendance-page .status-pill.on-leave,
+:root[data-theme="dark"] .attendance-page .status-pill.permission { background: rgba(37, 99, 235, 0.24) !important; color: #93c5fd !important; }
+:root[data-theme="dark"] .attendance-page .status-pill.joined-event { background: rgba(8, 145, 178, 0.22) !important; color: #7dd3fc !important; }
+
+:root[data-theme="dark"] .attendance-page .status-badge.status-waiting {
+  background: rgba(37, 99, 235, 0.24) !important;
+  border-color: rgba(96, 165, 250, 0.4) !important;
+  color: #93c5fd !important;
+}
+
+:root[data-theme="dark"] .attendance-page .today-list-item.is-me {
+  background:
+    radial-gradient(120% 110% at 100% 0%, var(--company-subtle), transparent 60%),
+    var(--surface) !important;
+  border-color: var(--company) !important;
+}
+
+:root[data-theme="dark"] .attendance-page .today-list-you {
+  background: var(--company) !important;
+  color: #06301f !important;
+}
+
+:root[data-theme="dark"] .attendance-page .today-list-filterbar-text { color: var(--company-light) !important; }
+
+/* ---------- Responsive ---------- */
+@media (max-width: 900px) {
+  .attendance-page .att-card { padding: 1.1rem; }
+  .attendance-page .today-item-timeline { padding-left: 0; }
+}
+
+@media (max-width: 768px) {
+  .attendance-page { gap: 0.9rem; }
+
+  /* Compact mobile hero: badge → title → subtitle → one-row clock bar.
+     No stretched pill, no empty gap, no tall wrapped clock card. */
+  .attendance-page .att-header {
+    flex-direction: column;
+    flex-wrap: nowrap;
+    align-items: stretch;
+    gap: 0.75rem;
+    padding: 1rem 1.1rem;
+    border-radius: 18px;
+  }
+
+  .attendance-page .att-header-content {
+    flex: none;
+    width: 100%;
+    gap: 0.15rem;
+  }
+
+  .attendance-page .att-header-badge {
+    padding: 0.32rem 0.65rem;
+    font-size: 0.62rem;
+    line-height: 1.2;
+  }
+
+  .attendance-page .att-header-title {
+    margin-top: 0.35rem;
+    font-size: 1.35rem;
+    line-height: 1.15;
+  }
+
+  .attendance-page .att-header-sub {
+    margin-top: 0.15rem;
+    font-size: 0.82rem;
+    line-height: 1.45;
+  }
+
+  .attendance-page .att-header .qr-display-link {
+    margin-top: 0.6rem;
+    min-height: 2.4rem;
+  }
+
+  /* Single-row clock bar: time + live label on the left, date on the right */
+  .attendance-page .att-header-clock {
+    flex-direction: row;
+    align-items: center;
+    flex-wrap: nowrap;
+    width: 100%;
+    gap: 0.5rem;
+    padding: 0.55rem 0.8rem;
+    border-radius: 12px;
+    text-align: left;
+  }
+
+  .attendance-page .clock-time { order: 1; font-size: 1.05rem; }
+  .attendance-page .att-clock-top { order: 2; }
+  .attendance-page .clock-label { order: 3; }
+  .attendance-page .att-clock-date {
+    order: 4;
+    margin-top: 0;
+    margin-left: auto;
+    font-size: 0.72rem;
+    white-space: nowrap;
+  }
+
+  .attendance-page .att-card {
+    padding: 1rem;
+    border-radius: 18px;
+  }
+
+  .attendance-page .att-card:hover,
+  .attendance-page .today-list-item:hover,
+  .attendance-page .att-qr-tile:hover { transform: none; }
+
+  /* Status chips wrap into a 3×2 grid — every status is visible at once,
+     no horizontal swipe/scroll needed (the rail fought the page's
+     vertical scroll and hid chips off-screen). */
+  .attendance-page .today-list-stats {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0.5rem;
+    overflow: visible;
+  }
+
+  .attendance-page .stat-chip {
+    min-width: 0;
+    min-height: 3.4rem;
+  }
+
+  /* Scanner modal → bottom sheet */
+  .qr-scanner-modal {
+    align-items: flex-end;
+    padding: 0;
+  }
+
+  .qr-scanner-dialog {
+    width: 100%;
+    max-height: 92dvh;
+    border-radius: 24px 24px 0 0;
+    padding: 1.1rem 1rem calc(1.1rem + env(safe-area-inset-bottom));
+    animation: attSheetIn 0.32s cubic-bezier(0.16, 1, 0.3, 1);
+  }
+}
+
+@keyframes attSheetIn {
+  from { opacity: 0; transform: translateY(36px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@media (max-width: 640px) {
+  .attendance-page .att-header-sub { font-size: 0.82rem; }
+
+  .attendance-page .att-card-header { margin-bottom: 0.85rem; }
+
+  .attendance-page .status-card { padding: 0.95rem; }
+
+  .attendance-page .status-avatar {
+    width: 2.7rem;
+    height: 2.7rem;
+    border-radius: 14px;
+    font-size: 0.85rem;
+  }
+
+  .attendance-page .status-name { font-size: 0.98rem; }
+
+  .attendance-page .scanner-actions .btn {
+    min-height: 3.4rem;
+    font-size: 0.88rem;
+  }
+
+  .attendance-page .att-qr-grid { gap: 0.65rem; }
+
+  .attendance-page .att-qr-tile { padding: 0.85rem 0.55rem 0.8rem; }
+
+  .attendance-page .att-qr-frame { max-width: 140px; padding: 0.5rem; }
+
+  .attendance-page .today-item-timeline {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .attendance-page .today-list-item { padding: 0.8rem; }
+}
+
+@media (max-width: 480px) {
+  .attendance-page .att-header { padding: 0.9rem 1rem; }
+
+  .attendance-page .att-header-clock { flex-wrap: wrap; row-gap: 0.2rem; }
+  .attendance-page .clock-time { font-size: 1rem; }
+  .attendance-page .att-clock-date { margin-left: auto; }
+
+  .attendance-page .att-card { padding: 0.9rem; border-radius: 16px; }
+
+  .attendance-page .att-day-steps { gap: 0.35rem; }
+
+  .attendance-page .att-day-step { padding: 0.5rem 0.2rem; }
+
+  .attendance-page .att-day-step-time { font-size: 0.72rem; }
+
+  .attendance-page .qr-download-btn { width: 100%; }
+
+  /* "Download both" stays a centered pill — not stretched edge-to-edge */
+  .attendance-page .qr-download-both-btn {
+    width: auto;
+    min-width: min(16rem, 100%);
+    max-width: 100%;
+    align-self: center;
+    min-height: 2.75rem;
+    padding: 0.6rem 1.4rem;
+    font-size: 0.85rem;
+  }
+
+  .attendance-page .qr-card-footer { flex-direction: column; align-items: center; }
+  .attendance-page .qr-card-footer > span { display: inline-flex; align-items: center; justify-content: center; gap: 0.4rem; }
+}
+
+@media (max-width: 380px) {
+  .attendance-page .today-list-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+
+  .attendance-page .scanner-actions { grid-template-columns: 1fr; }
+
+  .attendance-page .att-qr-grid { grid-template-columns: 1fr; }
+
+  .attendance-page .att-qr-frame { max-width: 170px; }
+
+  .attendance-page .today-item-top { flex-wrap: wrap; }
+
+  .attendance-page .status-pill { margin-left: 3.15rem; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .attendance-page,
+  .attendance-page .scan-status,
+  .qr-scanner-dialog { animation: none; }
+
+  .attendance-page .att-clock-live,
+  .attendance-page .today-list-footer .live-dot,
+  .attendance-page .scan-spinner,
+  .attendance-page .scan-status-bar > span,
+  .qr-scanner-scanline { animation: none; }
+
+  .attendance-page .att-card,
+  .attendance-page .today-list-item,
+  .attendance-page .att-qr-tile,
+  .attendance-page .scanner-actions .btn { transition: none; }
+
+  .attendance-page .att-card:hover,
+  .attendance-page .today-list-item:hover,
+  .attendance-page .att-qr-tile:hover,
+  .attendance-page .btn.quick-checkin:hover:not(:disabled),
+  .attendance-page .btn.quick-checkout:hover:not(:disabled) { transform: none; }
+}

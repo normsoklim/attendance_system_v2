@@ -2,7 +2,7 @@
 
 "use client";
 
-import { Volume2, Clock, QrCode, CheckCircle2, Camera, ImageUp, X, Monitor, CalendarDays, Users, ScanFace, LogOut, ChevronDown, ChevronUp } from "lucide-react";
+import { Volume2, Clock, QrCode, CheckCircle2, Camera, ImageUp, X, Monitor, CalendarDays, Users, ScanFace, LogOut, Download } from "lucide-react";
 import Image from "next/image";
 import jsQR from "jsqr";
 import QRCode from "qrcode";
@@ -11,7 +11,7 @@ import type { ChangeEvent } from "react";
 import { useRouter } from "next/navigation";
 import { getEventTimingStatus, getLateMinutes, getStaffInitials, getStatusForCheckIn, isDayOff as isDayOffDate, WORK_RULES } from "@/server/modules/attendance/utils/attendanceData";
 import { ATTENDANCE_LOCATIONS, getNearestAttendanceLocation } from "@/server/modules/attendance/utils/attendanceLocations";
-import type { AttendanceAction, AttendanceLocation, AttendanceSnapshot, SessionUser } from "@/shared/types";
+import type { AttendanceAction, AttendanceLocation, AttendanceRecord, AttendanceSnapshot, AttendanceStatus, SessionUser } from "@/shared/types";
 import { dialog } from "@/components/common/dialog-manager";
 import { requiresAttendanceReason } from "@/server/modules/attendance/utils/attendanceReason";
 import { promptAttendanceReason } from "@/features/attendance/utils/promptAttendanceReason";
@@ -182,6 +182,35 @@ function statusClass(status: string) {
   return status.replace(/[\s_]+/g, "-");
 }
 
+// Server event type -> the AttendanceRecord field it fills. Used for the
+// optimistic Today Attendance update right after a successful scan.
+const EVENT_TYPE_FIELD: Record<string, AttendanceAction> = {
+  MORNING_IN: "morningIn",
+  LUNCH_OUT: "lunchOut",
+  AFTERNOON_IN: "afternoonIn",
+  END_OF_DAY_OUT: "endOut",
+};
+
+// Normalises a server `scannedAt` (ISO string, "HH:MM:SS" or a locale time
+// string) to the "HH:MM:SS" shape stored on AttendanceRecord times.
+function formatScannedTime(value?: string | null): string {
+  if (!value) {
+    return new Date().toLocaleTimeString("en-GB", {
+      timeZone: "Asia/Phnom_Penh", hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false,
+    });
+  }
+  if (value.includes("T")) {
+    const parsed = new Date(value);
+    if (!Number.isNaN(parsed.getTime())) {
+      return parsed.toLocaleTimeString("en-GB", {
+        timeZone: "Asia/Phnom_Penh", hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false,
+      });
+    }
+  }
+  const match = value.match(/(\d{1,2}:\d{2}(?::\d{2})?)/);
+  return match ? match[1] : value;
+}
+
 export default function AttendancePage({
   snapshot,
   onRefresh,
@@ -234,6 +263,10 @@ export default function AttendancePage({
   const [busy, setBusy]                 = useState(false);
   const [activeTime, setActiveTime]     = useState(phnomPenhNow());
   const [qrImageUrls, setQrImageUrls]   = useState<{ checkIn: string | null; checkOut: string | null }>({ checkIn: null, checkOut: null });
+  // Raw tokens kept so a download can re-render a high-resolution QR instead
+  // of saving the small 400px on-screen preview.
+  const [qrTokens, setQrTokens]         = useState<{ checkIn: string | null; checkOut: string | null }>({ checkIn: null, checkOut: null });
+  const [qrDownloading, setQrDownloading] = useState<"check-in" | "check-out" | "both" | null>(null);
   const [qrError, setQrError]           = useState("");
   const [scannerOpen, setScannerOpen]   = useState(false);
   const [faceScanOpen, setFaceScanOpen] = useState(false);
@@ -243,8 +276,13 @@ export default function AttendancePage({
   const [scannerStatus, setScannerStatus] = useState(t("att.pointCamera"));
   const [locationChecking, setLocationChecking] = useState(false);
   const [dismissedScanKey, setDismissedScanKey] = useState("");
-  // Whether the "How to check in & check out" help panel is expanded.
-  const [helpPanelOpen, setHelpPanelOpen] = useState(true);
+  // Optimistic today-record patch applied the instant a check-in/out succeeds,
+  // so Today Attendance updates immediately instead of waiting for the success
+  // dialog timer + a full snapshot refetch. Server values win once they land
+  // (see `effectiveRecords` below — optimistic fields only fill gaps).
+  const [optimisticRecord, setOptimisticRecord] = useState<
+    (Partial<AttendanceRecord> & { staffId: string; date: string }) | null
+  >(null);
   // When set, the Today list only shows staff whose status matches this chip.
   // Clicking the active chip again (or "All") clears the filter.
   const [statusFilter, setStatusFilter] = useState<string | null>(null);
@@ -269,7 +307,70 @@ export default function AttendancePage({
 
   const todayStr    = todayIso();
   const isDayOff    = isDayOffDate(todayStr, todayWeekday());
-  const todayRecord = snapshot.records.find(
+
+  // Records actually shown in Today Attendance: the server snapshot with the
+  // optimistic patch merged in. Optimistic times/status only fill gaps, so
+  // once the background refresh lands the server values take over untouched.
+  const effectiveRecords = useMemo<AttendanceRecord[]>(() => {
+    if (!optimisticRecord) return snapshot.records;
+    let merged = false;
+    const next = snapshot.records.map((record) => {
+      if (record.staffId !== optimisticRecord.staffId || record.date !== optimisticRecord.date) return record;
+      merged = true;
+      const serverHasTimes = !!(record.morningIn || record.lunchOut || record.afternoonIn || record.endOut);
+      return {
+        ...record,
+        morningIn: record.morningIn ?? optimisticRecord.morningIn,
+        lunchOut: record.lunchOut ?? optimisticRecord.lunchOut,
+        afternoonIn: record.afternoonIn ?? optimisticRecord.afternoonIn,
+        endOut: record.endOut ?? optimisticRecord.endOut,
+        status: !serverHasTimes && optimisticRecord.status ? optimisticRecord.status : record.status,
+      };
+    });
+    if (merged) return next;
+    // No server record for today yet — synthesise one so the new scan shows
+    // in Today Attendance immediately (the refresh replaces it with the real
+    // record, matched by staffId + date).
+    return [
+      ...next,
+      {
+        id: `optimistic-${optimisticRecord.staffId}-${optimisticRecord.date}`,
+        staffId: optimisticRecord.staffId,
+        date: optimisticRecord.date,
+        morningIn: optimisticRecord.morningIn,
+        lunchOut: optimisticRecord.lunchOut,
+        afternoonIn: optimisticRecord.afternoonIn,
+        endOut: optimisticRecord.endOut,
+        status: optimisticRecord.status ?? "incomplete",
+        note: "",
+      },
+    ];
+  }, [snapshot.records, optimisticRecord]);
+
+  // Record a successful scan locally right away (and kick off the background
+  // refresh in parallel) instead of waiting for the success dialog to close.
+  const applyOptimisticAttendance = useCallback(
+    (eventType: string | undefined, scannedAt: string | undefined, status?: string) => {
+      const field = eventType ? EVENT_TYPE_FIELD[eventType] : undefined;
+      if (!userStaffId || !field) return;
+      const time = formatScannedTime(scannedAt);
+      const fallbackStatus: AttendanceStatus = eventType === "END_OF_DAY_OUT" ? "present" : "incomplete";
+      setOptimisticRecord((prev) => ({
+        staffId: userStaffId,
+        date: todayIso(),
+        morningIn: prev?.morningIn,
+        lunchOut: prev?.lunchOut,
+        afternoonIn: prev?.afternoonIn,
+        endOut: prev?.endOut,
+        ...(prev ?? {}),
+        [field]: time,
+        status: (status as AttendanceStatus | undefined) || fallbackStatus,
+      }));
+    },
+    [userStaffId],
+  );
+
+  const todayRecord = effectiveRecords.find(
     (r) => r.staffId === userStaffId && r.date === todayStr
   );
   const alreadyCheckedIn  = !!todayRecord?.morningIn;
@@ -316,7 +417,7 @@ export default function AttendancePage({
   const todayStatusCounts = useMemo(() => {
     const counts = { present: 0, late: 0, absent: 0, permission: 0, dayOff: 0, joinedEvent: 0, incomplete: 0 };
     for (const staff of visibleStaff) {
-      const record = snapshot.records.find((r) => r.staffId === staff.id && r.date === todayStr);
+      const record = effectiveRecords.find((r) => r.staffId === staff.id && r.date === todayStr);
       const status = isDayOff ? "day off" : (record?.status || "absent");
       if (status === "day off") counts.dayOff += 1;
       // "incomplete" means the employee has started their day (e.g. morning
@@ -333,15 +434,15 @@ export default function AttendancePage({
       // Any other non-absent status is ignored rather than treated as absent.
     }
     return counts;
-  }, [visibleStaff, snapshot.records, todayStr, isDayOff]);
+  }, [visibleStaff, effectiveRecords, todayStr, isDayOff]);
 
   // Resolve a staff member's current-day status (shared by the chips + list).
   const getStaffTodayStatus = useCallback(
     (id: string) => {
-      const record = snapshot.records.find((r) => r.staffId === id && r.date === todayStr);
+      const record = effectiveRecords.find((r) => r.staffId === id && r.date === todayStr);
       return isDayOff ? "day off" : (record?.status || "absent");
     },
-    [snapshot.records, todayStr, isDayOff],
+    [effectiveRecords, todayStr, isDayOff],
   );
 
   // The list the user actually sees — narrowed to the selected status chip.
@@ -509,6 +610,12 @@ export default function AttendancePage({
       const status = payload.data?.attendanceStatus || "present";
       const message = payload.message || t("att.successDefault");
 
+      // Update Today Attendance immediately: patch the record locally and
+      // start the background refresh now, in parallel with the success
+      // dialog below (previously the refresh waited for the dialog timer).
+      applyOptimisticAttendance(eventType, time, status);
+      void onRefresh();
+
       const eventLabels: Record<string, string> = {
         MORNING_IN: t("dash.morningCheckIn"),
         LUNCH_OUT: t("dash.lunchCheckOut"),
@@ -553,8 +660,7 @@ export default function AttendancePage({
       }
 
       clearPendingScan(scanToken);
-
-      await onRefresh();
+      // Today Attendance was already updated optimistically + refreshed above.
     } catch (error) {
       clearPendingScan(scanToken);
       playSound("permission-rejected");
@@ -571,6 +677,7 @@ export default function AttendancePage({
     currentUser,
     attendanceToken,
     onRefresh,
+    applyOptimisticAttendance,
     clearPendingScan,
     scanCategory,
     alreadyCheckedIn,
@@ -789,7 +896,8 @@ export default function AttendancePage({
         }
 
         playSound("checkout");
-        await onRefresh();
+        applyOptimisticAttendance(payload.data?.eventType ?? (session === "lunch" ? "LUNCH_OUT" : "END_OF_DAY_OUT"), payload.data?.scannedAt ?? new Date().toISOString(), payload.data?.status ?? payload.data?.attendanceStatus);
+        void onRefresh();
         return { ok: true };
       } catch (error) {
         playSound("permission-rejected");
@@ -804,7 +912,7 @@ export default function AttendancePage({
         setBusy(false);
       }
     },
-    [currentUser, onRefresh, t, localizeServerMessage],
+    [currentUser, onRefresh, applyOptimisticAttendance, t, localizeServerMessage],
   );
 
   // Quick check-in / check-out: record attendance with one tap (no QR/face scan).
@@ -891,6 +999,11 @@ export default function AttendancePage({
         };
         const eventLabel = (eventType && eventLabels[eventType]) || t("att.title");
 
+        // Update Today Attendance immediately (optimistic patch + background
+        // refresh in parallel) instead of after the success dialog timer.
+        applyOptimisticAttendance(eventType, payload.data?.scannedAt, status);
+        void onRefresh();
+
         if (eventType === "MORNING_IN" && status === "late") {
           playSound("checkin-late");
         } else if (eventType === "END_OF_DAY_OUT") {
@@ -911,7 +1024,6 @@ export default function AttendancePage({
           timerProgressBar: true,
         });
 
-        await onRefresh();
       } catch (error) {
         playSound("permission-rejected");
         await dialog.show({
@@ -927,7 +1039,7 @@ export default function AttendancePage({
         setBusy(false);
       }
     },
-    [currentUser, onRefresh, t, alreadyCheckedIn, todayRecord, localizeServerMessage],
+    [currentUser, onRefresh, applyOptimisticAttendance, t, alreadyCheckedIn, todayRecord, localizeServerMessage],
   );
 
   const handleQrImageSelected = useCallback(async (event: ChangeEvent<HTMLInputElement>) => {
@@ -1139,6 +1251,7 @@ export default function AttendancePage({
           ]);
           if (!mounted) return;
           setQrImageUrls({ checkIn: checkInUrl, checkOut: checkOutUrl });
+          setQrTokens({ checkIn: payload.checkIn.token, checkOut: payload.checkOut.token });
           setQrError("");
         }
       } catch {
@@ -1152,157 +1265,278 @@ export default function AttendancePage({
     };
   }, [buildScanUrl]);
 
+  // ── QR download (available to every signed-in user, no role gate) ──
+  // Re-renders the permanent token at print resolution (1024px) so the saved
+  // file stays scannable when printed, instead of the 400px on-screen preview.
+  const buildHighResQr = useCallback(
+    async (category: "check-in" | "check-out"): Promise<string | null> => {
+      const token = category === "check-in" ? qrTokens.checkIn : qrTokens.checkOut;
+      if (token) {
+        return QRCode.toDataURL(buildScanUrl(token, category), {
+          width: 1024,
+          margin: 2,
+          color: { dark: "#0f1e1a", light: "#ffffff" },
+        });
+      }
+      return category === "check-in" ? qrImageUrls.checkIn : qrImageUrls.checkOut;
+    },
+    [buildScanUrl, qrTokens, qrImageUrls],
+  );
+
+  const triggerQrDownload = useCallback((href: string, filename: string) => {
+    const link = document.createElement("a");
+    link.href = href;
+    link.download = filename;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+  }, []);
+
+  const handleDownloadQr = useCallback(
+    async (category: "check-in" | "check-out") => {
+      if (qrDownloading) return;
+      setQrDownloading(category);
+      try {
+        const dataUrl = await buildHighResQr(category);
+        if (!dataUrl) throw new Error("QR not loaded");
+        triggerQrDownload(dataUrl, `attendance-${category}-qr.png`);
+      } catch {
+        await dialog.show({
+          icon: "error",
+          title: t("att.downloadQr"),
+          text: t("att.downloadQrFailed"),
+          confirmButtonColor: "var(--company)",
+        });
+      } finally {
+        setQrDownloading(null);
+      }
+    },
+    [buildHighResQr, qrDownloading, t, triggerQrDownload],
+  );
+
+  // Downloads both codes as one printable poster (same idea as the QR
+  // display station), so office staff can print a single sheet.
+  const handleDownloadBothQr = useCallback(async () => {
+    if (qrDownloading) return;
+    setQrDownloading("both");
+    try {
+      const [checkInUrl, checkOutUrl] = await Promise.all([
+        buildHighResQr("check-in"),
+        buildHighResQr("check-out"),
+      ]);
+      if (!checkInUrl && !checkOutUrl) throw new Error("QR not loaded");
+
+      const loadImage = (src: string | null): Promise<HTMLImageElement | null> =>
+        src
+          ? new Promise((resolve) => {
+              const img = new window.Image();
+              img.onload = () => resolve(img);
+              img.onerror = () => resolve(null);
+              img.src = src;
+            })
+          : Promise.resolve(null);
+      const [checkInImg, checkOutImg] = await Promise.all([loadImage(checkInUrl), loadImage(checkOutUrl)]);
+
+      const W = 1400;
+      const H = 1000;
+      const canvas = document.createElement("canvas");
+      canvas.width = W;
+      canvas.height = H;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) throw new Error("Canvas unavailable");
+
+      const bg = ctx.createLinearGradient(0, 0, W, H);
+      bg.addColorStop(0, "#f0fdf4");
+      bg.addColorStop(0.5, "#ecfeff");
+      bg.addColorStop(1, "#eef2ff");
+      ctx.fillStyle = bg;
+      ctx.fillRect(0, 0, W, H);
+
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      const cx = W / 2;
+
+      ctx.fillStyle = "#059669";
+      ctx.beginPath();
+      ctx.roundRect(cx - 170, 56, 340, 56, 28);
+      ctx.fill();
+      ctx.fillStyle = "#ffffff";
+      ctx.font = "800 26px 'Inter', 'Noto Sans Khmer', -apple-system, sans-serif";
+      ctx.fillText("ANN & ASSOCIATES", cx, 85);
+
+      ctx.fillStyle = "#0f172a";
+      ctx.font = "800 68px 'Inter', 'Noto Sans Khmer', -apple-system, sans-serif";
+      ctx.fillText("Scan Attendance", cx, 192);
+
+      ctx.fillStyle = "#64748b";
+      ctx.font = "500 26px 'Inter', 'Noto Sans Khmer', -apple-system, sans-serif";
+      ctx.fillText("Scan the QR code that matches your action", cx, 242);
+
+      const cards: { img: HTMLImageElement | null; label: string; accent: string }[] = [
+        { img: checkInImg, label: "Check In", accent: "#059669" },
+        { img: checkOutImg, label: "Check Out", accent: "#e11d48" },
+      ];
+      const cardW = 520;
+      const cardH = 600;
+      const cardGap = 80;
+      const cardStartX = cx - (cardW * 2 + cardGap) / 2;
+      const cardY = 300;
+
+      cards.forEach((card, i) => {
+        const cardX = cardStartX + i * (cardW + cardGap);
+        ctx.save();
+        ctx.shadowColor = "rgba(15, 23, 42, 0.10)";
+        ctx.shadowBlur = 40;
+        ctx.shadowOffsetY = 16;
+        ctx.fillStyle = "rgba(255, 255, 255, 0.85)";
+        ctx.beginPath();
+        ctx.roundRect(cardX, cardY, cardW, cardH, 32);
+        ctx.fill();
+        ctx.restore();
+
+        const qrSize = 360;
+        const qrX = cardX + (cardW - qrSize) / 2;
+        const qrY = cardY + 64;
+        ctx.fillStyle = "#ffffff";
+        ctx.beginPath();
+        ctx.roundRect(qrX - 20, qrY - 20, qrSize + 40, qrSize + 40, 24);
+        ctx.fill();
+        if (card.img) ctx.drawImage(card.img, qrX, qrY, qrSize, qrSize);
+
+        const pillW = 220;
+        const pillH = 56;
+        const pillX = cardX + (cardW - pillW) / 2;
+        const pillY = qrY + qrSize + 56;
+        ctx.fillStyle = card.accent;
+        ctx.beginPath();
+        ctx.roundRect(pillX, pillY, pillW, pillH, pillH / 2);
+        ctx.fill();
+        ctx.fillStyle = "#ffffff";
+        ctx.font = "700 28px 'Inter', 'Noto Sans Khmer', -apple-system, sans-serif";
+        ctx.fillText(card.label, cardX + cardW / 2, pillY + pillH / 2 + 1);
+      });
+
+      ctx.fillStyle = "#94a3b8";
+      ctx.font = "500 22px 'Inter', 'Noto Sans Khmer', -apple-system, sans-serif";
+      ctx.fillText("Permanent QR codes  ·  Never expire", cx, H - 40);
+
+      triggerQrDownload(canvas.toDataURL("image/png"), "attendance-qr-codes.png");
+    } catch {
+      await dialog.show({
+        icon: "error",
+        title: t("att.downloadQr"),
+        text: t("att.downloadQrFailed"),
+        confirmButtonColor: "var(--company)",
+      });
+    } finally {
+      setQrDownloading(null);
+    }
+  }, [buildHighResQr, qrDownloading, t, triggerQrDownload]);
+
   function renderQrPanel() {
+    const canDownload = !!(qrImageUrls.checkIn || qrImageUrls.checkOut);
+    const qrTiles: {
+      key: "check-in" | "check-out";
+      modifier: string;
+      badge: string;
+      caption: string;
+      imageUrl: string | null;
+      alt: string;
+    }[] = [
+      {
+        key: "check-in",
+        modifier: "att-qr-tile--in",
+        badge: t("att.checkIn"),
+        caption: t("att.scanToCheckIn"),
+        imageUrl: qrImageUrls.checkIn,
+        alt: "Check-In QR",
+      },
+      {
+        key: "check-out",
+        modifier: "att-qr-tile--out",
+        badge: t("att.checkOut"),
+        caption: t("att.scanToCheckOut"),
+        imageUrl: qrImageUrls.checkOut,
+        alt: "Check-Out QR",
+      },
+    ];
     return (
       <div className="qr-card">
-        <div className="qr-card-badge">
-          {t("att.twoQrCodes")}
-        </div>
-        <div className="qr-card-image">
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 w-full">
-            <div className="flex flex-col items-center justify-center p-3 bg-white rounded-lg shadow-sm border border-gray-100">
-              <span className="inline-flex items-center gap-1 px-2 py-1 rounded bg-green-100 text-green-700 text-xs font-semibold uppercase mb-2">
-                {t("att.checkIn")}
-              </span>
-              {qrImageUrls.checkIn ? (
-                <Image
-                  src={qrImageUrls.checkIn}
-                  alt="Check-In QR"
-                  width={200}
-                  height={200}
-                  unoptimized
-                  className="w-32 h-32 bg-white p-1 rounded-lg shadow-md border border-gray-100"
-                />
-              ) : (
-                <div className="w-32 h-32 flex items-center justify-center rounded-lg border-2 border-dashed border-gray-200">
-                  <span className="text-gray-400 text-xs">{t("att.loading")}</span>
-                </div>
-              )}
-              <div className="absolute -bottom-2 left-1/2 -translate-x-1/2 bg-black/80 text-white text-[10px] px-1 py-0.5 rounded">
-                {t("att.scanToCheckIn")}
+        <div className="att-qr-grid">
+          {qrTiles.map((tile) => (
+            <div key={tile.key} className={`att-qr-tile ${tile.modifier}`}>
+              <span className="att-qr-badge">{tile.badge}</span>
+              <div className="att-qr-frame">
+                {tile.imageUrl ? (
+                  <Image
+                    src={tile.imageUrl}
+                    alt={tile.alt}
+                    width={200}
+                    height={200}
+                    unoptimized
+                  />
+                ) : (
+                  <div className="att-qr-loading">
+                    <span>{t("att.loading")}</span>
+                  </div>
+                )}
               </div>
+              <p className="att-qr-caption">{tile.caption}</p>
+              <button
+                type="button"
+                className="qr-download-btn"
+                onClick={() => void handleDownloadQr(tile.key)}
+                disabled={!tile.imageUrl || qrDownloading !== null}
+                aria-label={tile.key === "check-in" ? t("att.downloadCheckInQr") : t("att.downloadCheckOutQr")}
+                title={tile.key === "check-in" ? t("att.downloadCheckInQr") : t("att.downloadCheckOutQr")}
+              >
+                <Download size={14} />
+                <span>{qrDownloading === tile.key ? t("att.loading") : t("att.downloadQr")}</span>
+              </button>
             </div>
-            <div className="flex flex-col items-center justify-center p-3 bg-white rounded-lg shadow-sm border border-gray-100">
-              <span className="inline-flex items-center gap-1 px-2 py-1 rounded bg-red-100 text-red-700 text-xs font-semibold uppercase mb-2">
-                {t("att.checkOut")}
-              </span>
-              {qrImageUrls.checkOut ? (
-                <Image
-                  src={qrImageUrls.checkOut}
-                  alt="Check-Out QR"
-                  width={200}
-                  height={200}
-                  unoptimized
-                  className="w-32 h-32 bg-white p-1 rounded-lg shadow-md border border-gray-100"
-                />
-              ) : (
-                <div className="w-32 h-32 flex items-center justify-center rounded-lg border-2 border-dashed border-gray-200">
-                  <span className="text-gray-400 text-xs">{t("att.loading")}</span>
-                </div>
-              )}
-              <div className="absolute -bottom-2 left-1/2 -translate-x-1/2 bg-black/80 text-white text-[10px] px-1 py-0.5 rounded">
-                {t("att.scanToCheckOut")}
-              </div>
-            </div>
-          </div>
+          ))}
         </div>
         <div className="qr-card-footer">
-          <Clock size={13} />
-          <span>{t("att.scanQrMatch")}</span>
-        </div>
-      </div>
-    );
-  }
-  function renderHelpPanel() {
-    const methods = [
-      {
-        key: "quick",
-        icon: <CheckCircle2 size={16} />,
-        title: t("att.helpQuickTitle"),
-        badge: t("att.helpQuickBadge"),
-        steps: [t("att.helpQuickStep1"), t("att.helpQuickStep2"), t("att.helpQuickStep3")],
-      },
-      {
-        key: "qr",
-        icon: <QrCode size={16} />,
-        title: t("att.helpQrTitle"),
-        badge: t("att.helpQrBadge"),
-        steps: [t("att.helpQrStep1"), t("att.helpQrStep2"), t("att.helpQrStep3")],
-      },
-      // Face method — hidden by default with face features (kept, not deleted)
-      ...(FACE_FEATURES_ENABLED ? [{
-        key: "face",
-        icon: <ScanFace size={16} />,
-        title: t("att.helpFaceTitle"),
-        badge: t("att.helpFaceBadge"),
-        steps: [t("att.helpFaceStep1"), t("att.helpFaceStep2"), t("att.helpFaceStep3")],
-      }] : []),
-    ];
-
-    return (
-      <div className="att-help-card">
-        <div className="att-help-head">
-          <div className="att-help-head-copy">
-            <h3 className="att-help-title">{t("att.helpTitle")}</h3>
-            <p className="att-help-sub">{t("att.helpSubtitle")}</p>
-          </div>
+          <span>
+            <Clock size={13} /> {t("att.scanQrMatch")}
+          </span>
           <button
             type="button"
-            className="att-help-toggle"
-            onClick={() => setHelpPanelOpen((open) => !open)}
-            aria-expanded={helpPanelOpen}
-            aria-label={helpPanelOpen ? t("att.helpHide") : t("att.helpShow")}
+            className="qr-download-both-btn"
+            onClick={() => void handleDownloadBothQr()}
+            disabled={!canDownload || qrDownloading !== null}
+            aria-label={t("att.downloadBothQr")}
+            title={t("att.downloadBothQr")}
           >
-            {helpPanelOpen ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
-            <span className="att-help-toggle-label">
-              {helpPanelOpen ? t("att.helpHide") : t("att.helpShow")}
-            </span>
+            <Download size={14} />
+            <span>{qrDownloading === "both" ? t("att.loading") : t("att.downloadBothQr")}</span>
           </button>
         </div>
-        {helpPanelOpen && (
-          <>
-            <div className="att-help-methods">
-              {methods.map((method) => (
-                <div className="att-help-method" key={method.key}>
-                  <div className="att-help-method-head">
-                    <span className={`att-help-method-icon att-help-method-icon--${method.key}`}>
-                      {method.icon}
-                    </span>
-                    <span className="att-help-method-title">{method.title}</span>
-                  </div>
-                  <ol className="att-help-steps">
-                    {method.steps.map((step, i) => (
-                      <li className="att-help-step" key={i}>
-                        <span className="att-help-step-num">{i + 1}</span>
-                        <span className="att-help-step-text">{step}</span>
-                      </li>
-                    ))}
-                  </ol>
-                </div>
-              ))}
-            </div>
-            <p className="att-help-tip">
-              <span className="att-help-tip-dot" />
-              {t("att.helpTip1")}
-            </p>
-          </>
-        )}
+        {qrError && <div className="alert-box bad">{qrError}</div>}
       </div>
     );
   }
-
   function renderOwnScanPanel() {
     return (
       <div className="scan-panel">
         {/* Status Card */}
         <div className="status-card">
           <div className="status-card-header">
-            <div className="status-avatar">
-              {selectedStaff ? getStaffInitials(selectedStaff.name) : currentUser?.name?.[0] || "?"}
+            <div className="status-avatar" aria-hidden="true">
+              {selectedStaff?.photoUrl ? (
+                <Image src={selectedStaff.photoUrl} alt="" width={48} height={48} />
+              ) : selectedStaff ? (
+                getStaffInitials(selectedStaff.name)
+              ) : (
+                currentUser?.name?.[0] || "?"
+              )}
             </div>
             <div className="status-info">
               <p className="status-name">
                 {selectedStaff ? `${selectedStaff.name}` : currentUser?.name || t("att.myAttendance")}
+              </p>
+              <p className="status-sub">
+                {selectedStaff?.department || t("att.staffFallback")} · {formatDateDisplay(todayStr)}
               </p>
             </div>
           </div>
@@ -1325,6 +1559,37 @@ export default function AttendancePage({
               <span>{t("att.notCheckedIn")}</span>
             </div>
           )}
+
+          <ol className="att-day-steps" aria-label={t("att.todayAttendance")}>
+            {([
+              { label: t("att.tlIn"), time: todayRecord?.morningIn, event: "morningIn" },
+              { label: t("att.tlLunch"), time: todayRecord?.lunchOut, event: "lunchOut" },
+              { label: t("att.tlBack"), time: todayRecord?.afternoonIn, event: "afternoonIn" },
+              { label: t("att.tlOut"), time: todayRecord?.endOut, event: "endOut" },
+            ] as const).map((step) => {
+              const timing = step.time ? getEventTimingStatus(step.event, step.time) : null;
+              const timingLabel: Record<"early" | "normal" | "late", string> = {
+                early: t("att.timingEarly"),
+                normal: t("att.timingNormal"),
+                late: t("att.timingLate"),
+              };
+              return (
+                <li
+                  key={step.label}
+                  className={`att-day-step${step.time ? " is-done" : ""}${timing ? ` att-day-step--${timing}` : ""}`}
+                >
+                  <span className="att-day-step-dot" aria-hidden="true" />
+                  <span className="att-day-step-label">{step.label}</span>
+                  <span className="att-day-step-time">{step.time || "—"}</span>
+                  {step.time && timing && (
+                    <span className={`att-day-step-status att-day-step-status--${timing}`}>
+                      {timingLabel[timing]}
+                    </span>
+                  )}
+                </li>
+              );
+            })}
+          </ol>
         </div>
 
         <div className="scanner-actions">
@@ -1401,13 +1666,10 @@ export default function AttendancePage({
           </>}
         </div>
 
-        {/* How to check in / check out */}
-        {renderHelpPanel()}
-
         {/* Late Warning */}
         {!alreadyCheckedIn && isLateNow && (
           <div className="late-warning">
-            <span className="late-warning-icon"></span>
+            <span className="late-warning-icon" aria-hidden="true"><Clock size={16} /></span>
             <div>
               <p className="late-warning-title">{lateMinutes > 0 ? `${lateMinutes} ${t("att.minutesLate")}` : t("att.lateCheckIn")}</p>
               <p className="late-warning-sub">{t("att.markedLate")}</p>
@@ -1468,54 +1730,29 @@ export default function AttendancePage({
           )}
         </div>
         <div className="att-header-clock">
-          <Clock size={15} />
+          <span className="att-clock-top">
+            <span className="att-clock-live" aria-hidden="true" />
+            <Clock size={14} />
+            <span className="clock-label">{t("att.phnomPenh")}</span>
+          </span>
           <span className="clock-time">{activeTime}</span>
-          <span className="clock-label">{t("att.phnomPenh")}</span>
+          <span className="att-clock-date">{formatDateDisplay(todayStr)}</span>
         </div>
       </header>
 
      <div className="att-layout">
-       {/* Main Column */}
+       {/* Main Column — own actions first (primary on mobile), then office QR codes */}
        <div className="att-main">
-         {/* QR Panel for Boss, HR, Super Admin, Admin - always show QR codes */}
-         {isPrivilegedView && (
-           <div className="att-card">
-             <div className="att-card-header">
-               <h2 className="att-card-title">
-                 <QrCode size={18} />
-                 {t("att.officeQrCodes")}
-               </h2>
-               <span className="att-card-badge green">{t("att.alwaysActive")}</span>
-             </div>
-             {renderQrPanel()}
-             <div className="att-card-note">
-               <Volume2 size={14} />
-               <span>{t("att.soundAlerts")}</span>
-             </div>
-           </div>
-         )}
-
-         {/* Staff View - QR codes for staff/intern/not_yet_role */}
-         {!isPrivilegedView && (
-           <div className="att-card">
-             <div className="att-card-header">
-               <h2 className="att-card-title">
-                 <QrCode size={18} />
-                 {t("att.officeQrCodes")}
-               </h2>
-               <span className="att-card-badge green">{t("att.alwaysActive")}</span>
-             </div>
-             {renderQrPanel()}
-             <div className="att-card-note">
-               <Volume2 size={14} />
-               <span>{t("att.soundAlerts")}</span>
-             </div>
-           </div>
-         )}
-
          {/* Scan Panel for all roles that can track own attendance (staff, intern, hr, super_admin, not_yet_role, boss) */}
          {canTrackOwnAttendance && (
            <div className="att-card">
+             <div className="att-card-header">
+               <h2 className="att-card-title">
+                 <CheckCircle2 size={18} />
+                 {t("att.myAttendance")}
+               </h2>
+               <span className="att-card-badge green">{t("att.alwaysActive")}</span>
+             </div>
              {renderOwnScanPanel()}
              <div className="att-card-note">
                <Volume2 size={14} />
@@ -1524,10 +1761,29 @@ export default function AttendancePage({
            </div>
          )}
 
+         {/* Office QR codes — shown to every role */}
+         <div className="att-card">
+           <div className="att-card-header">
+             <h2 className="att-card-title">
+               <QrCode size={18} />
+               {t("att.officeQrCodes")}
+             </h2>
+             <span className="att-card-badge green">{t("att.twoQrCodes")}</span>
+           </div>
+           {renderQrPanel()}
+           <div className="att-card-note">
+             <Volume2 size={14} />
+             <span>{t("att.soundAlerts")}</span>
+           </div>
+         </div>
        </div>
 
-        {/* Today List */}
-        <div className="att-aside">
+         {/* Today List — all-staff overview for privileged roles only.
+             Regular staff/interns already see their own status + times in
+             "My Attendance" above, so showing a one-person "Today
+             Attendance" list below it would just duplicate the same info. */}
+         {canViewAllStaff && (
+         <div className="att-aside">
           <div className="att-card today-list-card">
             <div className="today-list-header">
               <div className="today-list-title-wrap">
@@ -1631,7 +1887,7 @@ export default function AttendancePage({
             ) : (
               <div className="today-list">
                 {filteredStaff.map((staff) => {
-                  const record = snapshot.records.find((r) => r.staffId === staff.id && r.date === todayStr);
+                  const record = effectiveRecords.find((r) => r.staffId === staff.id && r.date === todayStr);
                   const status = isDayOff ? "day off" : (record?.status || "absent");
                   const timeline: { label: string; time?: string; timing: "early" | "normal" | "late" | null }[] = [
                     { label: t("att.tlIn"), time: record?.morningIn, timing: getEventTimingStatus("morningIn", record?.morningIn) },
@@ -1707,6 +1963,7 @@ export default function AttendancePage({
             </div>
           </div>
         </div>
+        )}
       </div>
     </section>
     {scannerOpen && (
@@ -1724,15 +1981,17 @@ export default function AttendancePage({
           </div>
           <div className="qr-scanner-video-frame">
             <video ref={videoRef} className="qr-scanner-video" muted playsInline autoPlay />
-            <div className="qr-scanner-reticle" aria-hidden="true" />
+            <div className="qr-scanner-reticle" aria-hidden="true">
+              <span className="qr-scanner-scanline" />
+            </div>
           </div>
           <canvas ref={canvasRef} className="qr-scanner-canvas" aria-hidden="true" />
           {scannerError ? (
             <div className="alert-box bad">{scannerError}</div>
           ) : (
-            <p className="qr-scanner-status">{scannerStatus}</p>
+            <p className="qr-scanner-status" role="status" aria-live="polite">{scannerStatus}</p>
           )}
-          <button className="btn secondary" type="button" onClick={closeScanner}>
+          <button className="btn secondary qr-scanner-cancel" type="button" onClick={closeScanner}>
             {t("att.cancel")}
           </button>
         </div>
@@ -1777,6 +2036,10 @@ export default function AttendancePage({
           playSound("checkin-ontime");
         }
 
+        // Update Today Attendance immediately (optimistic patch + background refresh in parallel).
+        applyOptimisticAttendance(result.eventType, result.scannedAt, result.status);
+        void onRefresh();
+
         await dialog.show({
           icon: "success",
           title: `${eventLabel} ${t("att.recorded")}`,
@@ -1789,7 +2052,6 @@ export default function AttendancePage({
           timerProgressBar: true,
         });
 
-        await onRefresh();
       }}
     />
     <EarlyCheckoutModal

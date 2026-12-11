@@ -379,20 +379,20 @@ export default function AttendanceCorrectionPage({
   async function showCorrectionDetail(request: AttendanceCorrectionRequest) {
     const staff = snapshot.staff.find((item) => item.id === request.staffId);
     const timeRows = [
-      { icon: "🌅", label: t("corr.morningIn"), value: request.requestedCheckIn },
-      { icon: "🍽️", label: t("corr.lunchOut"), value: request.requestedLunchOut },
-      { icon: "☀️", label: t("corr.afternoonIn"), value: request.requestedAfternoonIn },
-      { icon: "🌙", label: t("corr.endOut"), value: request.requestedCheckOut },
-      { icon: "↩️", label: t("corr.returnTimeLabel"), value: request.returnTime === "morning" ? t("perm.morning") : request.returnTime === "afternoon" ? t("perm.afternoon") : request.returnTime },
+      { label: t("corr.morningIn"), value: request.requestedCheckIn },
+      { label: t("corr.lunchOut"), value: request.requestedLunchOut },
+      { label: t("corr.afternoonIn"), value: request.requestedAfternoonIn },
+      { label: t("corr.endOut"), value: request.requestedCheckOut },
+      { label: t("corr.returnTimeLabel"), value: request.returnTime === "morning" ? t("perm.morning") : request.returnTime === "afternoon" ? t("perm.afternoon") : request.returnTime },
     ]
-      .map((row) => `<div style="display:flex;justify-content:space-between;gap:16px;padding:4px 0;"><span>${row.icon} ${escapeHtml(row.label)}</span><b>${escapeHtml(row.value || "-")}</b></div>`)
+      .map((row) => `<div style="display:flex;justify-content:space-between;gap:16px;padding:4px 0;"><span>${escapeHtml(row.label)}</span><b>${escapeHtml(row.value || "-")}</b></div>`)
       .join("");
 
     const html = `
       <div style="text-align:left;font-size:0.92rem;line-height:1.5;">
-        <div style="display:flex;justify-content:space-between;gap:16px;padding:4px 0;"><span>👤 ${escapeHtml(t("corr.staff"))}</span><b>${escapeHtml(staff?.name || t("corr.unknown"))}</b></div>
-        <div style="display:flex;justify-content:space-between;gap:16px;padding:4px 0;"><span>📅 ${escapeHtml(t("corr.date"))}</span><b>${escapeHtml(formatDateDisplay(request.date))}</b></div>
-        <div style="display:flex;justify-content:space-between;gap:16px;padding:4px 0;"><span>🏷️ ${escapeHtml(t("corr.status"))}</span><b>${escapeHtml(statusLabel(request.status))}</b></div>
+        <div style="display:flex;justify-content:space-between;gap:16px;padding:4px 0;"><span>${escapeHtml(t("corr.staff"))}</span><b>${escapeHtml(staff?.name || t("corr.unknown"))}</b></div>
+        <div style="display:flex;justify-content:space-between;gap:16px;padding:4px 0;"><span>${escapeHtml(t("corr.date"))}</span><b>${escapeHtml(formatDateDisplay(request.date))}</b></div>
+        <div style="display:flex;justify-content:space-between;gap:16px;padding:4px 0;"><span>${escapeHtml(t("corr.status"))}</span><b>${escapeHtml(statusLabel(request.status))}</b></div>
         <hr style="border:none;border-top:1px solid rgba(128,128,128,0.25);margin:8px 0;" />
         ${timeRows}
         <hr style="border:none;border-top:1px solid rgba(128,128,128,0.25);margin:8px 0;" />
