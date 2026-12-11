@@ -19,7 +19,9 @@ export function canAccessPage(page: PageType, role: string | undefined | null) {
     case "my-permission":
       return role === "hr";
     case "attendance-correction":
-      return role !== "boss" && role !== "hr";
+      // Everyone can request their own correction; super admin / admin /
+      // HR / boss can also assign a correction to another user.
+      return true;
     case "report-backup":
       return role !== "admin" && role !== "boss" && role !== "hr";
     case "user-management":

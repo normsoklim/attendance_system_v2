@@ -5,7 +5,7 @@
 import { CalendarDays, Check, ChevronLeft, ChevronRight, Clock, Coffee, Eye, FilePenLine, History, Inbox, Moon, Search, Send, Sun, Sunrise, Timer, X, XCircle } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { dialog } from "@/components/common/dialog-manager";
-import type { AttendanceCorrectionRequest, AttendanceSnapshot, SessionUser } from "@/shared/types";
+import type { AttendanceCorrectionRequest, AttendanceSnapshot, SessionUser, StaffMember } from "@/shared/types";
 import { useLanguage } from "@/app/lib/language-context";
 import { formatDateDisplay, formatDateTimeDisplay } from "@/lib/format/dates";
 
@@ -114,7 +114,10 @@ export default function AttendanceCorrectionPage({
   // Boss, HR, admin and super admin can approve/reject correction requests.
   // Everyone (including these roles) may also submit their own correction requests.
   const canReview = isBoss || isHR || isAdmin || isSuperAdmin;
-  const userStaffId = currentUser?.staffId || "";
+  // Super admin / admin / HR / boss may also select or search for another
+  // user and submit a check-in/out correction on that user's behalf.
+  const canAssignForOthers = canReview;
+  const userStaffId = currentUser?.staffId || currentUser?.id || "";
   const { t } = useLanguage();
   const statusLabel = (status: string) =>
     status === "pending" ? t("corr.pending")
@@ -143,6 +146,31 @@ export default function AttendanceCorrectionPage({
   const [reviewNotes, setReviewNotes] = useState<Record<string, string>>({});
   const [reviewHistoryPage, setReviewHistoryPage] = useState(1);
   const [reviewQuery, setReviewQuery] = useState("");
+  // User whose check-in/out times are being corrected. Defaults to the
+  // signed-in user; super admin / admin / HR / boss can search + select
+  // any other user and correct on their behalf.
+  const [targetStaffId, setTargetStaffId] = useState("");
+  const [targetSearch, setTargetSearch] = useState("");
+  const [targetListOpen, setTargetListOpen] = useState(false);
+  const [targetHighlight, setTargetHighlight] = useState(0);
+  const targetInputRef = useRef<HTMLInputElement>(null);
+  // Full user list (incl. boss/admin/super_admin, which the attendance
+  // snapshot staff list excludes) fetched from /api/v1/staff for the picker.
+  const [allUsers, setAllUsers] = useState<StaffMember[]>([]);
+
+  useEffect(() => {
+    if (!canAssignForOthers) return;
+    let cancelled = false;
+    fetch("/api/v1/staff", { cache: "no-store" })
+      .then((response) => (response.ok ? response.json() : null))
+      .then((payload) => {
+        if (!cancelled && Array.isArray(payload?.staff)) setAllUsers(payload.staff);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [canAssignForOthers]);
 
   const corrections = snapshot.corrections || [];
   // Auto-calculated working hours for the "fix attendance time" preview.
@@ -152,8 +180,47 @@ export default function AttendanceCorrectionPage({
     correctionAfternoonIn,
     correctionEndOut,
   );
-  const ownCorrections = corrections
-    .filter((request) => request.staffId === userStaffId)
+  // Users a privileged role may assign a correction to: everyone with an
+  // assigned role who has not permanently left the company. Prefer the full
+  // /api/v1/staff list (includes boss/admin/super_admin, which the snapshot
+  // staff list excludes); fall back to the snapshot list until it loads.
+  const assignableSource = allUsers.length > 0 ? allUsers : snapshot.staff || [];
+  const assignableStaff = assignableSource.filter(
+    (member) =>
+      member.id &&
+      member.appRole !== "not_yet_role" &&
+      !["resigned", "terminated", "retired"].includes(member.employmentStatus || ""),
+  );
+  const effectiveTargetStaffId = canAssignForOthers
+    ? targetStaffId || userStaffId
+    : userStaffId;
+  const targetStaff =
+    assignableStaff.find((member) => member.id === effectiveTargetStaffId) ||
+    (snapshot.staff || []).find((member) => member.id === effectiveTargetStaffId);
+  const isOnBehalf =
+    canAssignForOthers &&
+    !!effectiveTargetStaffId &&
+    effectiveTargetStaffId !== userStaffId;
+  const targetSearchQuery = targetSearch.trim().toLowerCase();
+  const filteredAssignableStaff = assignableStaff.filter((member) => {
+    if (!targetSearchQuery) return true;
+    return [member.name, member.department, member.role, member.appRole, member.email]
+      .join(" ")
+      .toLowerCase()
+      .includes(targetSearchQuery);
+  });
+  const clampedHighlight =
+    filteredAssignableStaff.length === 0
+      ? 0
+      : Math.min(targetHighlight, filteredAssignableStaff.length - 1);
+  function selectTargetUser(member: StaffMember) {
+    setTargetStaffId(member.id);
+    setTargetSearch(member.name);
+    setTargetListOpen(false);
+    setTargetHighlight(0);
+  }
+  const targetCorrections = corrections
+    .filter((request) => request.staffId === effectiveTargetStaffId)
     .slice(0, 8);
   const matchesReviewQuery = (request: AttendanceCorrectionRequest) => {
     const q = reviewQuery.trim().toLowerCase();
@@ -222,6 +289,19 @@ export default function AttendanceCorrectionPage({
     }
   }, []);
 
+  // Default the assigned user to the signed-in user (or the first assignable
+  // user when the signed-in privileged account has no staff entry).
+  useEffect(() => {
+    if (!canAssignForOthers || targetStaffId || assignableStaff.length === 0) return;
+    setTargetStaffId(
+      assignableStaff.some((member) => member.id === userStaffId)
+        ? userStaffId
+        : assignableStaff[0].id,
+    );
+    // assignableStaff is derived from snapshot.staff; re-run when it loads.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [canAssignForOthers, targetStaffId, userStaffId, snapshot.staff, allUsers]);
+
   // When the date picker changes (and on first load), pre-fill the "fix
   // attendance time" fields from that day's actual check-in/out record so the
   // employee corrects from the real recorded times instead of the schedule
@@ -232,19 +312,19 @@ export default function AttendanceCorrectionPage({
       draftRestoredRef.current = false;
       return;
     }
-    if (!userStaffId) return;
+    if (!effectiveTargetStaffId) return;
     const record = (snapshot?.records || []).find(
-      (r) => r.staffId === userStaffId && r.date === correctionDate
+      (r) => r.staffId === effectiveTargetStaffId && r.date === correctionDate
     );
     setCorrectionMorningIn(record?.morningIn || record?.checkIn || SCHEDULE_DEFAULTS.morningIn);
     setCorrectionLunchOut(record?.lunchOut || SCHEDULE_DEFAULTS.lunchOut);
     setCorrectionAfternoonIn(record?.afternoonIn || SCHEDULE_DEFAULTS.afternoonIn);
     setCorrectionEndOut(record?.endOut || record?.checkOut || SCHEDULE_DEFAULTS.endOut);
-  }, [correctionDate, userStaffId, snapshot]);
+  }, [correctionDate, effectiveTargetStaffId, snapshot]);
 
   async function submitCorrectionRequest(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!userStaffId) return;
+    if (!effectiveTargetStaffId) return;
     if (correctionKind === "time" && !correctionMorningIn && !correctionLunchOut && !correctionAfternoonIn && !correctionEndOut) {
       await dialog.show({ icon: "warning", title: t("corr.timeRequired"), text: t("corr.timeRequiredText"), confirmButtonColor: "var(--company)" });
       return;
@@ -290,7 +370,12 @@ export default function AttendanceCorrectionPage({
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          staffId: userStaffId,
+          staffId: effectiveTargetStaffId,
+          // Who is submitting: the server only allows correcting another
+          // user when this actor is super admin / admin / HR / boss.
+          actorId: userStaffId || undefined,
+          actorRole: currentUser?.role,
+          actorName: currentUser?.name,
           date: correctionDate,
           requestedCheckIn: correctionMorningIn || undefined,
           requestedLunchOut: correctionLunchOut || undefined,
@@ -299,11 +384,14 @@ export default function AttendanceCorrectionPage({
           returnTime: correctionKind === "event" && eventHalfDay ? correctionHalfDaySession || undefined : undefined,
           reason: (() => {
             const base = correctionReason.trim();
+            const assignedBy = isOnBehalf && currentUser?.name
+              ? ` (${t("corr.assignedBy")} ${currentUser.name} - ${currentUser.role || ""})`
+              : "";
             if (correctionKind === "event" && eventHalfDay) {
               const returnDay = correctionHalfDaySession === "afternoon" ? addDaysIso(correctionDate, 1) : correctionDate;
-              return `${base} (Return: ${returnDay})`;
+              return `${base} (Return: ${returnDay})${assignedBy}`;
             }
-            return base;
+            return `${base}${assignedBy}`;
           })(),
           correctionKind,
           halfDay: correctionKind === "event" ? eventHalfDay : undefined,
@@ -410,9 +498,9 @@ export default function AttendanceCorrectionPage({
   }
 
   function renderRequestPanel() {
-    if (!userStaffId) return null;
+    if (!effectiveTargetStaffId) return null;
     const ownRecord = (snapshot.records || []).find(
-      (record) => record.staffId === userStaffId && record.date === correctionDate
+      (record) => record.staffId === effectiveTargetStaffId && record.date === correctionDate
     );
     const recordedTimes = [
       { icon: <Sunrise size={15} aria-hidden="true" />, label: t("corr.morningIn"), value: ownRecord?.morningIn || ownRecord?.checkIn },
@@ -430,6 +518,121 @@ export default function AttendanceCorrectionPage({
           </div>
         </div>
         <form className="correction-form" onSubmit={submitCorrectionRequest}>
+          {canAssignForOthers && (
+            <div className="field corr-assign-field">
+              <label htmlFor="correction-target-search">{t("corr.assignUser")}</label>
+              <div className="corr-assign-wrap">
+                <div className="corr-assign-search">
+                  <Search size={16} aria-hidden="true" />
+                  <input
+                    ref={targetInputRef}
+                    id="correction-target-search"
+                    type="text"
+                    role="combobox"
+                    aria-expanded={targetListOpen}
+                    aria-controls="correction-target-list"
+                    aria-activedescendant={
+                      targetListOpen && filteredAssignableStaff[clampedHighlight]
+                        ? `correction-target-option-${filteredAssignableStaff[clampedHighlight].id}`
+                        : undefined
+                    }
+                    autoComplete="off"
+                    value={targetSearch}
+                    onChange={(e) => {
+                      setTargetSearch(e.target.value);
+                      setTargetHighlight(0);
+                      setTargetListOpen(true);
+                    }}
+                    onFocus={() => setTargetListOpen(true)}
+                    onBlur={() => setTargetListOpen(false)}
+                    onKeyDown={(e) => {
+                      if (e.key === "ArrowDown") {
+                        e.preventDefault();
+                        setTargetListOpen(true);
+                        setTargetHighlight((prev) =>
+                          filteredAssignableStaff.length === 0
+                            ? 0
+                            : Math.min(prev + 1, filteredAssignableStaff.length - 1),
+                        );
+                      } else if (e.key === "ArrowUp") {
+                        e.preventDefault();
+                        setTargetHighlight((prev) => Math.max(prev - 1, 0));
+                      } else if (e.key === "Enter") {
+                        // Pick the highlighted/first match instead of submitting the form.
+                        e.preventDefault();
+                        const pick = filteredAssignableStaff[clampedHighlight];
+                        if (pick) selectTargetUser(pick);
+                      } else if (e.key === "Escape") {
+                        setTargetListOpen(false);
+                      }
+                    }}
+                    placeholder={t("corr.searchUser")}
+                    aria-label={t("corr.searchUser")}
+                  />
+                  {targetSearch && (
+                    <button
+                      type="button"
+                      className="corr-assign-clear"
+                      onMouseDown={(e) => e.preventDefault()}
+                      onClick={() => {
+                        setTargetSearch("");
+                        setTargetHighlight(0);
+                        setTargetListOpen(true);
+                        targetInputRef.current?.focus();
+                      }}
+                      aria-label={t("activity.searchClear")}
+                    >
+                      <X size={14} />
+                    </button>
+                  )}
+                </div>
+                {targetListOpen && (
+                  <ul className="corr-assign-list" id="correction-target-list" role="listbox">
+                    {filteredAssignableStaff.length === 0 ? (
+                      <li className="corr-assign-empty">{t("corr.noUserMatch")}</li>
+                    ) : (
+                      filteredAssignableStaff.map((member, index) => (
+                        <li key={member.id}>
+                          <button
+                            type="button"
+                            id={`correction-target-option-${member.id}`}
+                            role="option"
+                            aria-selected={member.id === effectiveTargetStaffId}
+                            className={`corr-assign-option${index === clampedHighlight ? " is-highlighted" : ""}${member.id === effectiveTargetStaffId ? " is-selected" : ""}`}
+                            onMouseDown={(e) => {
+                              e.preventDefault();
+                              selectTargetUser(member);
+                            }}
+                            onMouseEnter={() => setTargetHighlight(index)}
+                          >
+                            <span className="corr-assign-avatar" aria-hidden="true">
+                              {member.name.trim().split(/\s+/).slice(0, 2).map((part) => part.charAt(0)).join("").toUpperCase() || "?"}
+                            </span>
+                            <span className="corr-assign-option-copy">
+                              <span className="corr-assign-option-name">
+                                {member.name}
+                                {member.id === userStaffId ? ` (${t("corr.you")})` : ""}
+                              </span>
+                              <span className="corr-assign-option-meta">
+                                {[member.department, member.role].filter(Boolean).join(" · ")}
+                              </span>
+                            </span>
+                            {member.id === effectiveTargetStaffId && <Check size={16} aria-hidden="true" />}
+                          </button>
+                        </li>
+                      ))
+                    )}
+                  </ul>
+                )}
+              </div>
+              {isOnBehalf && targetStaff && (
+                <p className="corr-assign-note">
+                  {t("corr.correctingFor")} <b>{targetStaff.name}</b>
+                  {targetStaff.department ? ` — ${targetStaff.department}` : ""}
+                </p>
+              )}
+            </div>
+          )}
           <div className="field corr-kind-field">
             <span className="corr-field-label" id="correction-kind-label">{t("corr.kind")}</span>
             <div className="corr-seg" role="group" aria-labelledby="correction-kind-label">
@@ -566,9 +769,9 @@ export default function AttendanceCorrectionPage({
             {busy ? t("corr.submitting") : t("corr.submit")}
           </button>
         </form>
-        {ownCorrections.length > 0 && (
+        {targetCorrections.length > 0 && (
           <div className="correction-history">
-            {ownCorrections.map((request) => (
+            {targetCorrections.map((request) => (
               <button
                 type="button"
                 className="correction-history-item correction-history-item--clickable"
@@ -651,6 +854,20 @@ export default function AttendanceCorrectionPage({
                       <span className="corr-staff-cell">
                         <span className="corr-avatar" aria-hidden="true">{(staff?.name || "?").trim().split(/\s+/).slice(0, 2).map((part) => part.charAt(0)).join("").toUpperCase() || "?"}</span>
                         <span className="corr-staff-name">{staff?.name || t("corr.unknown")}</span>
+                        <button
+                          type="button"
+                          className="corr-assign-btn"
+                          onClick={() => {
+                            setTargetStaffId(request.staffId);
+                            setTargetSearch(staff?.name || "");
+                            setCorrectionDate(request.date);
+                            document.querySelector(".corr-request-card")?.scrollIntoView({ behavior: "smooth", block: "start" });
+                          }}
+                          aria-label={`${t("corr.correctForUser")} ${staff?.name || ""}`}
+                          title={t("corr.correctForUser")}
+                        >
+                          <FilePenLine size={14} aria-hidden="true" />
+                        </button>
                       </span>
                     </div>
                     <div className="correction-review-field">

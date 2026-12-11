@@ -20,6 +20,8 @@ import FaceScanModal from "@/features/attendance/components/face-scan-modal";
 import EarlyCheckoutModal from "@/features/attendance/components/early-checkout-modal";
 import { useLanguage } from "@/app/lib/language-context";
 import { buildAttendanceScanUrl } from "@/features/attendance/utils/scan-url";
+import { canvasToPngBlob, dataUrlToBlob, drawQrPosterBackground, loadQrPatternImage, sharePngFile } from "@/features/attendance/utils/qrPosterBackground";
+import { QrPosterPreview } from "@/features/attendance/components/qr-poster-preview";
 import { formatDateDisplay } from "@/lib/format/dates";
 import { FACE_FEATURES_ENABLED } from "@/config/features";
 
@@ -268,6 +270,8 @@ export default function AttendancePage({
   const [qrTokens, setQrTokens]         = useState<{ checkIn: string | null; checkOut: string | null }>({ checkIn: null, checkOut: null });
   const [qrDownloading, setQrDownloading] = useState<"check-in" | "check-out" | "both" | null>(null);
   const [qrError, setQrError]           = useState("");
+  // Mobile fallback preview (real download link) when share/download is blocked
+  const [posterPreview, setPosterPreview] = useState<{ blob: Blob; filename: string } | null>(null);
   const [scannerOpen, setScannerOpen]   = useState(false);
   const [faceScanOpen, setFaceScanOpen] = useState(false);
   const [earlyCheckoutOpen, setEarlyCheckoutOpen] = useState(false);
@@ -1283,13 +1287,13 @@ export default function AttendancePage({
     [buildScanUrl, qrTokens, qrImageUrls],
   );
 
-  const triggerQrDownload = useCallback((href: string, filename: string) => {
-    const link = document.createElement("a");
-    link.href = href;
-    link.download = filename;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
+  // Mobile-safe save: native share sheet first, otherwise a preview dialog
+  // with a real download link. (A programmatic anchor click after async
+  // work is ignored by iOS Safari and many in-app webviews.)
+  const saveQrImage = useCallback(async (blob: Blob, filename: string) => {
+    if (!(await sharePngFile(blob, filename))) {
+      setPosterPreview({ blob, filename });
+    }
   }, []);
 
   const handleDownloadQr = useCallback(
@@ -1299,7 +1303,7 @@ export default function AttendancePage({
       try {
         const dataUrl = await buildHighResQr(category);
         if (!dataUrl) throw new Error("QR not loaded");
-        triggerQrDownload(dataUrl, `attendance-${category}-qr.png`);
+        await saveQrImage(await dataUrlToBlob(dataUrl), `attendance-${category}-qr.png`);
       } catch {
         await dialog.show({
           icon: "error",
@@ -1311,7 +1315,7 @@ export default function AttendancePage({
         setQrDownloading(null);
       }
     },
-    [buildHighResQr, qrDownloading, t, triggerQrDownload],
+    [buildHighResQr, qrDownloading, t, saveQrImage],
   );
 
   // Downloads both codes as one printable poster (same idea as the QR
@@ -1345,12 +1349,9 @@ export default function AttendancePage({
       const ctx = canvas.getContext("2d");
       if (!ctx) throw new Error("Canvas unavailable");
 
-      const bg = ctx.createLinearGradient(0, 0, W, H);
-      bg.addColorStop(0, "#f0fdf4");
-      bg.addColorStop(0.5, "#ecfeff");
-      bg.addColorStop(1, "#eef2ff");
-      ctx.fillStyle = bg;
-      ctx.fillRect(0, 0, W, H);
+      // Woven-triangle pattern background, clean white wash (shared helper)
+      const patternImg = await loadQrPatternImage();
+      drawQrPosterBackground(ctx, W, H, patternImg);
 
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
@@ -1388,11 +1389,16 @@ export default function AttendancePage({
         ctx.shadowColor = "rgba(15, 23, 42, 0.10)";
         ctx.shadowBlur = 40;
         ctx.shadowOffsetY = 16;
-        ctx.fillStyle = "rgba(255, 255, 255, 0.85)";
+        ctx.fillStyle = "#ffffff";
         ctx.beginPath();
         ctx.roundRect(cardX, cardY, cardW, cardH, 32);
         ctx.fill();
         ctx.restore();
+        ctx.strokeStyle = "rgba(15, 23, 42, 0.08)";
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.roundRect(cardX, cardY, cardW, cardH, 32);
+        ctx.stroke();
 
         const qrSize = 360;
         const qrX = cardX + (cardW - qrSize) / 2;
@@ -1416,11 +1422,11 @@ export default function AttendancePage({
         ctx.fillText(card.label, cardX + cardW / 2, pillY + pillH / 2 + 1);
       });
 
-      ctx.fillStyle = "#94a3b8";
+      ctx.fillStyle = "#64748b";
       ctx.font = "500 22px 'Inter', 'Noto Sans Khmer', -apple-system, sans-serif";
       ctx.fillText("Permanent QR codes  ·  Never expire", cx, H - 40);
 
-      triggerQrDownload(canvas.toDataURL("image/png"), "attendance-qr-codes.png");
+      await saveQrImage(await canvasToPngBlob(canvas), "attendance-qr-codes.png");
     } catch {
       await dialog.show({
         icon: "error",
@@ -1431,7 +1437,7 @@ export default function AttendancePage({
     } finally {
       setQrDownloading(null);
     }
-  }, [buildHighResQr, qrDownloading, t, triggerQrDownload]);
+  }, [buildHighResQr, qrDownloading, t, saveQrImage]);
 
   function renderQrPanel() {
     const canDownload = !!(qrImageUrls.checkIn || qrImageUrls.checkOut);
@@ -2085,6 +2091,13 @@ export default function AttendancePage({
         return result;
       }}
     />
+    {posterPreview && (
+      <QrPosterPreview
+        blob={posterPreview.blob}
+        filename={posterPreview.filename}
+        onClose={() => setPosterPreview(null)}
+      />
+    )}
     </>
   );
 }

@@ -15706,16 +15706,24 @@ body,
   overflow: hidden;
 }
 
-/* Light geometric pattern background */
+/* Woven-triangle pattern background — matches the downloaded poster:
+   pattern softened by a white wash so it stays clean and modern. */
 .qrd-download-card::before {
   content: "";
   position: absolute;
   inset: 0;
-  background-image: radial-gradient(var(--company-subtle) 0.8px, transparent 0.8px);
-  background-size: 16px 16px;
-  background-color: #fbfdfc;
-  opacity: 0.9;
+  background-image:
+    linear-gradient(rgba(255, 255, 255, 0.84), rgba(255, 255, 255, 0.84)),
+    url("/qr-pattern.svg");
+  background-size: cover;
+  background-position: center;
+  background-color: #ffffff;
   pointer-events: none;
+}
+
+.qrd-download-card > * {
+  position: relative;
+  z-index: 1;
 }
 
 .qrd-download-close {
@@ -15814,6 +15822,49 @@ body,
   border-radius: 0 0 24px 24px;
   margin-top: 1rem;
 }
+
+/* ── QR poster preview (mobile-safe download) ── */
+.qrp-preview-overlay {
+  position: fixed; inset: 0; z-index: 10000;
+  display: grid; place-items: center; padding: 1rem;
+  background: rgba(6, 23, 18, 0.55);
+  backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
+}
+.qrp-preview-backdrop { position: absolute; inset: 0; background: transparent; }
+.qrp-preview-card {
+  position: relative; z-index: 1; width: min(94vw, 560px);
+  max-height: 92vh; overflow-y: auto;
+  display: flex; flex-direction: column; align-items: center; gap: 0.9rem;
+  padding: 1.25rem 1.25rem 1.5rem; border-radius: 20px;
+  background: #ffffff; border: 1px solid var(--line-light);
+  box-shadow: 0 40px 90px -20px rgba(6, 37, 27, 0.45);
+}
+.qrp-preview-close {
+  position: absolute; top: 0.75rem; right: 0.75rem;
+  width: 36px; height: 36px; display: grid; place-items: center;
+  border-radius: 10px; background: var(--surface-2);
+  border: 1px solid var(--line-light); color: var(--muted); cursor: pointer;
+}
+.qrp-preview-title { margin: 0; font-size: 1.05rem; font-weight: 800; color: var(--ink); }
+.qrp-preview-img {
+  width: 100%; height: auto; border-radius: 12px;
+  border: 1px solid var(--line-light); background: #ffffff;
+}
+.qrp-preview-actions { display: flex; gap: 0.6rem; flex-wrap: wrap; justify-content: center; width: 100%; }
+.qrp-preview-download, .qrp-preview-share {
+  display: inline-flex; align-items: center; gap: 0.45rem;
+  min-height: 2.9rem; padding: 0.65rem 1.3rem; border-radius: 999px;
+  font-size: 0.9rem; font-weight: 700; cursor: pointer; text-decoration: none;
+}
+.qrp-preview-download {
+  background: linear-gradient(135deg, var(--company), var(--company-light));
+  color: #ffffff; box-shadow: 0 8px 20px -6px var(--company-glow);
+}
+.qrp-preview-share {
+  background: var(--surface); color: var(--company);
+  border: 1.5px solid var(--line);
+}
+.qrp-preview-hint { margin: 0; font-size: 0.78rem; line-height: 1.5; color: var(--muted); text-align: center; }
 
 @media (max-width: 640px) {
   .qrd-download-card {
@@ -21374,6 +21425,73 @@ html[data-theme="dark"][data-background] .system-loader-shell {
   border-color: var(--company); box-shadow: 0 0 0 3px var(--company-glow); outline: none;
 }
 .corr-page .corr-field-hint { margin: 0.35rem 0 0; color: var(--muted-light); font-size: 0.78rem; line-height: 1.45; }
+
+/* Assign-user picker (super admin / admin / HR / boss correcting another user) */
+.corr-page .corr-assign-field { grid-column: 1 / -1; }
+.corr-page .corr-assign-search {
+  display: flex; align-items: center; gap: 0.5rem;
+  border: 1.5px solid var(--line); border-radius: 12px;
+  background: var(--surface); padding: 0 0.7rem; color: var(--muted);
+  transition: border-color var(--transition-fast), box-shadow var(--transition-fast);
+}
+.corr-page .corr-assign-search:focus-within {
+  border-color: var(--company); box-shadow: 0 0 0 3px var(--company-glow);
+}
+.corr-page .corr-assign-search > svg { flex-shrink: 0; color: var(--muted-light); }
+.corr-page .corr-assign-search input {
+  flex: 1; min-width: 0; border: 0 !important; box-shadow: none !important;
+  background: transparent !important; padding-left: 0 !important; padding-right: 0 !important;
+}
+.corr-page .corr-assign-search input::-webkit-search-cancel-button { display: none; }
+.corr-page .corr-assign-clear {
+  flex-shrink: 0; display: grid; place-items: center;
+  width: 1.6rem; height: 1.6rem; padding: 0; border: none; border-radius: 8px;
+  background: var(--surface-2); color: var(--muted); cursor: pointer;
+}
+.corr-page .corr-assign-clear:hover { background: var(--surface-3); color: var(--ink); }
+.corr-page .corr-assign-field select { margin-top: 0.5rem; width: 100%; }
+.corr-page .corr-assign-note {
+  margin: 0.5rem 0 0; padding: 0.55rem 0.75rem; border-radius: 10px;
+  border: 1px solid var(--line-light); background: var(--company-subtle);
+  color: var(--company-dark); font-size: 0.82rem; line-height: 1.45;
+}
+.corr-page .corr-assign-btn {
+  flex-shrink: 0; display: inline-grid; place-items: center;
+  width: 1.9rem; height: 1.9rem; padding: 0; border: 1px solid var(--line-light);
+  border-radius: 9px; background: var(--surface-2); color: var(--muted);
+  cursor: pointer; transition: background var(--transition-fast), color var(--transition-fast), border-color var(--transition-fast);
+}
+.corr-page .corr-assign-btn:hover { background: var(--company-subtle); color: var(--company); border-color: var(--line); }
+.corr-page .corr-assign-btn:focus-visible { outline: 2px solid var(--company); outline-offset: 2px; }
+
+/* Assign-user combobox results dropdown */
+.corr-page .corr-assign-wrap { position: relative; }
+.corr-page .corr-assign-list {
+  position: absolute; left: 0; right: 0; top: calc(100% + 6px); z-index: 60;
+  margin: 0; padding: 0.35rem; list-style: none;
+  max-height: 16rem; overflow-y: auto;
+  border: 1px solid var(--line); border-radius: 14px;
+  background: var(--surface); box-shadow: var(--shadow-lg, 0 18px 40px rgba(6, 37, 27, 0.18));
+}
+.corr-page .corr-assign-list li { margin: 0; }
+.corr-page .corr-assign-option {
+  width: 100%; display: flex; align-items: center; gap: 0.65rem;
+  padding: 0.55rem 0.65rem; border: none; border-radius: 10px;
+  background: transparent; color: var(--ink); font: inherit; font-size: 0.88rem;
+  text-align: left; cursor: pointer;
+}
+.corr-page .corr-assign-option.is-highlighted { background: var(--company-subtle); }
+.corr-page .corr-assign-option.is-selected { color: var(--company-dark); font-weight: 650; }
+.corr-page .corr-assign-option > svg { flex-shrink: 0; margin-left: auto; color: var(--company); }
+.corr-page .corr-assign-avatar {
+  width: 2rem; height: 2rem; flex-shrink: 0; display: grid; place-items: center;
+  border-radius: 9px; background: var(--company-subtle); color: var(--company);
+  font-size: 0.68rem; font-weight: 800;
+}
+.corr-page .corr-assign-option-copy { display: flex; flex-direction: column; min-width: 0; gap: 0.05rem; }
+.corr-page .corr-assign-option-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.corr-page .corr-assign-option-meta { color: var(--muted); font-size: 0.74rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.corr-page .corr-assign-empty { padding: 0.7rem 0.8rem; color: var(--muted); font-size: 0.85rem; }
 .corr-page .corr-note {
   margin: 0; padding: 0.7rem 0.85rem; border-radius: 12px;
   border: 1px solid var(--line-light); background: var(--surface-2);

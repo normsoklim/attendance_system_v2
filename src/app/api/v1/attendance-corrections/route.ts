@@ -51,13 +51,48 @@ export async function POST(request: Request) {
     });
     if (!staff) return jsonError("Staff not found.", 404);
     const staffRoleName = getUserRoleName(staff);
-    if (
-      staffRoleName !== RoleName.STAFF &&
-      staffRoleName !== RoleName.HR &&
-      staffRoleName !== RoleName.ADMIN &&
-      staffRoleName !== RoleName.SUPER_ADMIN
-    ) {
+    // Any user with an assigned role can be corrected (staff, intern, boss,
+    // HR, admin, super admin) — only unassigned ("not yet role") accounts
+    // and users without a role row are excluded.
+    if (!staffRoleName || staffRoleName === RoleName.NOT_YET_ROLE) {
       return jsonError("Staff not found.", 404);
+    }
+
+    // Correcting another user's check-in/out times ("on behalf of") is only
+    // allowed for super admin, admin, HR and boss. The actor's role is
+    // verified against the database (not just the role string in the body).
+    const actorId = typeof body.actorId === "string" ? body.actorId.trim() : "";
+    if (actorId && actorId !== staffId) {
+      const actor = await prisma.user.findUnique({
+        where: { id: actorId },
+        include: { userRoles: { include: { role: true } } },
+      });
+      const actorRoleName = getUserRoleName(actor);
+      if (
+        actorRoleName !== RoleName.SUPER_ADMIN &&
+        actorRoleName !== RoleName.ADMIN &&
+        actorRoleName !== RoleName.HR &&
+        actorRoleName !== RoleName.BOSS
+      ) {
+        return jsonError(
+          "Only super admin, admin, HR or boss can correct another user's attendance.",
+          403,
+        );
+      }
+    } else if (!actorId && typeof body.actorRole === "string" && body.actorRole) {
+      // Legacy clients that only send a role string: accept the same
+      // privileged roles the review (PATCH) endpoint accepts.
+      if (
+        body.actorRole !== "boss" &&
+        body.actorRole !== "hr" &&
+        body.actorRole !== "admin" &&
+        body.actorRole !== "super_admin"
+      ) {
+        return jsonError(
+          "Only super admin, admin, HR or boss can correct another user's attendance.",
+          403,
+        );
+      }
     }
 
     // Prevent stacking multiple pending requests for the same staff member & date.

@@ -42,7 +42,7 @@ const navItems = [
   { id: "attendance", labelKey: "nav.attendance", icon: ClipboardCheck, group: "Workspace", bossOnly: false },
   { id: "face-enrollment", labelKey: "nav.faceEnrollment", icon: ScanFace, group: "Workspace", bossOnly: false },
   { id: "attendance-history", labelKey: "nav.attendanceHistory", icon: CalendarDays, group: "Workspace", bossOnly: false },
-  { id: "attendance-correction", labelKey: "nav.attendanceCorrection", icon: FilePenLine, group: "Workspace", bossOnly: false, hiddenRoles: ["boss", "hr"] },
+  { id: "attendance-correction", labelKey: "nav.attendanceCorrection", icon: FilePenLine, group: "Workspace", bossOnly: false },
   { id: "report-backup", labelKey: "nav.reportBackup", icon: DatabaseBackup, group: "Workspace", bossOnly: false, hiddenRoles: ["admin", "boss", "hr"] },
   { id: "permissions", labelKey: "nav.permissions", icon: FilePenLine, group: "Workspace", bossOnly: false },
   { id: "staff", labelKey: "nav.staff", icon: Users, group: "Management", bossOnly: false, hiddenRoles: ["staff", "intern", "not_yet_role"] },

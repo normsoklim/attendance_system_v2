@@ -5,6 +5,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { QrCode, ScanLine, AlertCircle, Radio, Infinity as InfinityIcon, Download } from "lucide-react";
 import QRCode from "qrcode";
 import { buildAttendanceScanUrl } from "@/features/attendance/utils/scan-url";
+import { canvasToPngBlob, drawQrPosterBackground, loadQrPatternImage, sharePngFile } from "@/features/attendance/utils/qrPosterBackground";
+import { QrPosterPreview } from "@/features/attendance/components/qr-poster-preview";
 
 export interface QrTokenData {
   token: string;
@@ -159,6 +161,9 @@ export function QrCodeDisplay({ initialData, preferredOrigin, users: usersProp }
   const [users, setUsers] = useState<QrUser[]>(usersProp ?? []);
   const [error, setError] = useState<string | null>(null);
   const [downloadSuccess, setDownloadSuccess] = useState(false);
+  // Mobile fallback: poster blob shown in a preview with a real download link
+  // (programmatic anchor clicks after async work are blocked on mobile).
+  const [posterBlob, setPosterBlob] = useState<Blob | null>(null);
 
   const refreshingRef = useRef(false);
   const initializedRef = useRef(false);
@@ -294,50 +299,11 @@ export function QrCodeDisplay({ initialData, preferredOrigin, users: usersProp }
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
 
-    // ── Background: premium modern mesh gradient (drawn directly) ──
-    // Base diagonal gradient
-    const bg = ctx.createLinearGradient(0, 0, W, H);
-    bg.addColorStop(0, "#f0fdf4");
-    bg.addColorStop(0.45, "#ecfeff");
-    bg.addColorStop(1, "#eef2ff");
-    ctx.fillStyle = bg;
-    ctx.fillRect(0, 0, W, H);
+    // ── Background: woven-triangle pattern, clean white wash ──
+    const patternImg = await loadQrPatternImage();
+    drawQrPosterBackground(ctx, W, H, patternImg);
 
-    // Layered radial mesh blobs (modern aurora look)
-    const blob = (x: number, y: number, r: number, color: string) => {
-      const g = ctx.createRadialGradient(x, y, 0, x, y, r);
-      g.addColorStop(0, color);
-      g.addColorStop(1, "rgba(255,255,255,0)");
-      ctx.fillStyle = g;
-      ctx.beginPath();
-      ctx.arc(x, y, r, 0, Math.PI * 2);
-      ctx.fill();
-    };
-    blob(W * 0.15, H * 0.12, 420, "rgba(16, 185, 129, 0.28)");
-    blob(W * 0.88, H * 0.10, 380, "rgba(56, 189, 248, 0.22)");
-    blob(W * 0.92, H * 0.85, 460, "rgba(99, 102, 241, 0.20)");
-    blob(W * 0.10, H * 0.90, 400, "rgba(16, 185, 129, 0.20)");
-    blob(W * 0.50, H * 0.50, 520, "rgba(255, 255, 255, 0.55)");
-
-    // Subtle dot-grid texture (premium SaaS feel)
-    ctx.save();
-    ctx.fillStyle = "rgba(15, 23, 42, 0.045)";
-    const gridGap = 44;
-    for (let y = gridGap; y < H; y += gridGap) {
-      for (let x = gridGap; x < W; x += gridGap) {
-        ctx.beginPath();
-        ctx.arc(x, y, 1.6, 0, Math.PI * 2);
-        ctx.fill();
-      }
-    }
-    ctx.restore();
-
-    // Soft vignette to focus the center
-    const vignette = ctx.createRadialGradient(W / 2, H / 2, H * 0.2, W / 2, H / 2, H * 0.75);
-    vignette.addColorStop(0, "rgba(255,255,255,0)");
-    vignette.addColorStop(1, "rgba(15, 23, 42, 0.06)");
-    ctx.fillStyle = vignette;
-    ctx.fillRect(0, 0, W, H);
+    // (dot-grid / vignette removed — the pattern + white wash replaces them)
 
     // ── Header ──
     ctx.textAlign = "center";
@@ -392,7 +358,7 @@ export function QrCodeDisplay({ initialData, preferredOrigin, users: usersProp }
       ctx.shadowColor = "rgba(15, 23, 42, 0.10)";
       ctx.shadowBlur = 40;
       ctx.shadowOffsetY = 16;
-      ctx.fillStyle = "rgba(255, 255, 255, 0.72)";
+      ctx.fillStyle = "#ffffff";
       ctx.beginPath();
       ctx.roundRect(cardX, cardY, cardW, cardH, 32);
       ctx.fill();
@@ -414,7 +380,7 @@ export function QrCodeDisplay({ initialData, preferredOrigin, users: usersProp }
       ctx.restore();
 
       // Card border
-      ctx.strokeStyle = "rgba(255, 255, 255, 0.9)";
+      ctx.strokeStyle = "rgba(15, 23, 42, 0.08)";
       ctx.lineWidth = 2;
       ctx.beginPath();
       ctx.roundRect(cardX, cardY, cardW, cardH, 32);
@@ -463,17 +429,20 @@ export function QrCodeDisplay({ initialData, preferredOrigin, users: usersProp }
     });
 
     // ── Footer ──
-    ctx.fillStyle = "#94a3b8";
+    ctx.fillStyle = "#64748b";
     ctx.font = "500 22px 'Inter', 'Noto Sans Khmer', -apple-system, sans-serif";
     ctx.fillText("Permanent QR codes  ·  Never expire", cx, H - 40);
 
-    const link = document.createElement("a");
-    link.href = canvas.toDataURL("image/png");
-    link.download = "attendance-qr-codes.png";
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    setDownloadSuccess(true);
+    // Mobile-safe save: try the native share sheet first; if that is not
+    // available (or was blocked after the async generation), show a preview
+    // with a real download link the user taps themselves. A programmatic
+    // anchor click here is ignored by iOS Safari / in-app webviews.
+    const blob = await canvasToPngBlob(canvas);
+    if (await sharePngFile(blob, "attendance-qr-codes.png")) {
+      setDownloadSuccess(true);
+    } else {
+      setPosterBlob(blob);
+    }
   }, [qrDataUrls]);
 
   if (error && (!tokens.checkIn || !tokens.checkOut)) {
@@ -578,6 +547,15 @@ export function QrCodeDisplay({ initialData, preferredOrigin, users: usersProp }
           These two QR codes are permanent and never expire
         </p>
       </footer>
+
+      {/* Mobile fallback preview with a real download link */}
+      {posterBlob && (
+        <QrPosterPreview
+          blob={posterBlob}
+          filename="attendance-qr-codes.png"
+          onClose={() => setPosterBlob(null)}
+        />
+      )}
 
       {/* Download success dialog — designed background matching the reference */}
       {downloadSuccess && (
