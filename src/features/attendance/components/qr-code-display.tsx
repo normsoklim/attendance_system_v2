@@ -387,9 +387,9 @@ export function QrCodeDisplay({ initialData, preferredOrigin, users: usersProp }
       ctx.stroke();
 
       // QR white container with soft shadow
-      const qrSize = 360;
+      const qrSize = 384;
       const qrX = cardX + (cardW - qrSize) / 2;
-      const qrY = cardY + 70;
+      const qrY = cardY + 60;
       ctx.save();
       ctx.shadowColor = "rgba(15, 23, 42, 0.12)";
       ctx.shadowBlur = 24;
@@ -398,6 +398,9 @@ export function QrCodeDisplay({ initialData, preferredOrigin, users: usersProp }
       ctx.beginPath();
       ctx.roundRect(qrX - 20, qrY - 20, qrSize + 40, qrSize + 40, 24);
       ctx.fill();
+      ctx.strokeStyle = "rgba(15, 23, 42, 0.08)";
+      ctx.lineWidth = 2;
+      ctx.stroke();
       ctx.restore();
 
       // QR image
@@ -412,7 +415,7 @@ export function QrCodeDisplay({ initialData, preferredOrigin, users: usersProp }
       const pillW = 220;
       const pillH = 56;
       const pillX = cardX + (cardW - pillW) / 2;
-      const pillY = qrY + qrSize + 60;
+      const pillY = qrY + qrSize + 48;
       ctx.save();
       ctx.shadowColor = accentSoft[i];
       ctx.shadowBlur = 20;

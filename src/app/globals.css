@@ -15713,7 +15713,7 @@ body,
   position: absolute;
   inset: 0;
   background-image:
-    linear-gradient(rgba(255, 255, 255, 0.84), rgba(255, 255, 255, 0.84)),
+    linear-gradient(rgba(255, 255, 255, 0.92), rgba(255, 255, 255, 0.92)),
     url("/qr-pattern.svg");
   background-size: cover;
   background-position: center;

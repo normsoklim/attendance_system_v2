@@ -42,9 +42,9 @@ export function drawQrPosterBackground(
     ctx.fillRect(0, 0, W, H);
   }
   const wash = ctx.createRadialGradient(W / 2, H / 2, H * 0.18, W / 2, H / 2, H * 0.85);
-  wash.addColorStop(0, "rgba(255,255,255,0.92)");
-  wash.addColorStop(0.55, "rgba(255,255,255,0.78)");
-  wash.addColorStop(1, "rgba(255,255,255,0.42)");
+  wash.addColorStop(0, "rgba(255,255,255,0.97)");
+  wash.addColorStop(0.5, "rgba(255,255,255,0.9)");
+  wash.addColorStop(1, "rgba(255,255,255,0.55)");
   ctx.fillStyle = wash;
   ctx.fillRect(0, 0, W, H);
   ctx.strokeStyle = "rgba(15, 23, 42, 0.10)";

@@ -1400,19 +1400,22 @@ export default function AttendancePage({
         ctx.roundRect(cardX, cardY, cardW, cardH, 32);
         ctx.stroke();
 
-        const qrSize = 360;
+        const qrSize = 384;
         const qrX = cardX + (cardW - qrSize) / 2;
-        const qrY = cardY + 64;
+        const qrY = cardY + 60;
         ctx.fillStyle = "#ffffff";
         ctx.beginPath();
         ctx.roundRect(qrX - 20, qrY - 20, qrSize + 40, qrSize + 40, 24);
         ctx.fill();
+        ctx.strokeStyle = "rgba(15, 23, 42, 0.08)";
+        ctx.lineWidth = 2;
+        ctx.stroke();
         if (card.img) ctx.drawImage(card.img, qrX, qrY, qrSize, qrSize);
 
         const pillW = 220;
         const pillH = 56;
         const pillX = cardX + (cardW - pillW) / 2;
-        const pillY = qrY + qrSize + 56;
+        const pillY = qrY + qrSize + 48;
         ctx.fillStyle = card.accent;
         ctx.beginPath();
         ctx.roundRect(pillX, pillY, pillW, pillH, pillH / 2);
