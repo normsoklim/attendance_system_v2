@@ -212,12 +212,17 @@ async function runReminders() {
     const nowMinutes = getPhnomPenhMinutes();
     // Fixed reminder start times (minutes since midnight, Phnom Penh) for events
     // that should be reminded during their window rather than only after the
-    // deadline. Morning from 08:00, afternoon from 13:00 (1:00 PM).
+    // deadline. These match the Vercel cron schedule in vercel.json (UTC+7
+    // converted to UTC): the API distinguishes reminder types purely by the
+    // current Cambodia time — morning from 08:15 (not 08:00), lunch from
+    // 12:00, afternoon from 13:00, end-of-day from 17:00. Follow-up cron runs
+    // re-check the same windows; the per-event/per-channel log below keeps
+    // every run idempotent (at most one reminder per event per channel/day).
     const REMINDER_START_MINUTES: Partial<Record<AttendanceEventType, number>> = {
-      [AttendanceEventType.MORNING_IN]: 8 * 60, // 08:00 AM
-      [AttendanceEventType.LUNCH_OUT]: 12 * 60 + 15, // 12:15 PM
+      [AttendanceEventType.MORNING_IN]: 8 * 60 + 15, // 08:15 AM
+      [AttendanceEventType.LUNCH_OUT]: 12 * 60, // 12:00 PM
       [AttendanceEventType.AFTERNOON_IN]: 13 * 60, // 01:00 PM
-      [AttendanceEventType.END_OF_DAY_OUT]: 17 * 60 + 15, // 05:15 PM
+      [AttendanceEventType.END_OF_DAY_OUT]: 17 * 60, // 05:00 PM
     };
 
     const remindable = statuses.filter((s) => {

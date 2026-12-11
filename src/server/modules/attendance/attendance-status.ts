@@ -1,17 +1,34 @@
 // src/server/modules/attendance/attendance-status.ts
 // Daily attendance status calculation based on the four event records.
 //
+// The daily status is now derived from the independent per-session
+// evaluation in attendance-evaluation.ts (evaluateAttendance):
+//
+//   * A valid check-in in EITHER session (morning OR afternoon) makes the
+//     overall daily status PRESENT (LATE only when the morning check-in
+//     itself was late). A missing morning scan therefore never overrides a
+//     valid afternoon check-in (Rule 3), and a missing afternoon scan never
+//     overrides a valid morning check-in.
+//   * With no check-in at all, the day is ABSENT once the absent-detection
+//     cutoff has passed, otherwise INCOMPLETE (still pending).
+//   * Session statuses themselves (Morning/Lunch/Afternoon/End-of-Day) are
+//     NOT stored in this single daily column — they are derived per session
+//     by evaluateAttendance from the scan timestamps.
+//
 // Statuses:
-//   PRESENT   - Morning check-in was on time (<= 08:15)
-//   LATE      - Morning check-in was after 08:15
-//   ABSENT    - No morning check-in by 09:00
-//   INCOMPLETE - Required attendance events are missing
+//   PRESENT   - Morning check-in was on time (or afternoon-only check-in)
+//   LATE      - Morning check-in was after the late threshold
+//   ABSENT    - No check-in at all by the absent-detection cutoff
+//   INCOMPLETE - Day still in progress / no check-in yet
 //   ON_LEAVE  - Employee has approved leave
 //   HOLIDAY   - Company holiday
 //   DAY_OFF   - Non-working day
 
 import { AttendanceStatus, WorkSchedule } from "@prisma/client";
-
+import {
+  evaluateAttendance,
+  type DailyStatus,
+} from "./attendance-evaluation";
 export interface AttendanceStatusInput {
   hasMorningIn: boolean;
   morningInTime?: Date;
@@ -23,21 +40,37 @@ export interface AttendanceStatusInput {
   currentTime?: Date;
 }
 
+/** Map the evaluator's daily status onto the Prisma daily-status enum. */
+function toPrismaStatus(daily: DailyStatus): AttendanceStatus {
+  switch (daily) {
+    case "PRESENT":
+      return AttendanceStatus.PRESENT;
+    case "LATE":
+      return AttendanceStatus.LATE;
+    case "ABSENT":
+      return AttendanceStatus.ABSENT;
+    case "PENDING":
+      return AttendanceStatus.INCOMPLETE;
+  }
+}
+
 /**
- * Convert an instant to minutes since midnight in Asia/Phnom_Penh.
- *
- * Using the server's UTC hours here made an on-time morning scan look late
- * (and vice versa) because Cambodia is UTC+7.
+ * Build the evaluator session from the boolean presence flags used by the
+ * scan services. Only presence (and the morning time, for LATE) matters for
+ * the daily status; the placeholder `now` timestamps are never persisted.
  */
-function getPhnomPenhMinutes(date: Date): number {
-  const parts = new Intl.DateTimeFormat("en-CA", {
-    timeZone: "Asia/Phnom_Penh",
-    hour: "2-digit",
-    minute: "2-digit",
-    hourCycle: "h23",
-  }).formatToParts(date);
-  const values = Object.fromEntries(parts.map((part) => [part.type, part.value]));
-  return Number(values.hour) * 60 + Number(values.minute);
+function sessionFromFlags(
+  input: AttendanceStatusInput | MobileAttendanceStatusInput,
+  now: Date,
+) {
+  return {
+    morningCheckIn: input.hasMorningIn
+      ? (input.morningInTime ?? now)
+      : null,
+    lunchCheckOut: input.hasLunchOut ? now : null,
+    afternoonCheckIn: input.hasAfternoonIn ? now : null,
+    endOfDayCheckOut: input.hasEndOfDayOut ? now : null,
+  };
 }
 
 /**
@@ -48,27 +81,21 @@ export function calculateAttendanceStatus(
 ): AttendanceStatus {
   const now = input.currentTime ?? new Date();
 
-  // If no morning check-in and past absent detection cutoff -> ABSENT
-  if (!input.hasMorningIn) {
-    const nowMinutes = getPhnomPenhMinutes(now);
-    if (nowMinutes >= input.absentDetectionMinutes) {
-      return AttendanceStatus.ABSENT;
-    }
-    // Before cutoff, no morning scan yet -> INCOMPLETE
+  // Has morning check-in recorded but no time -> INCOMPLETE (unchanged).
+  if (input.hasMorningIn && !input.morningInTime) {
     return AttendanceStatus.INCOMPLETE;
   }
 
-  // Has morning check-in - determine if late or on time
-  if (input.morningInTime) {
-    const morningMinutes = getPhnomPenhMinutes(input.morningInTime);
-    if (morningMinutes > input.lateAfterMinutes) {
-      return AttendanceStatus.LATE;
-    }
-    return AttendanceStatus.PRESENT;
-  }
+  const evaluation = evaluateAttendance(
+    sessionFromFlags(input, now),
+    now,
+    {
+      lateAfterMinutes: input.lateAfterMinutes,
+      absentDetectionMinutes: input.absentDetectionMinutes,
+    },
+  );
 
-  // Has morning check-in recorded but no time -> INCOMPLETE
-  return AttendanceStatus.INCOMPLETE;
+  return toPrismaStatus(evaluation.dailyStatus);
 }
 
 export interface MobileAttendanceStatusInput {
@@ -86,15 +113,16 @@ export interface MobileAttendanceStatusInput {
 /**
  * Calculate the daily attendance status for the mobile (GPS) attendance flow.
  *
- * Unlike the QR flow, an employee may legitimately start their day at any
- * window (e.g. first scan at 2 PM records AFTERNOON_IN). Therefore:
- *   - Any recorded event but an incomplete set -> INCOMPLETE (day still valid)
- *   - All required events -> PRESENT, or LATE if the morning check-in was late
- *   - No events yet -> ABSENT after the absent-detection cutoff, else INCOMPLETE
+ * Sessions are independent (see attendance-evaluation.ts): an employee may
+ * legitimately start their day in the afternoon, and that afternoon check-in
+ * alone makes the day PRESENT even though the morning session is ABSENT and
+ * lunch was NOT_ELIGIBLE. Likewise a morning-only day is PRESENT even if the
+ * afternoon scan was missed. The day is only ABSENT when there is no
+ * check-in at all past the absent-detection cutoff.
  *
  * For an AFTERNOON_SHIFT schedule only the afternoon check-in and end-of-day
- * check-out are required, and the employee is NEVER marked absent in the
- * morning (the morning is simply not required).
+ * check-out apply, and the employee is NEVER marked absent in the morning
+ * (the morning is simply not required).
  */
 export function calculateMobileAttendanceStatus(
   input: MobileAttendanceStatusInput
@@ -105,43 +133,35 @@ export function calculateMobileAttendanceStatus(
   const anyEvent =
     input.hasMorningIn || input.hasLunchOut || input.hasAfternoonIn || input.hasEndOfDayOut;
 
-  // The set of events that are actually required for this schedule.
-  const requiredCompleted = afternoonShift
-    ? Number(input.hasAfternoonIn) + Number(input.hasEndOfDayOut)
-    : Number(input.hasMorningIn) +
-      Number(input.hasLunchOut) +
-      Number(input.hasAfternoonIn) +
-      Number(input.hasEndOfDayOut);
-  const requiredTotal = afternoonShift ? 2 : 4;
+  const evaluation = evaluateAttendance(
+    sessionFromFlags(input, now),
+    now,
+    {
+      lateAfterMinutes: input.lateAfterMinutes,
+      absentDetectionMinutes: input.absentDetectionMinutes,
+      workSchedule: input.workSchedule,
+    },
+  );
 
-  // All required events completed.
-  if (requiredCompleted >= requiredTotal) {
-    if (!afternoonShift && input.morningInTime) {
-      const morningMinutes = getPhnomPenhMinutes(input.morningInTime);
-      if (morningMinutes > input.lateAfterMinutes) {
-        return AttendanceStatus.LATE;
-      }
-    }
-    return AttendanceStatus.PRESENT;
-  }
-
-  // Some progress but the required set is not complete yet.
-  if (anyEvent) {
+  // A check-out scan without any check-in is not a worked day, but it is
+  // also not an absence — the day is simply incomplete.
+  if (
+    !input.hasMorningIn &&
+    !input.hasAfternoonIn &&
+    anyEvent &&
+    evaluation.dailyStatus === "ABSENT"
+  ) {
     return AttendanceStatus.INCOMPLETE;
   }
 
-  // No events recorded yet.
-  // Afternoon-shift employees are never auto-marked absent in real time (their
-  // morning is not required); a true full-day absence is handled by the daily
-  // absent-detection job.
-  if (afternoonShift) {
+  // Afternoon-shift employees are never auto-marked absent in real time
+  // (their morning is not required); a true full-day absence is handled by
+  // the daily absent-detection job.
+  if (afternoonShift && evaluation.dailyStatus === "ABSENT") {
     return AttendanceStatus.INCOMPLETE;
   }
 
-  if (getPhnomPenhMinutes(now) >= input.absentDetectionMinutes) {
-    return AttendanceStatus.ABSENT;
-  }
-  return AttendanceStatus.INCOMPLETE;
+  return toPrismaStatus(evaluation.dailyStatus);
 }
 
 /**

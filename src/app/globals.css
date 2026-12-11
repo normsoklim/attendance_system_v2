@@ -21311,3 +21311,659 @@ html[data-theme="dark"][data-background] .system-loader-shell {
   }
 }
 
+/* ══════════════════════════════════════════════════════════════════════
+   ATTENDANCE CORRECTION · CLEAN MODERN REDESIGN (final, loaded last)
+   Scoped to .corr-page. No emojis — Lucide icons only. Token-driven
+   (light + dark + accent), calm surfaces, segmented controls, soft
+   status chips and quiet empty states. Logic/markup hooks unchanged.
+   ══════════════════════════════════════════════════════════════════════ */
+.corr-page { gap: 1.25rem; }
+.corr-page .att-main { gap: 1.25rem; align-items: start; }
+.corr-page .corr-request-card { width: min(100%, 880px); }
+.corr-page .att-card {
+  border: 1px solid var(--line-light);
+  border-radius: 20px;
+  padding: 1.35rem 1.4rem;
+  box-shadow: var(--shadow-card);
+  background: var(--surface);
+}
+.corr-page .att-card:hover { transform: none; box-shadow: var(--shadow-md); border-color: var(--line); }
+
+/* Card heads — icon chip + title/subtitle, count pushed right */
+.corr-page .corr-card-head {
+  display: flex; align-items: center; gap: 0.8rem;
+  padding-bottom: 1rem; margin-bottom: 1.1rem;
+  border-bottom: 1px solid var(--line-light);
+}
+.corr-page .corr-head-icon {
+  width: 42px; height: 42px; flex-shrink: 0;
+  display: grid; place-items: center;
+  border-radius: 13px;
+  background: linear-gradient(135deg, var(--company), var(--company-light));
+  color: #fff; box-shadow: 0 6px 16px var(--company-glow);
+}
+.corr-page .corr-head-copy { flex: 1; min-width: 0; }
+.corr-page .corr-head-sub { margin: 0.15rem 0 0; color: var(--muted); font-size: 0.8rem; line-height: 1.45; }
+.corr-page .corr-card-head .att-card-title { margin: 0; font-size: 1.08rem; letter-spacing: -0.02em; }
+.corr-page .corr-card-head .att-card-title svg { padding: 0; background: none; border-radius: 0; }
+.corr-page .corr-count-badge {
+  min-width: 1.9rem; height: 1.9rem; padding: 0 0.55rem;
+  background: var(--company-subtle); color: var(--company);
+  font-size: 0.8rem; font-weight: 800; font-variant-numeric: tabular-nums;
+}
+
+/* Form — single calm column, generous rhythm */
+.corr-page .correction-form { grid-template-columns: 1fr; gap: 1rem; }
+.corr-page .corr-field-label,
+.corr-page .correction-form .field label {
+  color: var(--muted); font-size: 0.7rem; font-weight: 700;
+  letter-spacing: 0.06em; text-transform: uppercase;
+}
+.corr-page .correction-form .field input,
+.corr-page .correction-form .field select,
+.corr-page .correction-form .field textarea {
+  border: 1.5px solid var(--line); border-radius: 12px;
+  background: var(--surface); padding: 0.68rem 0.85rem;
+  font-size: 0.9rem; font-variant-numeric: tabular-nums;
+}
+.corr-page .correction-form .field textarea { resize: vertical; line-height: 1.55; }
+.corr-page .correction-form .field input:hover,
+.corr-page .correction-form .field textarea:hover { border-color: var(--muted-light); }
+.corr-page .correction-form .field input:focus,
+.corr-page .correction-form .field textarea:focus {
+  border-color: var(--company); box-shadow: 0 0 0 3px var(--company-glow); outline: none;
+}
+.corr-page .corr-field-hint { margin: 0.35rem 0 0; color: var(--muted-light); font-size: 0.78rem; line-height: 1.45; }
+.corr-page .corr-note {
+  margin: 0; padding: 0.7rem 0.85rem; border-radius: 12px;
+  border: 1px solid var(--line-light); background: var(--surface-2);
+  color: var(--muted); font-size: 0.8rem; line-height: 1.5;
+}
+
+/* Segmented controls (kind / duration / session) */
+.corr-page .corr-seg {
+  display: flex; gap: 0.3rem; padding: 0.3rem;
+  border: 1px solid var(--line-light); border-radius: 14px; background: var(--surface-2);
+}
+.corr-page .corr-seg-btn {
+  flex: 1; min-height: 2.55rem; padding: 0.5rem 0.7rem;
+  display: inline-flex; align-items: center; justify-content: center; gap: 0.45rem;
+  border: 1px solid transparent; border-radius: 10px; background: transparent;
+  color: var(--muted); font: inherit; font-size: 0.85rem; font-weight: 650;
+  cursor: pointer; transition: background var(--transition-fast), color var(--transition-fast), box-shadow var(--transition-fast);
+}
+.corr-page .corr-seg-btn svg { flex-shrink: 0; }
+.corr-page .corr-seg-btn:hover { color: var(--ink); }
+.corr-page .corr-seg-btn.is-active {
+  background: var(--surface); border-color: var(--line-light);
+  color: var(--company); box-shadow: var(--shadow-sm);
+}
+.corr-page .corr-seg-btn:focus-visible { outline: 2px solid var(--company); outline-offset: 2px; }
+
+/* Recorded times — quiet tiles with Lucide icon chips */
+.corr-page .corr-recorded {
+  padding: 0.9rem 1rem; border: 1px solid var(--line-light);
+  border-radius: 14px; background: var(--surface-2);
+}
+.corr-page .corr-recorded-head {
+  display: flex; align-items: center; gap: 0.4rem;
+  margin-bottom: 0.7rem; color: var(--muted);
+  font-size: 0.68rem; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase;
+}
+.corr-page .corr-recorded-head svg { color: var(--company); }
+.corr-page .corr-recorded-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0.55rem; }
+.corr-page .corr-recorded-item {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 0.35rem;
+  padding: 0.65rem 0.7rem; border: 1px solid var(--line-light);
+  border-radius: 12px; background: var(--surface);
+}
+.corr-page .corr-recorded-label { display: inline-flex; align-items: center; gap: 0.45rem; color: var(--muted); font-size: 0.72rem; font-weight: 600; }
+.corr-page .corr-recorded-icon {
+  width: 26px; height: 26px; flex-shrink: 0; display: grid; place-items: center;
+  border-radius: 8px; background: var(--company-subtle); color: var(--company);
+}
+.corr-page .corr-recorded-value { color: var(--ink); font-size: 0.98rem; font-weight: 800; letter-spacing: -0.01em; }
+.corr-page .corr-recorded-empty { margin: 0; font-size: 0.82rem; }
+
+/* Corrected times + working hours */
+.corr-page .corr-time-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.85rem; }
+.corr-page .corr-workhours {
+  padding: 0.8rem 1rem; border-radius: 14px;
+  border: 1px solid var(--line-light);
+  background: radial-gradient(120% 100% at 100% 0%, var(--company-subtle), transparent 60%), var(--surface-2);
+}
+.corr-page .corr-workhours-icon {
+  width: 30px; height: 30px; display: grid; place-items: center; flex-shrink: 0;
+  border-radius: 9px; background: var(--surface); border: 1px solid var(--line-light); color: var(--company);
+}
+.corr-page .corr-submit-btn {
+  width: 100%; min-height: 2.9rem; justify-content: center; gap: 0.5rem;
+  border-radius: 13px; font-size: 0.92rem; font-weight: 700;
+  box-shadow: 0 8px 22px var(--company-glow);
+}
+
+/* Own history chips */
+.corr-page .correction-history { margin-top: 1.15rem; padding-top: 1rem; gap: 0.5rem; }
+.corr-page .correction-history-item {
+  padding: 0.65rem 0.8rem; border-radius: 12px;
+  background: var(--surface); font-variant-numeric: tabular-nums;
+}
+.corr-page .correction-history-item--clickable:hover { background: var(--company-subtle); }
+
+/* Search card — flush, no heavy chrome */
+.corr-page .correction-search-card { padding: 0.85rem 1rem; border-radius: 16px; }
+.corr-page .correction-search-card .dept-search {
+  flex: 1 1 100%; max-width: none; min-height: 2.7rem;
+  border-radius: 12px; background: var(--surface-2);
+}
+.corr-page .correction-search-card .dept-search:focus-within { background: var(--surface); }
+
+/* Review rows */
+.corr-page .correction-review-row { border-radius: 16px; padding: 1rem 1.1rem; }
+.corr-page .corr-staff-cell { display: inline-flex; align-items: center; gap: 0.6rem; min-width: 0; }
+.corr-page .corr-avatar {
+  width: 34px; height: 34px; flex-shrink: 0; display: grid; place-items: center;
+  border-radius: 11px; background: var(--company-subtle); color: var(--company);
+  font-size: 0.72rem; font-weight: 800; letter-spacing: 0.02em;
+}
+.corr-page .corr-staff-name { overflow-wrap: anywhere; }
+.corr-page .corr-approve-btn {
+  background: var(--success-bg); color: var(--success);
+  border: 1px solid var(--line-light); box-shadow: none;
+}
+.corr-page .corr-approve-btn:hover:not(:disabled) { background: var(--success); color: #fff; filter: none; transform: translateY(-1px); }
+.corr-page .corr-reject-btn {
+  background: var(--danger-bg); color: var(--danger);
+  border: 1px solid var(--line-light); box-shadow: none;
+}
+.corr-page .corr-reject-btn:hover:not(:disabled) { background: var(--danger); color: #fff; filter: none; transform: translateY(-1px); }
+.corr-page .correction-history-card .correction-icon-btn {
+  background: var(--surface-2); color: var(--muted); border: 1px solid var(--line-light); box-shadow: none;
+}
+.corr-page .correction-history-card .correction-icon-btn:hover { background: var(--company-subtle); color: var(--company); }
+
+/* Empty states — dashed, quiet, centred */
+.corr-page .corr-empty {
+  display: flex; flex-direction: column; align-items: center; gap: 0.6rem;
+  padding: 1.8rem 1rem; text-align: center;
+  border: 1.5px dashed var(--line); border-radius: 14px; background: var(--surface-2);
+}
+.corr-page .corr-empty-icon {
+  width: 44px; height: 44px; display: grid; place-items: center;
+  border-radius: 50%; background: var(--surface); color: var(--muted-light);
+  border: 1px solid var(--line-light);
+}
+.corr-page .corr-empty p { margin: 0; color: var(--muted); font-size: 0.86rem; font-weight: 550; }
+
+/* Dark theme — tokens flip; keep segmented/empty surfaces readable */
+:root[data-theme="dark"] .corr-page .corr-seg,
+:root[data-theme="dark"] .corr-page .corr-recorded,
+:root[data-theme="dark"] .corr-page .corr-empty { background: var(--surface-2) !important; }
+:root[data-theme="dark"] .corr-page .corr-seg-btn.is-active,
+:root[data-theme="dark"] .corr-page .corr-recorded-item,
+:root[data-theme="dark"] .corr-page .corr-empty-icon { background: var(--surface) !important; }
+:root[data-theme="dark"] .corr-page .corr-approve-btn:hover:not(:disabled) { color: #06301f; }
+:root[data-theme="dark"] .corr-page .corr-reject-btn:hover:not(:disabled) { color: #fff; }
+
+/* Responsive */
+@media (max-width: 900px) {
+  .corr-page .corr-recorded-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 640px) {
+  .corr-page .att-card { padding: 1.05rem; border-radius: 16px; }
+  .corr-page .corr-request-card { width: 100%; }
+  .corr-page .corr-seg { flex-direction: column; }
+  .corr-page .corr-seg-btn { width: 100%; min-height: 2.7rem; }
+  .corr-page .corr-time-grid { grid-template-columns: 1fr; }
+  .corr-page .corr-recorded-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .corr-page .corr-head-icon { width: 38px; height: 38px; border-radius: 11px; }
+}
+@media (max-width: 400px) {
+  .corr-page .corr-recorded-grid { grid-template-columns: 1fr; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .corr-page .corr-seg-btn,
+  .corr-page .corr-approve-btn,
+  .corr-page .corr-reject-btn { transition: none; }
+  .corr-page .corr-approve-btn:hover:not(:disabled),
+  .corr-page .corr-reject-btn:hover:not(:disabled) { transform: none; }
+}
+
+/* ── Request correction · desktop/tablet fit ──────────────────────────
+   The card spans the full content width (no 880px cap) and the form
+   becomes a multi-column grid on wider screens instead of one tall
+   stretched column: kind + date on one row, recorded tiles in 4,
+   corrected times in 4, reason full-width, submit anchored right.
+   Phones (<641px) keep the single-column layout above. */
+.corr-page .corr-request-card { width: 100%; }
+.corr-page .correction-form .field { min-width: 0; }
+.corr-page .correction-form .field input[type="date"],
+.corr-page .correction-form .field input[type="time"] { min-width: 0; width: 100%; }
+.corr-page .corr-seg-btn { line-height: 1.3; text-align: center; }
+
+/* Tablet (641–1023px): two-column form */
+@media (min-width: 641px) and (max-width: 1023px) {
+  .corr-page .correction-form { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .corr-page .corr-kind-field,
+  .corr-page .corr-date-field,
+  .corr-page .corr-recorded,
+  .corr-page .corr-time-grid,
+  .corr-page .corr-workhours,
+  .corr-page .correction-reason,
+  .corr-page .corr-note { grid-column: 1 / -1; }
+  .corr-page .corr-event-field { grid-column: span 1; }
+  .corr-page .corr-submit-btn { grid-column: 1 / -1; }
+  .corr-page .corr-time-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .corr-page .corr-recorded-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+/* Desktop (≥1024px): four-column form, compact height */
+@media (min-width: 1024px) {
+  .corr-page .correction-form {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 1rem 1.1rem;
+  }
+  .corr-page .corr-kind-field { grid-column: span 3; }
+  .corr-page .corr-date-field { grid-column: span 1; }
+  .corr-page .corr-recorded { grid-column: 1 / -1; }
+  .corr-page .corr-event-field { grid-column: span 2; }
+  .corr-page .corr-time-grid {
+    grid-column: 1 / -1;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 1rem 1.1rem;
+  }
+  .corr-page .corr-workhours { grid-column: 1 / -1; }
+  .corr-page .correction-reason { grid-column: 1 / -1; }
+  .corr-page .corr-note { grid-column: 1 / -1; }
+  .corr-page .corr-submit-btn {
+    grid-column: 3 / -1;
+    width: 100%;
+    justify-self: stretch;
+  }
+  .corr-page .corr-recorded-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  /* Own-history chips: two per row instead of stretched full-width rows */
+  .corr-page .correction-history { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+/* Wide desktop (≥1440px): keep the form readable, don't stretch forever */
+@media (min-width: 1440px) {
+  .corr-page .corr-request-card { width: 100%; }
+  .corr-page .correction-history { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+
+/* ══════════════════════════════════════════════════════════════════════
+   PERMISSIONS · CLEAN MODERN REDESIGN (final, loaded last)
+   Scoped to .perm-page. Soft neutral surfaces, one accent (--company,
+   which already follows the user's accent + dark themes), generous
+   whitespace, rounded cards, calm form controls, soft status/action
+   buttons and quiet empty states. Logic/markup hooks unchanged.
+   ══════════════════════════════════════════════════════════════════════ */
+.perm-page { gap: 1.35rem; min-width: 0; }
+
+/* ── Header · keeps the original green .page-header colors ──
+   Only the layout is refined (copy left, summary chips right); the
+   gradient, accent bar, glow and text colors stay exactly as before. */
+.perm-page .perm-header {
+  display: flex; align-items: flex-start; justify-content: space-between;
+  gap: 1rem 1.5rem; flex-wrap: wrap;
+  margin-bottom: 0;
+}
+.perm-page .perm-header-copy { flex: 1 1 18rem; min-width: 0; }
+.perm-page .perm-header .page-subtitle { max-width: 36rem; }
+
+/* Header summary chips — translucent pills on the green header */
+.perm-page .perm-summary {
+  display: flex; flex-wrap: wrap; gap: 0.5rem;
+  flex: 0 1 auto; justify-content: flex-end;
+}
+.perm-page .perm-summary-chip {
+  display: inline-flex; align-items: center; gap: 0.45rem;
+  min-height: 2.15rem; padding: 0.35rem 0.75rem;
+  border: 1px solid rgba(255, 255, 255, 0.18); border-radius: 999px;
+  background: rgba(255, 255, 255, 0.14); color: #ffffff;
+  font-size: 0.8rem; font-weight: 600; white-space: nowrap;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+}
+.perm-page .perm-summary-dot {
+  width: 7px; height: 7px; flex-shrink: 0; border-radius: 50%;
+  background: rgba(255, 255, 255, 0.75);
+}
+.perm-page .perm-summary-chip--pending .perm-summary-dot { background: #fcd28a; }
+.perm-page .perm-summary-chip--approved .perm-summary-dot { background: #6ee7b7; }
+.perm-page .perm-summary-chip--rejected .perm-summary-dot { background: #fca5a5; }
+.perm-page .perm-summary-chip--total .perm-summary-dot { background: #ffffff; }
+.perm-page .perm-summary-label { color: rgba(255, 255, 255, 0.75); font-size: 0.74rem; font-weight: 650; }
+.perm-page .perm-summary-value {
+  color: #ffffff; font-size: 0.92rem; font-weight: 800;
+  font-variant-numeric: tabular-nums; letter-spacing: -0.01em;
+}
+
+/* ── Cards · calm surfaces, no lift on hover ── */
+.perm-page .perm-card {
+  padding: 1.5rem 1.6rem;
+  border: 1px solid var(--line-light); border-radius: 20px;
+  background: var(--surface); box-shadow: var(--shadow-card);
+}
+.perm-page .perm-card:hover { transform: none; box-shadow: var(--shadow-md); border-color: var(--line); }
+.perm-page .perm-grid { align-items: start; gap: 1.35rem; }
+@media (min-width: 1100px) {
+  .perm-page .perm-grid { grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); }
+}
+
+/* Card heads — accent icon chip + title/subtitle + count badge */
+.perm-page .perm-card-head {
+  display: flex; align-items: center; gap: 0.8rem;
+  padding-bottom: 1rem; margin-bottom: 1.1rem;
+  border-bottom: 1px solid var(--line-light);
+}
+.perm-page .perm-head-icon {
+  width: 42px; height: 42px; flex-shrink: 0;
+  display: grid; place-items: center; border-radius: 13px;
+  background: linear-gradient(135deg, var(--company), var(--company-light));
+  color: #fff; box-shadow: 0 6px 16px var(--company-glow);
+}
+.perm-page .perm-head-copy { flex: 1; min-width: 0; }
+.perm-page .perm-head-title {
+  display: block; margin: 0; padding: 0; border: 0;
+  font-size: 1.08rem; letter-spacing: -0.02em;
+}
+.perm-page .perm-head-title::before { display: none; }
+.perm-page .perm-head-sub { margin: 0.15rem 0 0; color: var(--muted); font-size: 0.8rem; line-height: 1.45; }
+.perm-page .perm-count-badge {
+  min-width: 1.9rem; height: 1.9rem; padding: 0 0.55rem; flex-shrink: 0;
+  display: inline-grid; place-items: center; border-radius: 999px;
+  background: var(--company-subtle); color: var(--company);
+  font-size: 0.8rem; font-weight: 800; font-variant-numeric: tabular-nums;
+}
+
+/* ── Search · full-width quiet field inside the card ── */
+.perm-page .perm-search {
+  flex: 1 1 100%; max-width: none; min-width: 0; min-height: 2.7rem;
+  margin-bottom: 1rem; border-radius: 12px; background: var(--surface-2);
+}
+.perm-page .perm-search:focus-within { background: var(--surface); }
+.perm-page .perm-search input::-webkit-search-cancel-button { display: none; }
+
+/* ── Form · generous rhythm, clear labels, strong focus ── */
+.perm-page .perm-form { gap: 1rem; }
+
+/* "My Permission Request" form (review view) — uses the full card width
+   as a clean multi-column grid on wider screens instead of one tall
+   stretched column. Phones keep the single-column layout above. */
+@media (min-width: 641px) {
+  .perm-page--review .perm-form {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 1rem 1.25rem; align-items: start;
+  }
+  .perm-page--review .perm-field--email,
+  .perm-page--review .perm-field--dates,
+  .perm-page--review .perm-field--readonly,
+  .perm-page--review .perm-field--reason,
+  .perm-page--review .perm-field--upload { grid-column: 1 / -1; }
+  .perm-page--review .perm-form-submit { grid-column: 1 / -1; justify-self: end; align-self: start; min-width: 15rem; }
+}
+@media (min-width: 1024px) {
+  .perm-page--review .perm-form {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-auto-flow: dense;
+    gap: 1.15rem 1.25rem;
+  }
+  .perm-page--review .perm-field--person,
+  .perm-page--review .perm-field--leave-type { grid-column: span 1; }
+  .perm-page--review .perm-field--email { grid-column: span 2; }
+  .perm-page--review .perm-field--dates,
+  .perm-page--review .perm-field--readonly,
+  .perm-page--review .perm-field--halfday,
+  .perm-page--review .perm-field--reason,
+  .perm-page--review .perm-field--upload { grid-column: span 2; }
+  /* Align the Days/From inputs with the To/Return inputs: the
+     auto-calculated panel is taller (caption + fields), so anchor the
+     plain date fields to the bottom of the shared row and push the
+     panel's fields to its bottom edge. */
+  .perm-page--review .perm-field--dates { align-self: end; }
+  .perm-page--review .perm-field--readonly {
+    align-self: stretch; display: flex; flex-direction: column;
+  }
+  .perm-page--review .perm-field--readonly .perm-form-row { margin-top: auto; }
+  .perm-page--review .perm-field--readonly .perm-readonly-head { margin-bottom: 0.45rem; }
+  /* Reason + submit share a row: fixed comfortable textarea height (no
+     resize handle) and the button anchored to the bottom edge. */
+  .perm-page--review .perm-field--reason textarea { resize: none; min-height: 6.75rem; }
+  .perm-page--review .perm-form-submit { grid-column: 3 / -1; justify-self: stretch; align-self: end; }
+}
+.perm-page .perm-form .field { gap: 0.4rem; min-width: 0; }
+.perm-page .perm-form .field label,
+.perm-page .perm-field-label {
+  color: var(--ink-soft); font-size: 0.7rem; font-weight: 700;
+  letter-spacing: 0.06em; text-transform: uppercase;
+}
+/* "Requesting for" reads as a read-only field, aligned with the inputs beside it */
+.perm-page .perm-form-person {
+  min-height: 2.85rem; margin: 0; padding: 0.4rem 0.85rem;
+  border: 1.5px solid var(--line-light); border-radius: 12px;
+  background: var(--surface-2);
+}
+.perm-page .perm-required { color: var(--danger); }
+.perm-page .perm-field-hint { margin: 0.1rem 0 0; color: var(--muted-light); font-size: 0.78rem; line-height: 1.45; }
+.perm-page .perm-form .field input,
+.perm-page .perm-form .field select,
+.perm-page .perm-form .field textarea {
+  min-height: 2.85rem; padding: 0.68rem 0.85rem;
+  border: 1.5px solid var(--line); border-radius: 12px;
+  background: var(--surface); color: var(--ink);
+  font-size: 0.9rem; font-variant-numeric: tabular-nums;
+  transition: border-color var(--transition-fast), box-shadow var(--transition-fast), background var(--transition-fast);
+}
+.perm-page .perm-form .field textarea { resize: vertical; line-height: 1.55; font-variant-numeric: normal; }
+.perm-page .perm-form .field input::placeholder,
+.perm-page .perm-form .field textarea::placeholder { color: var(--muted-light); }
+.perm-page .perm-form .field input:hover,
+.perm-page .perm-form .field select:hover,
+.perm-page .perm-form .field textarea:hover { border-color: var(--muted-light); }
+.perm-page .perm-form .field input:focus,
+.perm-page .perm-form .field select:focus,
+.perm-page .perm-form .field textarea:focus {
+  outline: none; border-color: var(--company);
+  box-shadow: 0 0 0 3px var(--company-glow);
+}
+.perm-page .perm-form .field input:focus-visible,
+.perm-page .perm-form .field select:focus-visible,
+.perm-page .perm-form .field textarea:focus-visible { outline: 2px solid var(--company); outline-offset: 1px; }
+
+/* Selects with a custom chevron (native menu/accessibility preserved) */
+.perm-page .perm-select-wrap { position: relative; }
+.perm-page .perm-select-wrap select {
+  appearance: none; -webkit-appearance: none;
+  width: 100%; padding-right: 2.4rem; cursor: pointer;
+}
+.perm-page .perm-select-chevron {
+  position: absolute; right: 0.8rem; top: 50%;
+  transform: translateY(-50%); pointer-events: none;
+  color: var(--muted-light); transition: color var(--transition-fast);
+}
+.perm-page .perm-select-wrap:focus-within .perm-select-chevron { color: var(--company); }
+
+/* Half-day segmented picker (same state/validation as the old dropdown) */
+.perm-page .perm-seg {
+  display: flex; gap: 0.3rem; padding: 0.3rem;
+  border: 1px solid var(--line-light); border-radius: 14px; background: var(--surface-2);
+}
+.perm-page .perm-seg-btn {
+  flex: 1; min-height: 2.55rem; padding: 0.5rem 0.7rem;
+  display: inline-flex; align-items: center; justify-content: center;
+  border: 1px solid transparent; border-radius: 10px; background: transparent;
+  color: var(--muted); font: inherit; font-size: 0.85rem; font-weight: 650;
+  cursor: pointer;
+  transition: background var(--transition-fast), color var(--transition-fast), box-shadow var(--transition-fast);
+}
+.perm-page .perm-seg-btn:hover { color: var(--ink); }
+.perm-page .perm-seg-btn.is-active {
+  background: var(--surface); border-color: var(--line-light);
+  color: var(--company); box-shadow: var(--shadow-sm);
+}
+.perm-page .perm-seg-btn:focus-visible { outline: 2px solid var(--company); outline-offset: 2px; }
+
+/* Auto-calculated dates panel */
+.perm-page .perm-form .perm-readonly {
+  padding: 0.9rem 1rem; border-radius: 14px;
+  border: 1px solid var(--line-light); background: var(--surface-2);
+}
+.perm-page .perm-form .perm-readonly-head {
+  display: flex; align-items: center; gap: 0.4rem;
+  margin-bottom: 0.7rem; color: var(--muted);
+}
+.perm-page .perm-form .perm-readonly-head svg { color: var(--company); flex-shrink: 0; }
+.perm-page .perm-form .perm-readonly input[readonly] {
+  background: var(--surface); color: var(--ink-soft); cursor: not-allowed;
+}
+
+/* Upload dropzone — keyboard focusable, clear hover/focus */
+.perm-page .perm-upload {
+  padding: 1.25rem 1rem; border-radius: 14px;
+  transition: border-color var(--transition-fast), background var(--transition-fast), box-shadow var(--transition-fast);
+}
+.perm-page .perm-upload:hover { border-color: var(--company); background: var(--company-subtle); }
+.perm-page .perm-upload:focus-visible {
+  outline: 2px solid var(--company); outline-offset: 2px;
+  border-color: var(--company); box-shadow: 0 0 0 3px var(--company-glow);
+}
+.perm-page .perm-upload-icon { color: var(--company); }
+.perm-page .perm-upload-remove {
+  min-height: 2rem; padding: 0.3rem 0.65rem; border-radius: 8px;
+}
+.perm-page .perm-upload-remove:focus-visible { outline: 2px solid var(--danger); outline-offset: 2px; }
+
+/* Submit — the one clear primary action */
+.perm-page .perm-form-submit {
+  min-height: 3rem; margin-top: 0.25rem; border-radius: 13px;
+  font-size: 0.92rem; font-weight: 700;
+  background: linear-gradient(135deg, var(--company), var(--company-light));
+  box-shadow: 0 8px 22px var(--company-glow);
+}
+.perm-page .perm-form-submit:hover:not(:disabled) { transform: translateY(-1px); filter: brightness(1.05); }
+.perm-page .perm-form-submit:active:not(:disabled) { transform: translateY(0) scale(0.99); }
+.perm-page .perm-form-submit:focus-visible { outline: 2px solid var(--company); outline-offset: 3px; }
+.perm-page .perm-alert { margin-top: 1rem; border-radius: 12px; }
+
+/* ── Review table rows · keyboard expandable ── */
+.perm-page .perm-row { cursor: pointer; }
+.perm-page .perm-row:focus-visible { outline: 2px solid var(--company); outline-offset: -2px; }
+.perm-page .perm-row.is-expanded { background: var(--surface-2); }
+.perm-page .perm-row.is-new td:first-child { box-shadow: inset 3px 0 0 var(--company); }
+.perm-page .perm-staff-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Soft approve / reject actions (solid on hover, like corrections) */
+.perm-page .perm-approve-btn,
+.perm-page .perm-reject-btn {
+  min-height: 2.35rem; padding: 0.4rem 0.65rem; border-radius: 10px;
+  border: 1px solid var(--line-light); box-shadow: none;
+  transition: background var(--transition-fast), color var(--transition-fast), transform var(--transition-fast), filter var(--transition-fast);
+}
+.perm-page .perm-approve-btn { background: var(--success-bg); color: var(--success); }
+.perm-page .perm-approve-btn:hover:not(:disabled) { background: var(--success); color: #fff; filter: none; transform: translateY(-1px); }
+.perm-page .perm-reject-btn { background: var(--danger-bg); color: var(--danger); }
+.perm-page .perm-reject-btn:hover:not(:disabled) { background: var(--danger); color: #fff; filter: none; transform: translateY(-1px); }
+.perm-page .perm-approve-btn:active:not(:disabled),
+.perm-page .perm-reject-btn:active:not(:disabled) { transform: translateY(0) scale(0.97); }
+.perm-page .perm-approve-btn:focus-visible,
+.perm-page .perm-reject-btn:focus-visible { outline: 2px solid var(--company); outline-offset: 2px; }
+.perm-page .perm-row-actions { justify-content: flex-end; flex-wrap: nowrap; }
+
+/* Mobile review cards */
+.perm-page .perm-mobile-item:focus-visible { outline: 2px solid var(--company); outline-offset: 2px; }
+.perm-page .perm-mobile-item.is-expanded { border-color: var(--company); box-shadow: 0 0 0 1px var(--company) inset, var(--shadow-sm); }
+.perm-page .perm-mobile-actions { margin-top: 0.85rem; display: flex; gap: 0.5rem; }
+.perm-page .perm-mobile-action-btn { flex: 1; justify-content: center; min-height: 2.75rem; font-weight: 700; }
+
+/* ── Empty states · dashed, quiet, centred ── */
+.perm-page .perm-empty {
+  display: flex; flex-direction: column; align-items: center; gap: 0.6rem;
+  padding: 1.8rem 1rem; text-align: center;
+  border: 1.5px dashed var(--line); border-radius: 14px; background: var(--surface-2);
+}
+.perm-page .perm-empty-icon {
+  width: 44px; height: 44px; display: grid; place-items: center;
+  border-radius: 50%; background: var(--surface);
+  border: 1px solid var(--line-light); color: var(--muted-light);
+}
+.perm-page .perm-empty p { margin: 0; color: var(--muted); font-size: 0.86rem; font-weight: 550; }
+
+/* ── Pagination · larger tap targets, visible focus ── */
+.perm-page .perm-pagination { margin-top: 1rem; padding-top: 1rem; }
+.perm-page .perm-page-btn { width: 2.6rem; height: 2.6rem; border-radius: 12px; }
+.perm-page .perm-page-btn:focus-visible { outline: 2px solid var(--company); outline-offset: 2px; }
+
+/* ── My-request cards · slightly roomier ── */
+.perm-page .my-req-card { padding: 1rem 1.1rem; border-radius: 16px; }
+.perm-page .my-req-card:hover { transform: none; }
+
+/* ── Dark theme · tokens flip; keep soft surfaces readable ── */
+:root[data-theme="dark"] .perm-page .perm-card { background: var(--surface) !important; border-color: var(--line) !important; }
+:root[data-theme="dark"] .perm-page .perm-seg,
+:root[data-theme="dark"] .perm-page .perm-empty,
+:root[data-theme="dark"] .perm-page .perm-form .perm-readonly { background: var(--surface-2) !important; }
+:root[data-theme="dark"] .perm-page .perm-seg-btn.is-active,
+:root[data-theme="dark"] .perm-page .perm-empty-icon { background: var(--surface) !important; }
+:root[data-theme="dark"] .perm-page .perm-search { background: var(--surface-2) !important; }
+:root[data-theme="dark"] .perm-page .perm-search:focus-within { background: var(--surface) !important; }
+:root[data-theme="dark"] .perm-page .perm-form .field input,
+:root[data-theme="dark"] .perm-page .perm-form .field select,
+:root[data-theme="dark"] .perm-page .perm-form .field textarea { background: var(--surface-2) !important; }
+:root[data-theme="dark"] .perm-page .perm-form .field input:focus,
+:root[data-theme="dark"] .perm-page .perm-form .field select:focus,
+:root[data-theme="dark"] .perm-page .perm-form .field textarea:focus { background: var(--surface) !important; }
+:root[data-theme="dark"] .perm-page .perm-approve-btn:hover:not(:disabled) { color: #06301f; }
+:root[data-theme="dark"] .perm-page .perm-reject-btn:hover:not(:disabled) { color: #fff; }
+
+/* ── Responsive ── */
+/* Tablet portrait (e.g. 776×834) and small laptops: the 720px-minimum
+   desktop table no longer fits comfortably, so switch the review list
+   to the stacked mobile cards earlier, tighten card/header spacing,
+   and guard the form grid against overflow from fixed-width inputs. */
+@media (max-width: 900px) {
+  .perm-page .perm-summary { justify-content: flex-start; }
+  .perm-page .desktop-only { display: none !important; }
+  .perm-page .mobile-only { display: flex !important; }
+  .perm-page .perm-card { padding: 1.15rem; border-radius: 16px; }
+  .perm-page .perm-header { padding: 1.15rem 1.25rem; }
+  .perm-page .perm-header .page-title { font-size: 1.4rem; }
+  .perm-page .perm-pagination { justify-content: space-between; }
+  .perm-page .perm-page-status { flex: 1; min-width: 0; }
+  .perm-page .perm-form > * { min-width: 0; }
+  .perm-page .perm-form .field input[type="date"] { min-width: 0; width: 100%; }
+  .perm-page .perm-detail-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 700px) {
+  .perm-page .perm-detail-grid { grid-template-columns: 1fr; }
+}
+@media (max-width: 640px) {
+  .perm-page { gap: 1rem; }
+  .perm-page .perm-header { padding: 1.1rem 1.15rem; border-radius: 16px; }
+  .perm-page .perm-header .page-title { font-size: 1.35rem; }
+  .perm-page .perm-card { padding: 1.05rem; border-radius: 16px; }
+  .perm-page .perm-head-icon { width: 38px; height: 38px; border-radius: 11px; }
+  .perm-page .perm-form .field input,
+  .perm-page .perm-form .field select,
+  .perm-page .perm-form .field textarea { min-height: 2.9rem; font-size: 0.95rem; }
+  .perm-page .perm-form-submit { min-height: 3.05rem; font-size: 0.95rem; }
+  .perm-page .perm-pagination { justify-content: space-between; }
+  .perm-page .perm-page-btn { width: 2.8rem; height: 2.8rem; }
+  .perm-page .perm-page-status { flex: 1; min-width: 0; }
+}
+@media (max-width: 400px) {
+  .perm-page .perm-summary-chip { flex: 1 1 calc(50% - 0.25rem); justify-content: center; }
+  .perm-page .perm-seg { flex-direction: column; }
+  .perm-page .perm-seg-btn { width: 100%; min-height: 2.7rem; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .perm-page .perm-approve-btn,
+  .perm-page .perm-reject-btn,
+  .perm-page .perm-seg-btn,
+  .perm-page .perm-form-submit,
+  .perm-page .perm-upload { transition: none; }
+  .perm-page .perm-approve-btn:hover:not(:disabled),
+  .perm-page .perm-reject-btn:hover:not(:disabled),
+  .perm-page .perm-form-submit:hover:not(:disabled) { transform: none; }
+}
+

@@ -1,19 +1,26 @@
 // src/server/modules/attendance/auto-checkout.service.ts
 // Automatic end-of-day check-out for employees who forgot to check out.
 //
-// Business rules
+// Business rules (independent per-session evaluation, see
+// attendance-evaluation.ts — Rules 4 & 5)
 // --------------
-//   * Runs after the company's end-of-day check-out time (e.g. 17:00) plus an
-//     optional grace period (AUTO_CHECKOUT_GRACE_MINUTES, default 0).
+//   * Runs only from 20:00 Phnom Penh time (AUTO_CHECKOUT_AT_TIME, default
+//     "20:00"). At the 17:00 end-of-day time nothing is created: the
+//     check-out stays PENDING so a manual check-out before 20:00 keeps its
+//     real time.
 //   * Only active employees (STAFF / HR / NOT_YET_ROLE / INTERNSHIP) are
 //     considered, mirroring the absent-detection and reminder jobs.
-//   * An employee is auto-checked-out when ALL of the following hold:
+//   * An employee is auto-checked-out when ALL of the following hold
+//     (evaluateAttendance().shouldAutoCheckout):
 //       - today is a working day (company schedule + not a Khmer holiday),
 //       - they are not on approved leave for the day,
-//       - their attendance status is not ABSENT / ON_LEAVE / HOLIDAY / DAY_OFF /
-//         JOINED_EVENT (those days are not worked days),
-//       - they have already checked in (morningIn present, or a MORNING_IN /
-//         AFTERNOON_IN event), i.e. they actually worked today,
+//       - their daily status is not ON_LEAVE / HOLIDAY / DAY_OFF /
+//         JOINED_EVENT (those days are not worked days). ABSENT is NOT a
+//         skip reason: it is only the provisional morning outcome and an
+//         afternoon-only employee may still carry it — eligibility is
+//         decided by the afternoon scan itself, never by the daily column,
+//       - they have a valid AFTERNOON check-in (morning-only employees are
+//         NOT_ELIGIBLE for an automatic end-of-day check-out),
 //       - they have NOT already recorded END_OF_DAY_OUT (or endOut).
 //   * The auto check-out is written as a NORMAL AttendanceEvent with
 //     method = AUTO and scannedAt = the scheduled end-of-day time, so reports,
@@ -39,6 +46,10 @@ import { sendAttendanceAlert } from "@/server/integrations/notifications";
 import { calculateMobileAttendanceStatus } from "./attendance-status";
 import { calculateWorkingHoursFromEvents } from "./attendance-calculator";
 import {
+  evaluateAttendanceRecord,
+  type AttendanceEvaluation,
+} from "./attendance-evaluation";
+import {
   ATTENDANCE_ACTION_LABELS,
   DEFAULT_ATTENDANCE_SCHEDULE,
   type AttendanceScheduleTimes,
@@ -62,14 +73,47 @@ const AUTO_CHECKOUT_ROLES: RoleName[] = [
   RoleName.NOT_YET_ROLE,
 ];
 
-/** Attendance statuses that mean the employee did not work today. */
+/**
+ * Attendance statuses that mean the employee did not work today.
+ * ABSENT is deliberately NOT here: it is only the provisional morning
+ * outcome (set by the 09:00 absent-detection cron) and must never block an
+ * automatic check-out for an employee with a valid afternoon check-in.
+ * Eligibility is decided per session by evaluateAttendance instead.
+ */
 const NON_WORKING_STATUSES = new Set<AttendanceStatus>([
-  AttendanceStatus.ABSENT,
   AttendanceStatus.ON_LEAVE,
   AttendanceStatus.HOLIDAY,
   AttendanceStatus.DAY_OFF,
   AttendanceStatus.JOINED_EVENT,
 ]);
+
+/** Phnom Penh time ("HH:mm") from which a forgotten check-out becomes AUTO. */
+function getAutoCheckoutAtTime(): string {
+  return process.env.AUTO_CHECKOUT_AT_TIME || "20:00";
+}
+
+/** Evaluate a record's sessions for the auto check-out decision. */
+function evaluateRecord(
+  record: {
+    morningIn: Date | null;
+    lunchOut: Date | null;
+    afternoonIn: Date | null;
+    endOut: Date | null;
+    workSchedule?: string;
+  },
+  now: Date,
+  schedule: { endOfDayCheckOutTime: string; afternoonCheckInTime: string },
+  workDate: Date,
+): AttendanceEvaluation {
+  return evaluateAttendanceRecord(record, now, {
+    lunchCloseMinutes: timeToMinutes(schedule.afternoonCheckInTime),
+    afternoonCloseMinutes: timeToMinutes(schedule.endOfDayCheckOutTime),
+    autoCheckoutAtMinutes: timeToMinutes(getAutoCheckoutAtTime()),
+    autoCheckoutTimeMinutes: timeToMinutes(schedule.endOfDayCheckOutTime),
+    workSchedule: record.workSchedule,
+    workDate,
+  });
+}
 
 /** Note stored on the attendance record so the auto check-out is auditable. */
 const AUTO_CHECKOUT_NOTE = "Auto check-out - forgot to check out.";
@@ -78,8 +122,10 @@ export type AutoCheckoutSummary = {
   message: string;
   date: string;
   weekday: string;
-  /** Scheduled end-of-day time (HH:mm) used for the auto check-out. */
+  /** Scheduled end-of-day time (HH:mm) stamped on the auto check-out. */
   endOfDayTime: string;
+  /** Phnom Penh time (HH:mm) from which forgotten check-outs become AUTO. */
+  autoCheckoutAtTime: string;
   /** Number of attendance records that were auto-checked-out. */
   checkedOut: number;
   /** Number of employee records inspected. */
@@ -169,14 +215,6 @@ function getRecordedEventTypes(attendance: {
   return recorded;
 }
 
-/** Whether the employee actually worked today (has any check-in). */
-function hasCheckedIn(recorded: Set<AttendanceEventType>): boolean {
-  return (
-    recorded.has(AttendanceEventType.MORNING_IN) ||
-    recorded.has(AttendanceEventType.AFTERNOON_IN)
-  );
-}
-
 /**
  * Build the auto check-out timestamp for a work date.
  *
@@ -210,6 +248,7 @@ export async function runAutoCheckout(): Promise<AutoCheckoutSummary> {
 
   const schedule = await getSchedule();
   const endOfDayTime = schedule.endOfDayCheckOutTime;
+  const autoCheckoutAtTime = getAutoCheckoutAtTime();
 
   const details: AutoCheckoutSummary["details"] = [];
   let checkedOut = 0;
@@ -222,6 +261,7 @@ export async function runAutoCheckout(): Promise<AutoCheckoutSummary> {
       date: currentDate,
       weekday,
       endOfDayTime,
+      autoCheckoutAtTime,
       checkedOut: 0,
       processed: 0,
       details,
@@ -236,21 +276,24 @@ export async function runAutoCheckout(): Promise<AutoCheckoutSummary> {
       date: currentDate,
       weekday,
       endOfDayTime,
+      autoCheckoutAtTime,
       checkedOut: 0,
       processed: 0,
       details,
     };
   }
 
-  // 3. Only auto check out once the end-of-day time (+ grace) has passed.
-  const graceMinutes = Number(process.env.AUTO_CHECKOUT_GRACE_MINUTES) || 0;
-  const endOfDayMinutes = timeToMinutes(endOfDayTime) + graceMinutes;
-  if (getPhnomPenhMinutes(now) < endOfDayMinutes) {
+  // 3. Rule 5: never auto check out at the 17:00 end-of-day time. The
+  //    check-out stays PENDING until 20:00 so a manual check-out in between
+  //    keeps its real time; only from 20:00 is an AUTO record (stamped
+  //    17:00) generated.
+  if (getPhnomPenhMinutes(now) < timeToMinutes(autoCheckoutAtTime)) {
     return {
-      message: `Before ${endOfDayTime} (+${graceMinutes}m grace). Skipping auto check-out.`,
+      message: `Before ${autoCheckoutAtTime}. End-of-day check-out still pending. Skipping auto check-out.`,
       date: currentDate,
       weekday,
       endOfDayTime,
+      autoCheckoutAtTime,
       checkedOut: 0,
       processed: 0,
       details,
@@ -334,13 +377,34 @@ export async function runAutoCheckout(): Promise<AutoCheckoutSummary> {
       continue;
     }
 
-    // 9. Must have actually checked in today.
-    if (!hasCheckedIn(recorded)) {
+    // 9. Rule 4/5: an automatic end-of-day check-out is eligible ONLY with a
+    //    valid afternoon check-in. A morning-only employee is NOT_ELIGIBLE
+    //    and must never receive one; an afternoon-only employee (morning
+    //    ABSENT) IS eligible. The decision is made per session from the
+    //    scan timestamps, never from the single daily status column.
+    const evaluation = evaluateRecord(
+      {
+        ...attendance,
+        // Legacy flows may record the afternoon scan only as an event row.
+        afternoonIn:
+          attendance.afternoonIn ??
+          attendance.events.find(
+            (e) => e.eventType === AttendanceEventType.AFTERNOON_IN,
+          )?.scannedAt ??
+          null,
+      },
+      now,
+      schedule,
+      workDate,
+    );
+    if (!evaluation.shouldAutoCheckout) {
       details.push({
         userId: user.id,
         name: user.name,
         status: "skipped",
-        reason: "not_checked_in",
+        reason: evaluation.endOfDayEligible
+          ? "already_checked_out"
+          : "no_afternoon_checkin",
       });
       continue;
     }
@@ -360,6 +424,27 @@ export async function runAutoCheckout(): Promise<AutoCheckoutSummary> {
 
         const currentRecorded = getRecordedEventTypes(current);
         if (currentRecorded.has(AttendanceEventType.END_OF_DAY_OUT)) {
+          return { alreadyRecorded: true as const };
+        }
+
+        // Re-evaluate inside the transaction: never create an automatic
+        // check-out without a valid afternoon check-in (Rule 4), even if
+        // the record changed since it was loaded.
+        const currentEvaluation = evaluateRecord(
+          {
+            ...current,
+            afternoonIn:
+              current.afternoonIn ??
+              current.events.find(
+                (e) => e.eventType === AttendanceEventType.AFTERNOON_IN,
+              )?.scannedAt ??
+              null,
+          },
+          now,
+          schedule,
+          workDate,
+        );
+        if (!currentEvaluation.shouldAutoCheckout) {
           return { alreadyRecorded: true as const };
         }
 
@@ -484,6 +569,7 @@ export async function runAutoCheckout(): Promise<AutoCheckoutSummary> {
     date: currentDate,
     weekday,
     endOfDayTime,
+      autoCheckoutAtTime,
     checkedOut,
     processed,
     details,

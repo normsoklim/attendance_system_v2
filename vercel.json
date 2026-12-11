@@ -3,10 +3,6 @@
   "crons": [
     {
       "path": "/api/v1/attendance/missed-reminder",
-      "schedule": "0 1 * * 1-5"
-    },
-    {
-      "path": "/api/v1/attendance/missed-reminder",
       "schedule": "15 1 * * 1-5"
     },
     {
@@ -55,11 +51,7 @@
     },
     {
       "path": "/api/v1/attendance/auto-checkout",
-      "schedule": "5 10 * * 1-5"
-    },
-    {
-      "path": "/api/v1/attendance/auto-checkout",
-      "schedule": "0 11 * * 1-5"
+      "schedule": "0 13 * * 1-5"
     }
   ]
 }

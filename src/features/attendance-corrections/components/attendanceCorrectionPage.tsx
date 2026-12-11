@@ -2,7 +2,7 @@
 
 "use client";
 
-import { Check, Eye, FilePenLine, Search, Send, X, XCircle } from "lucide-react";
+import { CalendarDays, Check, ChevronLeft, ChevronRight, Clock, Coffee, Eye, FilePenLine, History, Inbox, Moon, Search, Send, Sun, Sunrise, Timer, X, XCircle } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { dialog } from "@/components/common/dialog-manager";
 import type { AttendanceCorrectionRequest, AttendanceSnapshot, SessionUser } from "@/shared/types";
@@ -389,17 +389,15 @@ export default function AttendanceCorrectionPage({
       .join("");
 
     const html = `
-      <div style="text-align:left;font-size:0.92rem;line-height:1.5;">
-        <div style="display:flex;justify-content:space-between;gap:16px;padding:4px 0;"><span>${escapeHtml(t("corr.staff"))}</span><b>${escapeHtml(staff?.name || t("corr.unknown"))}</b></div>
-        <div style="display:flex;justify-content:space-between;gap:16px;padding:4px 0;"><span>${escapeHtml(t("corr.date"))}</span><b>${escapeHtml(formatDateDisplay(request.date))}</b></div>
-        <div style="display:flex;justify-content:space-between;gap:16px;padding:4px 0;"><span>${escapeHtml(t("corr.status"))}</span><b>${escapeHtml(statusLabel(request.status))}</b></div>
-        <hr style="border:none;border-top:1px solid rgba(128,128,128,0.25);margin:8px 0;" />
-        ${timeRows}
-        <hr style="border:none;border-top:1px solid rgba(128,128,128,0.25);margin:8px 0;" />
-        <div style="padding:4px 0;"><div style="opacity:0.7;">💬 ${escapeHtml(t("corr.reason"))}</div><div>${escapeHtml(request.reason)}</div></div>
-        ${request.reviewedBy ? `<div style="display:flex;justify-content:space-between;gap:16px;padding:4px 0;"><span>🧑‍💼 ${escapeHtml(t("corr.reviewer"))}</span><b>${escapeHtml(request.reviewedBy)}</b></div>` : ""}
-        ${request.reviewedAt ? `<div style="display:flex;justify-content:space-between;gap:16px;padding:4px 0;"><span>🕒 ${escapeHtml(t("corr.reviewedAt"))}</span><b>${escapeHtml(formatDateTimeDisplay(request.reviewedAt))}</b></div>` : ""}
-        ${request.managerComment ? `<div style="padding:4px 0;"><div style="opacity:0.7;">📝 ${escapeHtml(t("corr.commentLabel"))}</div><div>${escapeHtml(request.managerComment)}</div></div>` : ""}
+      <div style="text-align:left;font-size:0.9rem;line-height:1.55;color:var(--ink);">
+        <div style="display:flex;justify-content:space-between;gap:16px;padding:6px 0;border-bottom:1px solid var(--line-light);"><span style="color:var(--muted);">${escapeHtml(t("corr.staff"))}</span><b>${escapeHtml(staff?.name || t("corr.unknown"))}</b></div>
+        <div style="display:flex;justify-content:space-between;gap:16px;padding:6px 0;border-bottom:1px solid var(--line-light);"><span style="color:var(--muted);">${escapeHtml(t("corr.date"))}</span><b>${escapeHtml(formatDateDisplay(request.date))}</b></div>
+        <div style="display:flex;justify-content:space-between;gap:16px;padding:6px 0;border-bottom:1px solid var(--line-light);"><span style="color:var(--muted);">${escapeHtml(t("corr.status"))}</span><b>${escapeHtml(statusLabel(request.status))}</b></div>
+        <div style="padding:10px 0 2px;">${timeRows}</div>
+        <div style="margin-top:10px;padding:10px 12px;border:1px solid var(--line-light);border-radius:12px;background:var(--surface-2);"><div style="color:var(--muted);font-size:0.72rem;font-weight:700;letter-spacing:0.04em;text-transform:uppercase;margin-bottom:4px;">${escapeHtml(t("corr.reason"))}</div><div>${escapeHtml(request.reason)}</div></div>
+        ${request.reviewedBy ? `<div style="display:flex;justify-content:space-between;gap:16px;padding:6px 0;"><span style="color:var(--muted);">${escapeHtml(t("corr.reviewer"))}</span><b>${escapeHtml(request.reviewedBy)}</b></div>` : ""}
+        ${request.reviewedAt ? `<div style="display:flex;justify-content:space-between;gap:16px;padding:6px 0;"><span style="color:var(--muted);">${escapeHtml(t("corr.reviewedAt"))}</span><b>${escapeHtml(formatDateTimeDisplay(request.reviewedAt))}</b></div>` : ""}
+        ${request.managerComment ? `<div style="margin-top:8px;padding:10px 12px;border:1px solid var(--line-light);border-radius:12px;background:var(--company-subtle);"><div style="color:var(--muted);font-size:0.72rem;font-weight:700;letter-spacing:0.04em;text-transform:uppercase;margin-bottom:4px;">${escapeHtml(t("corr.commentLabel"))}</div><div>${escapeHtml(request.managerComment)}</div></div>` : ""}
       </div>`;
 
     await dialog.show({
@@ -417,47 +415,43 @@ export default function AttendanceCorrectionPage({
       (record) => record.staffId === userStaffId && record.date === correctionDate
     );
     const recordedTimes = [
-      { icon: "🌅", label: t("corr.morningIn"), value: ownRecord?.morningIn || ownRecord?.checkIn },
-      { icon: "🍽️", label: t("corr.lunchOut"), value: ownRecord?.lunchOut },
-      { icon: "☀️", label: t("corr.afternoonIn"), value: ownRecord?.afternoonIn },
-      { icon: "🌙", label: t("corr.endOut"), value: ownRecord?.endOut || ownRecord?.checkOut },
+      { icon: <Sunrise size={15} aria-hidden="true" />, label: t("corr.morningIn"), value: ownRecord?.morningIn || ownRecord?.checkIn },
+      { icon: <Coffee size={15} aria-hidden="true" />, label: t("corr.lunchOut"), value: ownRecord?.lunchOut },
+      { icon: <Sun size={15} aria-hidden="true" />, label: t("corr.afternoonIn"), value: ownRecord?.afternoonIn },
+      { icon: <Moon size={15} aria-hidden="true" />, label: t("corr.endOut"), value: ownRecord?.endOut || ownRecord?.checkOut },
     ];
     return (
       <div className="att-card corr-request-card">
-        <div className="att-card-header">
-          <h2 className="att-card-title">
-            <FilePenLine size={18} />
-            {t("corr.requestTitle")}
-          </h2>
+        <div className="att-card-header corr-card-head">
+          <span className="corr-head-icon" aria-hidden="true"><FilePenLine size={18} /></span>
+          <div className="corr-head-copy">
+            <h2 className="att-card-title">{t("corr.requestTitle")}</h2>
+            <p className="corr-head-sub">{canReview ? t("corr.subReview") : t("corr.subRequest")}</p>
+          </div>
         </div>
         <form className="correction-form" onSubmit={submitCorrectionRequest}>
-          <div className="corr-form-row">
-            <div className="field">
-              <label htmlFor="correction-kind">{t("corr.kind")}</label>
-              <select
-                id="correction-kind"
-                value={correctionKind}
-                onChange={(e) => {
-                  const nextKind = e.target.value === "event" ? "event" : "time";
-                  setCorrectionKind(nextKind);
-                }}
-              >
-                <option value="time">{t("corr.kindTime")}</option>
-                <option value="event">{t("corr.kindEvent")}</option>
-              </select>
-            </div>
-            <div className="field">
-              <label htmlFor="correction-date">{t("corr.date")}</label>
-              <input id="correction-date" type="date" value={correctionDate} onChange={(e) => setCorrectionDate(e.target.value)} />
+          <div className="field corr-kind-field">
+            <span className="corr-field-label" id="correction-kind-label">{t("corr.kind")}</span>
+            <div className="corr-seg" role="group" aria-labelledby="correction-kind-label">
+              <button type="button" className={`corr-seg-btn${correctionKind === "time" ? " is-active" : ""}`} aria-pressed={correctionKind === "time"} onClick={() => setCorrectionKind("time")}>
+                <Clock size={15} aria-hidden="true" />{t("corr.kindTime")}
+              </button>
+              <button type="button" className={`corr-seg-btn${correctionKind === "event" ? " is-active" : ""}`} aria-pressed={correctionKind === "event"} onClick={() => setCorrectionKind("event")}>
+                <CalendarDays size={15} aria-hidden="true" />{t("corr.kindEvent")}
+              </button>
             </div>
           </div>
+          <div className="field corr-date-field">
+            <label htmlFor="correction-date">{t("corr.date")}</label>
+            <input id="correction-date" type="date" value={correctionDate} onChange={(e) => setCorrectionDate(e.target.value)} />
+          </div>
           <div className="corr-recorded">
-            <div className="corr-recorded-head">{t("corr.originalTimes")}</div>
+            <div className="corr-recorded-head"><Clock size={13} aria-hidden="true" />{t("corr.originalTimes")}</div>
             {ownRecord ? (
               <div className="corr-recorded-grid">
                 {recordedTimes.map((row) => (
                   <div className="corr-recorded-item" key={row.label}>
-                    <span className="corr-recorded-label">{row.icon} {row.label}</span>
+                    <span className="corr-recorded-label"><span className="corr-recorded-icon" aria-hidden="true">{row.icon}</span>{row.label}</span>
                     <b className="corr-recorded-value">{formatRecordedTime(row.value)}</b>
                   </div>
                 ))}
@@ -467,37 +461,30 @@ export default function AttendanceCorrectionPage({
             )}
           </div>
           {correctionKind === "event" && (
-            <div className="field">
-              <label htmlFor="correction-event-duration">{t("corr.eventDuration")}</label>
-              <select
-                id="correction-event-duration"
-                value={eventHalfDay ? "half" : "full"}
-                onChange={(e) => setEventHalfDay(e.target.value === "half")}
-              >
-                <option value="full">{t("corr.eventFullDay")}</option>
-                <option value="half">{t("corr.eventHalfDay")}</option>
-              </select>
+            <div className="field corr-event-field">
+              <span className="corr-field-label" id="correction-event-duration-label">{t("corr.eventDuration")}</span>
+              <div className="corr-seg" role="group" aria-labelledby="correction-event-duration-label">
+                <button type="button" className={`corr-seg-btn${!eventHalfDay ? " is-active" : ""}`} aria-pressed={!eventHalfDay} onClick={() => setEventHalfDay(false)}>{t("corr.eventFullDay")}</button>
+                <button type="button" className={`corr-seg-btn${eventHalfDay ? " is-active" : ""}`} aria-pressed={eventHalfDay} onClick={() => setEventHalfDay(true)}>{t("corr.eventHalfDay")}</button>
+              </div>
             </div>
           )}
           {correctionKind === "event" && eventHalfDay && (
-            <div className="field">
-              <label htmlFor="correction-half-day-session">{t("perm.halfDaySession")}</label>
-              <select
-                id="correction-half-day-session"
-                value={correctionHalfDaySession}
-                onChange={(e) => setCorrectionHalfDaySession(e.target.value as "morning" | "afternoon")}
-              >
-                <option value="">{t("perm.selectSession")}</option>
-                <option value="morning">{t("perm.morning")}</option>
-                <option value="afternoon">{t("perm.afternoon")}</option>
-              </select>
-              <p className="muted" style={{ margin: "0.25rem 0 0", fontSize: "0.82rem" }}>
-                {t("corr.returnTimeHint")}
-              </p>
+            <div className="field corr-event-field">
+              <span className="corr-field-label" id="correction-half-day-session-label">{t("perm.halfDaySession")}</span>
+              <div className="corr-seg" role="group" aria-labelledby="correction-half-day-session-label">
+                <button type="button" className={`corr-seg-btn${correctionHalfDaySession === "morning" ? " is-active" : ""}`} aria-pressed={correctionHalfDaySession === "morning"} onClick={() => setCorrectionHalfDaySession("morning")}>
+                  <Sunrise size={15} aria-hidden="true" />{t("perm.morning")}
+                </button>
+                <button type="button" className={`corr-seg-btn${correctionHalfDaySession === "afternoon" ? " is-active" : ""}`} aria-pressed={correctionHalfDaySession === "afternoon"} onClick={() => setCorrectionHalfDaySession("afternoon")}>
+                  <Sun size={15} aria-hidden="true" />{t("perm.afternoon")}
+                </button>
+              </div>
+              <p className="corr-field-hint">{t("corr.returnTimeHint")}</p>
             </div>
           )}
           {correctionKind === "event" && eventHalfDay && (
-            <div className="field">
+            <div className="field corr-event-field">
               <label htmlFor="correction-return-day">{t("perm.returnDateField")}</label>
               <input
                 id="correction-return-day"
@@ -505,9 +492,7 @@ export default function AttendanceCorrectionPage({
                 value={correctionHalfDaySession === "afternoon" ? addDaysIso(correctionDate, 1) : correctionDate}
                 readOnly
               />
-              <p className="muted" style={{ margin: "0.25rem 0 0", fontSize: "0.82rem" }}>
-                {t("perm.autoCalculated")}
-              </p>
+              <p className="corr-field-hint">{t("perm.autoCalculated")}</p>
             </div>
           )}
           {correctionKind === "time" && (
@@ -552,7 +537,7 @@ export default function AttendanceCorrectionPage({
           )}
           {correctionKind === "time" && (
             <div className="corr-workhours" aria-live="polite">
-              <span className="corr-workhours-icon">⏱️</span>
+              <span className="corr-workhours-icon" aria-hidden="true"><Timer size={16} /></span>
               <span className="corr-workhours-label">{t("corr.workingHours")}</span>
               {correctionWork.isComplete ? (
                 <strong className="corr-workhours-value">
@@ -574,12 +559,10 @@ export default function AttendanceCorrectionPage({
             />
           </div>
           {correctionKind === "event" && (
-            <p className="muted" style={{ margin: 0, fontSize: "0.82rem" }}>
-              {t("corr.eventNote")}
-            </p>
+            <p className="corr-note">{t("corr.eventNote")}</p>
           )}
-          <button className="btn" type="submit" disabled={busy}>
-            {busy && <span className="dept-btn-spinner" aria-hidden="true" />}
+          <button className="btn corr-submit-btn" type="submit" disabled={busy}>
+            {busy ? <span className="dept-btn-spinner" aria-hidden="true" /> : <Send size={16} aria-hidden="true" />}
             {busy ? t("corr.submitting") : t("corr.submit")}
           </button>
         </form>
@@ -638,15 +621,15 @@ export default function AttendanceCorrectionPage({
         </div>
 
         <div className="att-card correction-review-card">
-          <div className="att-card-header">
-            <h2 className="att-card-title">
-              <FilePenLine size={18} />
-              {t("corr.reviewTitle")}
-            </h2>
-            <span className="att-card-count">{pendingCorrections.length}</span>
+          <div className="att-card-header corr-card-head">
+            <span className="corr-head-icon" aria-hidden="true"><Inbox size={18} /></span>
+            <div className="corr-head-copy">
+              <h2 className="att-card-title">{t("corr.reviewTitle")}</h2>
+            </div>
+            <span className="att-card-count corr-count-badge">{pendingCorrections.length}</span>
           </div>
           {pendingCorrections.length === 0 ? (
-            <p className="muted" style={{ margin: 0 }}>{t("corr.noPending")}</p>
+            <div className="corr-empty"><span className="corr-empty-icon" aria-hidden="true"><Inbox size={20} /></span><p>{t("corr.noPending")}</p></div>
           ) : (
             <div className="correction-review-list">
               <div className="correction-review-head" aria-hidden="true">
@@ -663,9 +646,12 @@ export default function AttendanceCorrectionPage({
                 const staff = snapshot.staff.find((item) => item.id === request.staffId);
                 return (
                   <article className="correction-review-row" key={request.id}>
-                    <div className="correction-review-field">
+                    <div className="correction-review-field corr-staff-field">
                       <span className="correction-review-label">{t("corr.staff")}</span>
-                      <span>{staff?.name || t("corr.unknown")}</span>
+                      <span className="corr-staff-cell">
+                        <span className="corr-avatar" aria-hidden="true">{(staff?.name || "?").trim().split(/\s+/).slice(0, 2).map((part) => part.charAt(0)).join("").toUpperCase() || "?"}</span>
+                        <span className="corr-staff-name">{staff?.name || t("corr.unknown")}</span>
+                      </span>
                     </div>
                     <div className="correction-review-field">
                       <span className="correction-review-label">{t("corr.date")}</span>
@@ -698,7 +684,7 @@ export default function AttendanceCorrectionPage({
                         placeholder={t("corr.comment")}
                       />
                       <button
-                        className="btn correction-icon-btn"
+                        className="btn correction-icon-btn corr-approve-btn"
                         type="button"
                         disabled={busy}
                         onClick={() => reviewCorrection(request.id, "approved")}
@@ -708,7 +694,7 @@ export default function AttendanceCorrectionPage({
                         <Check size={18} />
                       </button>
                       <button
-                        className="btn danger correction-icon-btn"
+                        className="btn danger correction-icon-btn corr-reject-btn"
                         type="button"
                         disabled={busy}
                         onClick={() => reviewCorrection(request.id, "rejected")}
@@ -726,15 +712,15 @@ export default function AttendanceCorrectionPage({
         </div>
 
         <div className="att-card correction-review-card">
-          <div className="att-card-header">
-            <h2 className="att-card-title">
-              <FilePenLine size={18} />
-              {t("corr.reviewHistory")}
-            </h2>
-            <span className="att-card-count">{reviewedCorrections.length}</span>
+          <div className="att-card-header corr-card-head">
+            <span className="corr-head-icon" aria-hidden="true"><History size={18} /></span>
+            <div className="corr-head-copy">
+              <h2 className="att-card-title">{t("corr.reviewHistory")}</h2>
+            </div>
+            <span className="att-card-count corr-count-badge">{reviewedCorrections.length}</span>
           </div>
           {reviewedCorrections.length === 0 ? (
-            <p className="muted" style={{ margin: 0 }}>{t("corr.noReviewed")}</p>
+            <div className="corr-empty"><span className="corr-empty-icon" aria-hidden="true"><History size={20} /></span><p>{t("corr.noReviewed")}</p></div>
           ) : (
             <div className="correction-history-list">
               {paginatedReviewedCorrections.map((request) => {
@@ -780,7 +766,7 @@ export default function AttendanceCorrectionPage({
               aria-label={t("hist.previousPage")}
               title={t("hist.previousPage")}
             >
-              ←
+              <ChevronLeft size={18} aria-hidden="true" />
             </button>
             <span className="corr-history-page-status">
               {t("dash.page")} <strong>{reviewHistoryPageClamped}</strong> {t("dash.of")} {reviewHistoryTotalPages}
@@ -793,7 +779,7 @@ export default function AttendanceCorrectionPage({
               aria-label={t("hist.nextPage")}
               title={t("hist.nextPage")}
             >
-              →
+              <ChevronRight size={18} aria-hidden="true" />
             </button>
           </div>
         )}

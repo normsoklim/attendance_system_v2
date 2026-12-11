@@ -141,6 +141,24 @@ export async function GET(request: Request) {
           !!existingAttendance.morningIn ||
           existingAttendance.events.some((e) => e.eventType === "MORNING_IN");
         if (hasMorningIn) continue; // Already checked in
+
+        // Sessions are independent (Rule 3): a valid afternoon check-in makes
+        // the overall daily status PRESENT even when the morning was missed.
+        // Never (re)mark such a record ABSENT — e.g. when this cron is re-run
+        // later in the day. The morning session stays ABSENT (derived from
+        // the missing morningIn scan); no morning scan is fabricated.
+        const hasAfternoonIn =
+          !!existingAttendance.afternoonIn ||
+          existingAttendance.events.some((e) => e.eventType === "AFTERNOON_IN");
+        if (hasAfternoonIn) {
+          if (existingAttendance.status === AttendanceStatus.ABSENT) {
+            await prisma.attendance.update({
+              where: { id: existingAttendance.id },
+              data: { status: AttendanceStatus.PRESENT },
+            });
+          }
+          continue;
+        }
         // If no morning check-in but record exists, mark absent
         if (existingAttendance.status !== AttendanceStatus.ABSENT) {
           await prisma.attendance.update({

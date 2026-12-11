@@ -8,11 +8,18 @@
 //
 // Rules:
 //   - Calculate in minutes to avoid floating-point errors
-//   - If one event is missing, do not calculate the full working duration
+//   - Sessions are INDEPENDENT: a missing scan zeroes only its own session,
+//     never the other session's worked minutes (e.g. an afternoon-only day
+//     still counts its afternoon minutes; a morning-only day still counts
+//     its morning minutes). `isComplete` still reports whether all four
+//     scans are present.
 //   - The lunch break is a fixed 12:00-13:00 and is never counted
 //   - Morning/afternoon scans are clamped to the 08:00-12:00 / 13:00-17:00 windows
 //   - A full 08:00-12:00 + 13:00-17:00 day equals exactly 8 hours
 //   - Recalculate when an authorized correction changes an event
+//   - All times are read in Asia/Phnom_Penh, never the server's local timezone
+
+import { getPhnomPenhMinutes } from "./utils/phnomPenhTime";
 
 // Fixed daily schedule boundaries (minutes from midnight, Asia/Phnom_Penh).
 const MORNING_START = 8 * 60; // 08:00
@@ -35,7 +42,8 @@ export interface WorkingHoursResult {
 
 function toMinutes(date: Date | null | undefined): number | null {
   if (!date) return null;
-  return date.getHours() * 60 + date.getMinutes();
+  // Asia/Phnom_Penh wall-clock minutes — never the server's local timezone.
+  return getPhnomPenhMinutes(date);
 }
 
 /**
@@ -63,11 +71,19 @@ export function calculateWorkingHoursFromEvents({
 
   const missingScans: string[] = [];
   if (morningInM === null) missingScans.push("Morning Check-In");
+  // Lunch is only eligible with a morning check-in; without one it is
+  // NOT_ELIGIBLE rather than "missing", and must not be reported as a
+  // forgotten scan. With a morning check-in, a missing lunch check-out is
+  // reported (its minutes are still clamped to the 12:00 boundary below).
+  if (morningInM !== null && lunchOutRawM === null) missingScans.push("Lunch Check-Out");
   if (afternoonInM === null) missingScans.push("Afternoon Check-In");
   if (endOutM === null) missingScans.push("End-of-Day Check-Out");
-  // Lunch check-out is auto-filled to 12:00 when missing, so it is not "missing".
 
-  const isComplete = missingScans.length === 0;
+  const isComplete =
+    morningInM !== null &&
+    lunchOutRawM !== null &&
+    afternoonInM !== null &&
+    endOutM !== null;
 
   let morningMinutes = 0;
   let afternoonMinutes = 0;
@@ -95,21 +111,20 @@ export function calculateWorkingHoursFromEvents({
     lunchBreakMinutes = LUNCH_BREAK_MINUTES;
   }
 
-  // Never count working hours unless ALL four scans are present. A forgotten
-  // lunch check-out (or any other missing scan) means the day is incomplete and
-  // must not contribute any worked time.
-  if (!isComplete) {
-    morningMinutes = 0;
-    afternoonMinutes = 0;
-    lunchBreakMinutes = 0;
-  }
+  // Sessions are independent: each session contributes the minutes its own
+  // scans support, even when another session's scan is missing. A missing
+  // morning scan zeroes only the morning session; a missing afternoon or
+  // end-of-day scan zeroes only the afternoon session. (`isComplete` above
+  // still reports whether all four scans are present.)
 
   const totalMinutes = morningMinutes + afternoonMinutes;
   const totalHours = totalMinutes / 60;
 
   let message = "";
   if (!isComplete) {
-    message = `Incomplete attendance: missing ${missingScans.join(", ")}.`;
+    const h = Math.floor(totalMinutes / 60);
+    const m = totalMinutes % 60;
+    message = `Partial attendance: missing ${missingScans.join(", ")}. ${h}h ${m}m worked in completed sessions.`;
   } else if (hasNegative) {
     message = "Invalid time sequence detected. Please review attendance records.";
   } else if (totalMinutes === 0) {

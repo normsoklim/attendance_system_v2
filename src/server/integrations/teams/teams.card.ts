@@ -424,18 +424,20 @@ export function buildCorrectionCard(message: CorrectionTeamsMessage): TeamsAdapt
   }
 
   if (!reviewed && message.id) {
+    // Single-line input (no isMultiline) so the field stays compact in
+    // Teams instead of rendering as a tall multi-row textarea. Matches
+    // the permission card below; the 250-char limit is unchanged.
     body.push(
       container([
         textBlock("Comment (optional)", {
-          weight: "Bolder",
           size: "Small",
-          spacing: "Medium",
+          isSubtle: true,
+          spacing: "Small",
         }),
         {
           type: "Input.Text",
           id: "managerComment",
           placeholder: "Add a comment...",
-          isMultiline: true,
           maxLength: 250,
           spacing: "Small",
         },

@@ -2,7 +2,7 @@
 
 "use client";
 
-import { Check, ChevronDown, ChevronUp, Search, Send, X, Upload, FileText, Mail } from "lucide-react";
+import { CalendarDays, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, ClipboardList, Inbox, Search, Send, X, Upload, FileText, Mail } from "lucide-react";
 import type { AttendanceSnapshot, LeaveType, PermissionStatus, SessionUser } from "@/shared/types";
 import { LEAVE_TYPE_LABELS } from "@/shared/types";
 import React, { useRef, useState } from "react";
@@ -104,6 +104,28 @@ export default function PermissionPage({
     (requestPageClamped - 1) * REQUEST_PAGE_SIZE,
     requestPageClamped * REQUEST_PAGE_SIZE
   );
+
+  // Header summary counts (display only — derived from the same list the
+  // table/cards already render, so the numbers always match the workflow).
+  const pendingCount = baseRequests.filter((r) => r.status === "pending").length;
+  const approvedCount = baseRequests.filter((r) => r.status === "approved").length;
+  const rejectedCount = baseRequests.filter((r) => r.status === "rejected").length;
+
+  function toggleRequestExpansion(request: AttendanceSnapshot["permissions"][number]) {
+    const next = expandedId === request.id ? null : request.id;
+    setExpandedId(next);
+    if (next && isNewPermission(request)) markPermissionsAsRead([request.id]);
+  }
+
+  function handleRowKeyDown(
+    event: React.KeyboardEvent,
+    request: AttendanceSnapshot["permissions"][number],
+  ) {
+    if (event.key === "Enter" || event.key === " ") {
+      event.preventDefault();
+      toggleRequestExpansion(request);
+    }
+  }
 
   React.useEffect(() => {
     setRequestPage(1);
@@ -534,9 +556,9 @@ export default function PermissionPage({
         ) : (
           <span className="avatar">{staff?.name ? staff.name.charAt(0).toUpperCase() : "?"}</span>
         )}
-        <span>{staff?.name || t("perm.unknown")}</span>
+        <span className="perm-staff-name">{staff?.name || t("perm.unknown")}</span>
         {isNewPermission(request) && <span className="badge-new pulse">{t("perm.new")}</span>}
-        {isExpanded ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+        {isExpanded ? <ChevronUp size={14} aria-hidden="true" /> : <ChevronDown size={14} aria-hidden="true" />}
       </div>
     );
   }
@@ -648,7 +670,7 @@ export default function PermissionPage({
   function renderLeaveForm({ submitLabel, onSubmit, disabled }: { submitLabel: string; onSubmit: () => void; disabled: boolean }) {
     return (
       <div className="perm-form">
-        <div className="field">
+        <div className="field perm-field--person">
           <label>{t("perm.requestingFor")}</label>
           <p className="perm-form-person">
             <span className="perm-form-person-avatar">
@@ -657,40 +679,50 @@ export default function PermissionPage({
             {snapshot.staff.find((s) => s.id === ownStaffId)?.name || currentUser?.name}
           </p>
         </div>
-        <div className="field">
+        <div className="field perm-field--leave-type">
           <label htmlFor="perm-leave-type">{t("perm.typeOfLeave")}</label>
-          <select id="perm-leave-type" value={leaveType} onChange={(e) => setLeaveType(e.target.value as LeaveType)}>
-            {(Object.keys(LEAVE_TYPE_LABELS) as LeaveType[]).map((key) => (
-              <option key={key} value={key}>{leaveTypeLabel(key)}</option>
-            ))}
-          </select>
+          <div className="perm-select-wrap">
+            <select id="perm-leave-type" value={leaveType} onChange={(e) => setLeaveType(e.target.value as LeaveType)}>
+              {(Object.keys(LEAVE_TYPE_LABELS) as LeaveType[]).map((key) => (
+                <option key={key} value={key}>{leaveTypeLabel(key)}</option>
+              ))}
+            </select>
+            <ChevronDown size={16} className="perm-select-chevron" aria-hidden="true" />
+          </div>
         </div>
-        <div className="field">
+        <div className="field perm-field--email">
           <label htmlFor="perm-email">{t("perm.emailReply")}</label>
           <input
             id="perm-email"
             type="email"
+            autoComplete="email"
+            inputMode="email"
+            aria-describedby="perm-email-hint"
             value={requesterEmail}
             onChange={(e) => setRequesterEmail(e.target.value)}
             placeholder="name@example.com"
           />
+          <p className="perm-field-hint" id="perm-email-hint">{t("perm.emailHint")}</p>
         </div>
-        <div className="perm-form-row perm-form-row--wide">
+        <div className="perm-form-row perm-form-row--wide perm-field--dates">
           <div className="field">
             <label htmlFor="perm-days">{t("perm.days")}</label>
-            <select id="perm-days" value={days} onChange={(e) => setDays(Number(e.target.value))}>
-              {DAY_OPTIONS.map((d) => (
-                <option key={d} value={d}>{d === 0.5 ? `0.5 ${t("perm.day")}` : `${d} ${t("perm.daysPlural")}`}</option>
-              ))}
-            </select>
+            <div className="perm-select-wrap">
+              <select id="perm-days" value={days} onChange={(e) => setDays(Number(e.target.value))}>
+                {DAY_OPTIONS.map((d) => (
+                  <option key={d} value={d}>{d === 0.5 ? `0.5 ${t("perm.day")}` : `${d} ${t("perm.daysPlural")}`}</option>
+                ))}
+              </select>
+              <ChevronDown size={16} className="perm-select-chevron" aria-hidden="true" />
+            </div>
           </div>
           <div className="field">
             <label htmlFor="perm-from-date">{t("perm.fromDate")}</label>
             <input id="perm-from-date" type="date" value={fromDate} onChange={(e) => setFromDate(e.target.value)} />
           </div>
         </div>
-        <div className="perm-readonly">
-          <div className="perm-readonly-head">{t("perm.autoCalculated")}</div>
+        <div className="perm-readonly perm-field--readonly">
+          <div className="perm-readonly-head"><CalendarDays size={14} aria-hidden="true" /> {t("perm.autoCalculated")}</div>
           <div className="perm-form-row">
             <div className="field">
               <label htmlFor="perm-to-date">{t("perm.toDate")}</label>
@@ -717,30 +749,43 @@ export default function PermissionPage({
           </div>
         </div>
         {isHalfDay && (
-          <div className="field">
-            <label htmlFor="perm-half-day-session">{t("perm.halfDaySession")}</label>
-            <select
-              id="perm-half-day-session"
-              value={halfDaySession}
-              onChange={(e) => setHalfDaySession(e.target.value as "morning" | "afternoon")}
-            >
-              <option value="">{t("perm.selectSession")}</option>
-              <option value="morning">{t("perm.morning")}</option>
-              <option value="afternoon">{t("perm.afternoon")}</option>
-            </select>
+          <div className="field perm-field--halfday">
+            <span className="perm-field-label" id="perm-half-day-label">{t("perm.halfDaySession")} <span className="perm-required" aria-hidden="true">*</span></span>
+            <div className="perm-seg" role="group" aria-labelledby="perm-half-day-label">
+              {(["morning", "afternoon"] as const).map((session) => (
+                <button
+                  key={session}
+                  type="button"
+                  className={`perm-seg-btn${halfDaySession === session ? " is-active" : ""}`}
+                  aria-pressed={halfDaySession === session}
+                  onClick={() => setHalfDaySession(session)}
+                >
+                  {session === "morning" ? t("perm.morning") : t("perm.afternoon")}
+                </button>
+              ))}
+            </div>
           </div>
         )}
-        <div className="field">
-          <label htmlFor="perm-reason">{t("perm.reason")}</label>
-          <textarea id="perm-reason" rows={4} value={reason} onChange={(e) => setReason(e.target.value)} placeholder={t("perm.reasonPlaceholder")} />
+        <div className="field perm-field--reason">
+          <label htmlFor="perm-reason">{t("perm.reason")} <span className="perm-required" aria-hidden="true">*</span></label>
+          <textarea id="perm-reason" rows={4} required aria-required="true" value={reason} onChange={(e) => setReason(e.target.value)} placeholder={t("perm.reasonPlaceholder")} />
         </div>
 
         {/* Sick Leave Document Upload */}
         {leaveType === "sick" && (
-          <div className="field">
+          <div className="field perm-field--upload">
             <label>{t("perm.hospitalDoc")}</label>
             <div
               onClick={() => sickDocRef.current?.click()}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" || e.key === " ") {
+                  e.preventDefault();
+                  sickDocRef.current?.click();
+                }
+              }}
+              role="button"
+              tabIndex={0}
+              aria-label={t("perm.clickUpload")}
               className={`perm-upload${sickDocument ? " has-file" : ""}`}
             >
               {sickDocument ? (
@@ -750,7 +795,8 @@ export default function PermissionPage({
                   <button
                     type="button"
                     className="perm-upload-remove"
-                    onClick={(e) => { e.stopPropagation(); setSickDocument(null); }}
+                    aria-label={`${t("perm.remove")} ${sickDocument.name}`}
+                    onClick={(e) => { e.stopPropagation(); setSickDocument(null); if (sickDocRef.current) sickDocRef.current.value = ""; }}
                   >
                     {t("perm.remove")}
                   </button>
@@ -781,7 +827,7 @@ export default function PermissionPage({
           </div>
         )}
 
-        <button className="btn perm-form-submit" onClick={onSubmit} disabled={submitting || disabled}>
+        <button type="button" className="btn perm-form-submit" onClick={onSubmit} disabled={submitting || disabled}>
           {submitting && <span className="dept-btn-spinner" aria-hidden="true" />}
           <Send size={18} /> {submitting ? t("perm.sending") : submitLabel}
         </button>
@@ -789,10 +835,55 @@ export default function PermissionPage({
     );
   }
 
+  function renderSummaryChips() {
+    const chips: Array<{ label: string; value: number; statusClass: string }> = [
+      { label: t("perm.totalRequests"), value: baseRequests.length, statusClass: "total" },
+      { label: statusLabel("pending"), value: pendingCount, statusClass: "pending" },
+      { label: statusLabel("approved"), value: approvedCount, statusClass: "approved" },
+      { label: statusLabel("rejected"), value: rejectedCount, statusClass: "rejected" },
+    ];
+    return (
+      <div className="perm-summary" aria-label={t("perm.status")}>
+        {chips.map((chip) => (
+          <span key={chip.statusClass} className={`perm-summary-chip perm-summary-chip--${chip.statusClass}`}>
+            <span className="perm-summary-dot" aria-hidden="true" />
+            <span className="perm-summary-label">{chip.label}</span>
+            <strong className="perm-summary-value">{chip.value}</strong>
+          </span>
+        ))}
+      </div>
+    );
+  }
+
+  function renderCardHead({
+    icon,
+    title,
+    subtitle,
+    count,
+  }: {
+    icon: React.ReactNode;
+    title: string;
+    subtitle?: string;
+    count?: number;
+  }) {
+    return (
+      <div className="perm-card-head">
+        <span className="perm-head-icon" aria-hidden="true">{icon}</span>
+        <div className="perm-head-copy">
+          <h2 className="section-title perm-head-title">{title}</h2>
+          {subtitle && <p className="perm-head-sub">{subtitle}</p>}
+        </div>
+        {typeof count === "number" && (
+          <span className="perm-count-badge" aria-label={`${title}: ${count}`}>{count}</span>
+        )}
+      </div>
+    );
+  }
+
   function renderRequestSearch() {
     return (
-      <div className="dept-search" style={{ marginBottom: "0.85rem" }}>
-        <Search size={16} />
+      <div className="dept-search perm-search">
+        <Search size={16} aria-hidden="true" />
         <input
           type="search"
           value={requestQuery}
@@ -825,9 +916,9 @@ export default function PermissionPage({
           aria-label={t("hist.previousPage")}
           title={t("hist.previousPage")}
         >
-          ←
+          <ChevronLeft size={18} aria-hidden="true" />
         </button>
-        <span className="perm-page-status">
+        <span className="perm-page-status" aria-live="polite">
           {t("dash.page")} <strong>{requestPageClamped}</strong> {t("dash.of")} {requestTotalPages}
         </span>
         <button
@@ -838,7 +929,7 @@ export default function PermissionPage({
           aria-label={t("hist.nextPage")}
           title={t("hist.nextPage")}
         >
-          →
+          <ChevronRight size={18} aria-hidden="true" />
         </button>
       </div>
     );
@@ -847,19 +938,28 @@ export default function PermissionPage({
   // ── Boss / HR / Admin / Super Admin view: review ALL + submit own request ──
   if (canReviewAll) {
     return (
-      <section className="perm-page">
-        <header className="page-header">
-          <div>
+      <section className="perm-page perm-page--review">
+        <header className="page-header perm-header">
+          <div className="perm-header-copy">
             <p className="eyebrow">{t("perm.eyebrow")}</p>
             <h1 className="page-title">{t("perm.bossTitle")}</h1>
             <p className="page-subtitle">{t("perm.bossSub")}</p>
           </div>
+          {renderSummaryChips()}
         </header>
-        <div className="card">
-          <h2 className="section-title">{t("perm.allRequests")}</h2>
+        <div className="card perm-card">
+          {renderCardHead({
+            icon: <Inbox size={20} />,
+            title: t("perm.allRequests"),
+            subtitle: t("perm.approvalSub"),
+            count: visibleRequests.length,
+          })}
           {renderRequestSearch()}
           {visibleRequests.length === 0 ? (
-            <div className="empty-state">{t("perm.noRequests")}</div>
+            <div className="perm-empty">
+              <span className="perm-empty-icon" aria-hidden="true"><Inbox size={22} /></span>
+              <p>{t("perm.noRequests")}</p>
+            </div>
           ) : (
             <>
               <DataTable
@@ -871,16 +971,22 @@ export default function PermissionPage({
                       const isExpanded = expandedId === request.id;
                       return (
                         <React.Fragment key={request.id}>
-                          <tr style={{ cursor: "pointer" }} onClick={() => { const next = isExpanded ? null : request.id; setExpandedId(next); if (next && isNewPermission(request)) markPermissionsAsRead([request.id]); }}>
+                          <tr
+                            className={`perm-row${isExpanded ? " is-expanded" : ""}${isNewPermission(request) ? " is-new" : ""}`}
+                            tabIndex={0}
+                            aria-expanded={isExpanded}
+                            onClick={() => toggleRequestExpansion(request)}
+                            onKeyDown={(e) => handleRowKeyDown(e, request)}
+                          >
                             <td>{renderStaffLine(staff, request, isExpanded)}</td>
                             <td style={{ fontSize: "0.78rem" }}>{leaveTypeLabel(request.leaveType)}</td>
                             <td>{request.days}</td><td>{formatDateDisplay(request.fromDate)}</td><td>{formatDateDisplay(request.toDate)}</td>
                             <td><span className={`pill ${request.status}`}>{statusLabel(request.status)}</span></td>
-                            <td><div className="toolbar" onClick={(e) => e.stopPropagation()}>
+                            <td><div className="toolbar perm-row-actions" onClick={(e) => e.stopPropagation()}>
                               {request.status === "pending" && (
                                 <>
-                                  <button className="btn secondary" onClick={() => updatePermission(request.id, "approved")} style={{ padding: "0.3rem 0.6rem" }}><Check size={16} /></button>
-                                  <button className="btn danger" onClick={() => updatePermission(request.id, "rejected")} style={{ padding: "0.3rem 0.6rem" }}><X size={16} /></button>
+                                  <button type="button" className="btn perm-approve-btn" title={t("perm.approve")} aria-label={`${t("perm.approve")}: ${staff?.name || t("perm.unknown")}`} onClick={() => updatePermission(request.id, "approved")}><Check size={16} aria-hidden="true" /></button>
+                                  <button type="button" className="btn perm-reject-btn" title={t("perm.reject")} aria-label={`${t("perm.reject")}: ${staff?.name || t("perm.unknown")}`} onClick={() => updatePermission(request.id, "rejected")}><X size={16} aria-hidden="true" /></button>
                                 </>
                               )}
                             </div></td>
@@ -895,17 +1001,24 @@ export default function PermissionPage({
                   const staff = snapshot.staff.find((s) => s.id === request.staffId);
                   const isExpanded = expandedId === request.id;
                   return (
-                    <div key={request.id} className="mobile-item" onClick={() => { const next = isExpanded ? null : request.id; setExpandedId(next); if (next && isNewPermission(request)) markPermissionsAsRead([request.id]); }}>
+                    <div
+                      key={request.id}
+                      className={`mobile-item perm-mobile-item${isExpanded ? " is-expanded" : ""}`}
+                      tabIndex={0}
+                      aria-expanded={isExpanded}
+                      onClick={() => toggleRequestExpansion(request)}
+                      onKeyDown={(e) => handleRowKeyDown(e, request)}
+                    >
                       <div className="mobile-row"><div style={{ fontWeight: 600 }}>{renderStaffLine(staff, request, isExpanded)}</div><span className={`pill ${request.status}`}>{statusLabel(request.status)}</span></div>
                       <div className="mobile-row" style={{ fontSize: "0.85rem", color: "var(--muted)" }}><span><strong>{t("perm.type")}:</strong> {leaveTypeLabel(request.leaveType)}</span><span><strong>{t("perm.duration")}:</strong> {request.days} {request.days > 1 ? t("perm.daysPlural") : t("perm.day")}</span></div>
                       <div className="mobile-row" style={{ fontSize: "0.82rem", color: "var(--muted)" }}><span><strong>{t("perm.from")}:</strong> {formatDateDisplay(request.fromDate)}</span><span><strong>{t("perm.to")}:</strong> {formatDateDisplay(request.toDate)}</span></div>
                       <div className="muted" style={{ fontSize: "0.7rem", marginTop: "0.1rem" }}>{t("perm.submitted")}: {formatDateTimeDisplay(request.createdAt)}</div>
                       {isExpanded && (<div className="perm-detail-wrap perm-detail-wrap--mobile">{renderRequestDetails(request, staff)}</div>)}
-                      <div className="toolbar" style={{ marginTop: "0.75rem", display: "flex", gap: "0.5rem" }} onClick={(e) => e.stopPropagation()}>
+                      <div className="toolbar perm-mobile-actions" onClick={(e) => e.stopPropagation()}>
                         {request.status === "pending" && (
                           <>
-                            <button className="btn secondary" style={{ flex: 1, justifyContent: "center" }} onClick={() => updatePermission(request.id, "approved")}><Check size={16} /> {t("perm.approve")}</button>
-                            <button className="btn danger" style={{ flex: 1, justifyContent: "center" }} onClick={() => updatePermission(request.id, "rejected")}><X size={16} /> {t("perm.reject")}</button>
+                            <button type="button" className="btn perm-approve-btn perm-mobile-action-btn" aria-label={`${t("perm.approve")}: ${staff?.name || t("perm.unknown")}`} onClick={() => updatePermission(request.id, "approved")}><Check size={16} aria-hidden="true" /> {t("perm.approve")}</button>
+                            <button type="button" className="btn perm-reject-btn perm-mobile-action-btn" aria-label={`${t("perm.reject")}: ${staff?.name || t("perm.unknown")}`} onClick={() => updatePermission(request.id, "rejected")}><X size={16} aria-hidden="true" /> {t("perm.reject")}</button>
                           </>
                         )}
                       </div>
@@ -918,8 +1031,12 @@ export default function PermissionPage({
           )}
           {message && <div className="alert-box bad" style={{ marginTop: "0.8rem" }}>{message}</div>}
         </div>
-        <div className="card" style={{ marginTop: "1rem" }}>
-          <h2 className="section-title">{t("perm.myRequestTitle")}</h2>
+        <div className="card perm-card perm-form-card">
+          {renderCardHead({
+            icon: <FileText size={20} />,
+            title: t("perm.myRequestTitle"),
+            subtitle: t("perm.myRequestSub"),
+          })}
           {renderLeaveForm({ submitLabel: t("perm.sendRequest"), onSubmit: submitPermission, disabled: false })}
         </div>
       </section>
@@ -928,22 +1045,31 @@ export default function PermissionPage({
 
   // ── Staff / HR / Admin / Super Admin view: submit own request ─────────────
   return (
-    <section className="perm-page">
-      <header className="page-header">
-        <div>
+    <section className="perm-page perm-page--staff">
+      <header className="page-header perm-header">
+        <div className="perm-header-copy">
           <p className="eyebrow">{t("perm.eyebrow")}</p>
           <h1 className="page-title">{t("perm.askTitle")}</h1>
           <p className="page-subtitle">{t("perm.askSub")}</p>
         </div>
+        {renderSummaryChips()}
       </header>
       <div className="perm-grid">
-        <div className="card">
-          <h2 className="section-title">{t("perm.newRequest")}</h2>
+        <div className="card perm-card perm-form-card">
+          {renderCardHead({
+            icon: <FileText size={20} />,
+            title: t("perm.newRequest"),
+            subtitle: t("perm.myRequestSub"),
+          })}
           {renderLeaveForm({ submitLabel: t("perm.sendRequest"), onSubmit: submitPermission, disabled: false })}
-          {message && <div className="alert-box" style={{ marginTop: "0.5rem" }}>{message}</div>}
+          {message && <div className="alert-box perm-alert" role="status">{message}</div>}
         </div>
-        <div className="card">
-          <h2 className="section-title">{t("perm.myRequests")}</h2>
+        <div className="card perm-card">
+          {renderCardHead({
+            icon: <ClipboardList size={20} />,
+            title: t("perm.myRequests"),
+            count: visibleRequests.length,
+          })}
           {renderRequestSearch()}
           {visibleRequests.length === 0 ? (
             <div className="my-req-empty">
@@ -967,6 +1093,12 @@ export default function PermissionPage({
                       <span className="my-req-chip">
                         <span className="my-req-chip-label">{request.toDate ? t("perm.to") : t("perm.return")}</span>
                         {formatDateDisplay(request.toDate || request.returnDate)}
+                      </span>
+                    )}
+                    {request.toDate && request.returnDate && (
+                      <span className="my-req-chip">
+                        <span className="my-req-chip-label">{t("perm.return")}</span>
+                        {formatDateDisplay(request.returnDate)}
                       </span>
                     )}
                     <span className="my-req-chip">

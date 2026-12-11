@@ -3,9 +3,12 @@
 //
 // This endpoint is meant to be called by a cron scheduler (Vercel Cron, an
 // external cron service, a systemd timer, ...). It runs the auto check-out job
-// which, after the company's end-of-day time (+ optional grace), records an
-// END_OF_DAY_OUT event (method = AUTO) at the scheduled end-of-day time for
-// every eligible employee who checked in but never checked out.
+// which, from 20:00 Phnom Penh time (AUTO_CHECKOUT_AT_TIME), records an
+// END_OF_DAY_OUT event (method = AUTO, i.e. checkout source AUTO) stamped at
+// the scheduled end-of-day time (17:00) for every eligible employee who has a
+// valid afternoon check-in but never checked out. Before 20:00 the check-out
+// stays PENDING and nothing is created, so a manual check-out keeps its real
+// time. Employees without an afternoon check-in are never auto-checked-out.
 //
 // The job is idempotent: calling it repeatedly on the same day is a no-op for
 // anyone who already has an end-of-day check-out.
