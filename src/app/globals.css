@@ -15688,37 +15688,23 @@ body,
 .qrd-download-card {
   position: relative;
   z-index: 1;
-  width: min(92vw, 720px);
-  max-height: min(90vh, 820px);
+  width: min(94vw, 760px);
+  max-height: min(92vh, 860px);
   overflow-y: auto;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 1rem;
-  padding: 2rem 1.5rem 2.5rem;
+  gap: 0.6rem;
+  padding: 1.75rem 1.5rem 1.5rem;
   border-radius: 24px;
-  background: #ffffff;
-  border: 1px solid var(--line-light);
+  background-color: #f3f5f8;
+  background-image: radial-gradient(rgba(15, 23, 42, 0.055) 1.2px, transparent 1.3px);
+  background-size: 22px 22px;
+  border: 1px solid rgba(15, 23, 42, 0.06);
   box-shadow:
     0 40px 90px -20px rgba(6, 37, 27, 0.4),
     0 12px 32px -8px rgba(6, 37, 27, 0.14);
   animation: faceScanDialogIn 0.32s var(--face-scan-ease, cubic-bezier(0.16, 1, 0.3, 1));
-  overflow: hidden;
-}
-
-/* Woven-triangle pattern background — matches the downloaded poster:
-   pattern softened by a white wash so it stays clean and modern. */
-.qrd-download-card::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  background-image:
-    linear-gradient(rgba(255, 255, 255, 0.92), rgba(255, 255, 255, 0.92)),
-    url("/qr-pattern.svg");
-  background-size: cover;
-  background-position: center;
-  background-color: #ffffff;
-  pointer-events: none;
 }
 
 .qrd-download-card > * {
@@ -15751,76 +15737,165 @@ body,
 }
 
 .qrd-download-company {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
   margin: 0;
-  font-size: 1rem;
-  font-weight: 800;
-  letter-spacing: 0.16em;
+  padding: 0.4rem 0.9rem;
+  border-radius: 999px;
+  background: #ffffff;
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.06);
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.14em;
   text-transform: uppercase;
-  color: var(--company);
+  color: #1e293b;
   text-align: center;
 }
 
-.qrd-download-company-sub {
-  margin: 0.1rem 0 0.5rem;
-  font-size: 0.65rem;
-  font-weight: 700;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-  color: var(--company-dark);
-  text-align: center;
+.qrd-download-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #059669;
+  flex-shrink: 0;
 }
 
 .qrd-download-title {
-  margin: 0 0 1.5rem;
-  font-size: clamp(1.6rem, 4vw, 2rem);
+  margin: 0.35rem 0 0;
+  font-size: clamp(1.7rem, 4vw, 2.15rem);
   font-weight: 800;
-  letter-spacing: -0.02em;
+  letter-spacing: -0.025em;
   line-height: 1.15;
-  color: var(--company);
+  color: #0f172a;
+  text-align: center;
+}
+
+.qrd-download-sub {
+  margin: 0 0 1.1rem;
+  font-size: 0.88rem;
+  font-weight: 500;
+  color: #64748b;
   text-align: center;
 }
 
 .qrd-download-qrs {
-  display: flex;
-  gap: 1.5rem;
-  align-items: center;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1.1rem;
+  align-items: stretch;
   justify-content: center;
   width: 100%;
-  max-width: 620px;
+  max-width: 680px;
 }
 
 .qrd-download-qr {
   display: flex;
   flex-direction: column;
-  align-items: center;
-  gap: 0.5rem;
-}
-
-.qrd-download-qr img {
-  width: 260px;
-  height: 260px;
-  object-fit: contain;
-  border-radius: 12px;
+  gap: 0.8rem;
+  padding: 1.1rem 1.1rem 1rem;
+  border-radius: 20px;
   background: #ffffff;
-  border: 1px solid var(--line-light);
-  box-shadow: 0 8px 24px rgba(6, 37, 27, 0.08);
+  border: 1px solid rgba(15, 23, 42, 0.07);
+  box-shadow: 0 10px 28px rgba(15, 23, 42, 0.08);
 }
 
-.qrd-download-label {
-  margin: 0;
-  font-size: 1.1rem;
+.qrd-download-qr-head {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+}
+
+.qrd-download-qr-icon {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
+  flex-shrink: 0;
+}
+
+.qrd-download-qr--in .qrd-download-qr-icon {
+  background: #dcf5e7;
+  color: #059669;
+}
+
+.qrd-download-qr--out .qrd-download-qr-icon {
+  background: #fde3e9;
+  color: #e11d48;
+}
+
+.qrd-download-qr-title {
+  font-size: 1.02rem;
   font-weight: 800;
   letter-spacing: -0.01em;
-  color: var(--company);
+  color: #111827;
+  margin-right: auto;
+}
+
+.qrd-download-qr-pill {
+  padding: 0.22rem 0.6rem;
+  border-radius: 999px;
+  color: #ffffff;
+  font-size: 0.58rem;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  flex-shrink: 0;
+}
+
+.qrd-download-qr--in .qrd-download-qr-pill {
+  background: #059669;
+}
+
+.qrd-download-qr--out .qrd-download-qr-pill {
+  background: #e11d48;
+}
+
+.qrd-download-qr-panel {
+  padding: 0.7rem;
+  border-radius: 16px;
+}
+
+.qrd-download-qr--in .qrd-download-qr-panel {
+  background: #e7f6ee;
+}
+
+.qrd-download-qr--out .qrd-download-qr-panel {
+  background: #fdeef1;
+}
+
+.qrd-download-qr-frame {
+  padding: 0.45rem;
+  border-radius: 10px;
+  background: #ffffff;
+}
+
+.qrd-download-qr-frame img {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 1 / 1;
+  object-fit: contain;
+}
+
+.qrd-download-caption {
+  margin: 0;
+  font-size: 0.8rem;
+  font-weight: 500;
+  color: #64748b;
   text-align: center;
 }
 
-.qrd-download-bar {
-  width: 100%;
-  height: 48px;
-  background: linear-gradient(90deg, var(--company), var(--company-light));
-  border-radius: 0 0 24px 24px;
-  margin-top: 1rem;
+.qrd-download-footer {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  margin: 0.9rem 0 0;
+  font-size: 0.74rem;
+  font-weight: 500;
+  color: #64748b;
+  text-align: center;
 }
 
 /* ── QR poster preview (mobile-safe download) ── */
@@ -15874,13 +15949,8 @@ body,
   }
 
   .qrd-download-qrs {
-    flex-direction: column;
+    grid-template-columns: 1fr;
     gap: 1rem;
-  }
-
-  .qrd-download-qr img {
-    width: 220px;
-    height: 220px;
   }
 
   .qrd-download-title {

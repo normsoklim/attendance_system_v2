@@ -55,14 +55,24 @@ function buildCsp(nonce: string): string {
     // Staff photos may be served from external storage (e.g. Cloudinary).
     "img-src 'self' data: blob: https:",
     // Same-origin API + external services (auth, face, storage).
-    "connect-src 'self' https:",
+    // In dev, Next.js HMR uses a WebSocket (ws://localhost:3000/_next/webpack-hmr).
+    // `https:` does NOT cover `ws:`/`wss:`, and Firefox reports a CSP-blocked
+    // socket as "can't establish a connection to the server at ws://…", so the
+    // dev websocket schemes/hosts must be listed explicitly. Production keeps
+    // the strict https-only policy (no HMR there).
+    isDev
+      ? "connect-src 'self' https: http://localhost:* http://127.0.0.1:* ws: wss: ws://localhost:* ws://127.0.0.1:* wss://localhost:* wss://127.0.0.1:*"
+      : "connect-src 'self' https: wss:",
     // Hospital-document preview embeds an external https document.
     "frame-src 'self' https:",
     "object-src 'none'",
     "base-uri 'self'",
     "form-action 'self' https://accounts.google.com https://oauth.telegram.org https://telegram.org",
     "frame-ancestors 'none'",
-    "upgrade-insecure-requests",
+    // Only upgrade in production: in dev (plain http://localhost) this directive
+    // rewrites ws://…/webpack-hmr to wss://…, which the http dev server cannot
+    // answer, breaking HMR in Firefox/Chrome.
+    ...(isDev ? [] : ["upgrade-insecure-requests"]),
   ];
 
   return directives.join("; ");

@@ -20,7 +20,7 @@ import FaceScanModal from "@/features/attendance/components/face-scan-modal";
 import EarlyCheckoutModal from "@/features/attendance/components/early-checkout-modal";
 import { useLanguage } from "@/app/lib/language-context";
 import { buildAttendanceScanUrl } from "@/features/attendance/utils/scan-url";
-import { canvasToPngBlob, dataUrlToBlob, drawQrPosterBackground, loadQrPatternImage, sharePngFile } from "@/features/attendance/utils/qrPosterBackground";
+import { canvasToPngBlob, dataUrlToBlob, drawQrPoster, QR_POSTER_H, QR_POSTER_W, sharePngFile } from "@/features/attendance/utils/qrPosterBackground";
 import { QrPosterPreview } from "@/features/attendance/components/qr-poster-preview";
 import { formatDateDisplay } from "@/lib/format/dates";
 import { FACE_FEATURES_ENABLED } from "@/config/features";
@@ -1341,93 +1341,12 @@ export default function AttendancePage({
           : Promise.resolve(null);
       const [checkInImg, checkOutImg] = await Promise.all([loadImage(checkInUrl), loadImage(checkOutUrl)]);
 
-      const W = 1400;
-      const H = 1000;
       const canvas = document.createElement("canvas");
-      canvas.width = W;
-      canvas.height = H;
+      canvas.width = QR_POSTER_W;
+      canvas.height = QR_POSTER_H;
       const ctx = canvas.getContext("2d");
       if (!ctx) throw new Error("Canvas unavailable");
-
-      // Woven-triangle pattern background, clean white wash (shared helper)
-      const patternImg = await loadQrPatternImage();
-      drawQrPosterBackground(ctx, W, H, patternImg);
-
-      ctx.textAlign = "center";
-      ctx.textBaseline = "middle";
-      const cx = W / 2;
-
-      ctx.fillStyle = "#059669";
-      ctx.beginPath();
-      ctx.roundRect(cx - 170, 56, 340, 56, 28);
-      ctx.fill();
-      ctx.fillStyle = "#ffffff";
-      ctx.font = "800 26px 'Inter', 'Noto Sans Khmer', -apple-system, sans-serif";
-      ctx.fillText("ANN & ASSOCIATES", cx, 85);
-
-      ctx.fillStyle = "#0f172a";
-      ctx.font = "800 68px 'Inter', 'Noto Sans Khmer', -apple-system, sans-serif";
-      ctx.fillText("Scan Attendance", cx, 192);
-
-      ctx.fillStyle = "#64748b";
-      ctx.font = "500 26px 'Inter', 'Noto Sans Khmer', -apple-system, sans-serif";
-      ctx.fillText("Scan the QR code that matches your action", cx, 242);
-
-      const cards: { img: HTMLImageElement | null; label: string; accent: string }[] = [
-        { img: checkInImg, label: "Check In", accent: "#059669" },
-        { img: checkOutImg, label: "Check Out", accent: "#e11d48" },
-      ];
-      const cardW = 520;
-      const cardH = 600;
-      const cardGap = 80;
-      const cardStartX = cx - (cardW * 2 + cardGap) / 2;
-      const cardY = 300;
-
-      cards.forEach((card, i) => {
-        const cardX = cardStartX + i * (cardW + cardGap);
-        ctx.save();
-        ctx.shadowColor = "rgba(15, 23, 42, 0.10)";
-        ctx.shadowBlur = 40;
-        ctx.shadowOffsetY = 16;
-        ctx.fillStyle = "#ffffff";
-        ctx.beginPath();
-        ctx.roundRect(cardX, cardY, cardW, cardH, 32);
-        ctx.fill();
-        ctx.restore();
-        ctx.strokeStyle = "rgba(15, 23, 42, 0.08)";
-        ctx.lineWidth = 2;
-        ctx.beginPath();
-        ctx.roundRect(cardX, cardY, cardW, cardH, 32);
-        ctx.stroke();
-
-        const qrSize = 384;
-        const qrX = cardX + (cardW - qrSize) / 2;
-        const qrY = cardY + 60;
-        ctx.fillStyle = "#ffffff";
-        ctx.beginPath();
-        ctx.roundRect(qrX - 20, qrY - 20, qrSize + 40, qrSize + 40, 24);
-        ctx.fill();
-        ctx.strokeStyle = "rgba(15, 23, 42, 0.08)";
-        ctx.lineWidth = 2;
-        ctx.stroke();
-        if (card.img) ctx.drawImage(card.img, qrX, qrY, qrSize, qrSize);
-
-        const pillW = 220;
-        const pillH = 56;
-        const pillX = cardX + (cardW - pillW) / 2;
-        const pillY = qrY + qrSize + 48;
-        ctx.fillStyle = card.accent;
-        ctx.beginPath();
-        ctx.roundRect(pillX, pillY, pillW, pillH, pillH / 2);
-        ctx.fill();
-        ctx.fillStyle = "#ffffff";
-        ctx.font = "700 28px 'Inter', 'Noto Sans Khmer', -apple-system, sans-serif";
-        ctx.fillText(card.label, cardX + cardW / 2, pillY + pillH / 2 + 1);
-      });
-
-      ctx.fillStyle = "#64748b";
-      ctx.font = "500 22px 'Inter', 'Noto Sans Khmer', -apple-system, sans-serif";
-      ctx.fillText("Permanent QR codes  ·  Never expire", cx, H - 40);
+      drawQrPoster(ctx, QR_POSTER_W, QR_POSTER_H, checkInImg, checkOutImg);
 
       await saveQrImage(await canvasToPngBlob(canvas), "attendance-qr-codes.png");
     } catch {

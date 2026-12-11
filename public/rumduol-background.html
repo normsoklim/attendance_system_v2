@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rumduol Background</title>
+<style>
+  /* ---------- Black & white only ---------- */
+  :root {
+    --white: #ffffff;
+    --black: #000000;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    min-height: 100vh;
+    background: var(--white);
+    position: relative;
+    overflow-x: hidden;
+  }
+
+  /* ---------- Layer 1: tiled Rumduol line-art pattern (slowly drifting) ----------
+     Change opacity (.18) to make the pattern lighter or bolder. */
+  body::before {
+    content: "";
+    position: fixed;
+    inset: 0;
+    z-index: -2;
+    opacity: .18;
+    background-image: url("data:image/svg+xml;utf8,\
+<svg xmlns='http://www.w3.org/2000/svg' width='240' height='240' viewBox='0 0 240 240'>\
+<defs>\
+<g id='f' fill='white' stroke='black' stroke-width='1.2' stroke-linejoin='round'>\
+<path d='M0,-4 C-21,-10 -23,-36 -3,-45 Q0,-47 3,-45 C23,-36 21,-10 0,-4Z'/>\
+<path d='M0,-4 C-21,-10 -23,-36 -3,-45 Q0,-47 3,-45 C23,-36 21,-10 0,-4Z' transform='rotate(120)'/>\
+<path d='M0,-4 C-21,-10 -23,-36 -3,-45 Q0,-47 3,-45 C23,-36 21,-10 0,-4Z' transform='rotate(240)'/>\
+<circle cx='-7' cy='-4.5' r='10'/>\
+<circle cx='7' cy='-4.5' r='10'/>\
+<circle cx='0' cy='8' r='10'/>\
+<path d='M0,0 L0,-13 M0,0 L-11,6 M0,0 L11,6' fill='none' stroke-linecap='round'/>\
+</g>\
+</defs>\
+<use href='%23f' transform='translate(65 70)'/>\
+<use href='%23f' transform='translate(175 175) rotate(40) scale(.7)'/>\
+</svg>");
+    background-size: 240px 240px;
+    animation: drift 90s linear infinite;
+  }
+
+  @keyframes drift {
+    to { background-position: 240px 240px; }
+  }
+
+  /* ---------- Layer 2: soft white fade in the center (delete to remove) ---------- */
+  body::after {
+    content: "";
+    position: fixed;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+    background: radial-gradient(ellipse at center, rgba(255, 255, 255, .85) 30%, rgba(255, 255, 255, 0) 85%);
+  }
+
+  /* ---------- Layer 3: falling petals (white fill, black outline) ---------- */
+  .petals { position: fixed; inset: 0; z-index: -1; pointer-events: none; overflow: hidden; }
+  .petals span {
+    position: absolute;
+    top: -40px;
+    width: 18px;
+    height: 26px;
+    background: var(--white);
+    border: 1.5px solid var(--black);
+    border-radius: 55% 55% 50% 50% / 70% 70% 40% 40%;
+    opacity: .6;
+    animation: fall linear infinite;
+  }
+  .petals span:nth-child(1) { left: 8%;  animation-duration: 14s; animation-delay: 0s; }
+  .petals span:nth-child(2) { left: 22%; animation-duration: 18s; animation-delay: 3s;  scale: .8; }
+  .petals span:nth-child(3) { left: 38%; animation-duration: 16s; animation-delay: 6s; }
+  .petals span:nth-child(4) { left: 55%; animation-duration: 20s; animation-delay: 1s;  scale: .7; }
+  .petals span:nth-child(5) { left: 70%; animation-duration: 15s; animation-delay: 8s; }
+  .petals span:nth-child(6) { left: 85%; animation-duration: 19s; animation-delay: 4s;  scale: .9; }
+  .petals span:nth-child(7) { left: 95%; animation-duration: 17s; animation-delay: 10s; scale: .75; }
+
+  @keyframes fall {
+    0%   { transform: translate(0, -40px) rotate(0deg); }
+    50%  { transform: translate(40px, 55vh) rotate(180deg); }
+    100% { transform: translate(-20px, 110vh) rotate(360deg); }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    body::before, .petals span { animation: none; }
+  }
+</style>
+</head>
+<body>
+
+  <!-- falling petals -->
+  <div class="petals" aria-hidden="true">
+    <span></span><span></span><span></span><span></span><span></span><span></span><span></span>
+  </div>
+
+</body>
+</html>

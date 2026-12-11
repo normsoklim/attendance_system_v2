@@ -18,6 +18,11 @@ const extraDevOrigins = (process.env.ALLOWED_DEV_ORIGINS ?? "")
 const allowedDevOrigins = [
   appHost,
   appHostname,
+  // Setting `allowedDevOrigins` replaces Next's defaults, so `localhost`
+  // must be listed explicitly — otherwise requests (incl. the
+  // `/_next/webpack-hmr` websocket) from http://localhost:3000 are blocked
+  // as cross-origin in dev and Firefox reports it cannot connect.
+  "localhost",
   "127.0.0.1",
   // Tunnel providers used for testing on a phone / remote device.
   "*.ngrok-free.app",
