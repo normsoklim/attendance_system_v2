@@ -12,8 +12,9 @@ import { ACCENT_OPTIONS, BACKGROUND_OPTIONS, useTheme } from "@/app/lib/theme-co
  */
 export default function AppearanceCard() {
   const { t } = useLanguage();
-  const { theme, accent, customAccent, background, customBackground, setTheme, setAccent, setCustomAccent, setBackground, setCustomBackground } =
+  const { theme, accent, customAccent, background, customBackground, backgroundOpacity, setTheme, setAccent, setCustomAccent, setBackground, setCustomBackground, setBackgroundOpacity } =
     useTheme();
+  const effectiveOpacity = backgroundOpacity ?? 6;
 
   return (
     <div className="card appearance-card">
@@ -91,7 +92,7 @@ export default function AppearanceCard() {
               <button
                 key={option.value}
                 type="button"
-                className={`appearance-swatch appearance-swatch--bg${isActive ? " is-active" : ""}`}
+                className={`appearance-swatch appearance-swatch--bg${option.value === "rumduol" ? " appearance-swatch--rumduol" : ""}${option.value === "shield" ? " appearance-swatch--shield" : ""}${isActive ? " is-active" : ""}`}
                 style={{ "--swatch": option.swatch } as CSSProperties}
                 role="radio"
                 aria-checked={isActive}
@@ -139,6 +140,25 @@ export default function AppearanceCard() {
           <p className="appearance-custom-value">
             {t("appearance.customBackground")}: <strong>{customBackground.toUpperCase()}</strong>
           </p>
+        )}
+        {(background === "rumduol" || background === "shield") && !customBackground && (
+          <div className="appearance-opacity">
+            <div className="appearance-opacity-head">
+              <label htmlFor="appearance-bg-opacity">{t("appearance.backgroundOpacity")}</label>
+              <strong>{effectiveOpacity}%</strong>
+            </div>
+            <input
+              id="appearance-bg-opacity"
+              type="range"
+              min={0}
+              max={100}
+              step={1}
+              value={effectiveOpacity}
+              aria-label={t("appearance.backgroundOpacity")}
+              onChange={(event) => setBackgroundOpacity(Number(event.target.value))}
+            />
+            <p className="appearance-hint">{t("appearance.backgroundOpacityHint")}</p>
+          </div>
         )}
       </div>
 

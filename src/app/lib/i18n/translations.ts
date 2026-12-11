@@ -1293,6 +1293,10 @@ const en = {
   "appearance.background.sand": "Sand",
   "appearance.background.lavender": "Lavender",
   "appearance.background.rose": "Rose",
+  "appearance.background.rumduol": "Rumduol",
+  "appearance.background.shield": "Shield Leaf",
+  "appearance.backgroundOpacity": "Background opacity",
+  "appearance.backgroundOpacityHint": "How strongly the Rumduol / Shield pattern shows. Lower is cleaner.",
   "appearance.customBackground": "Custom background",
 
   // ── Activity feed ──
@@ -2754,6 +2758,10 @@ const km: Record<keyof typeof en, string> = {
   "appearance.background.sand": "ខ្សាច់",
   "appearance.background.lavender": "ស្វាយស្រាល",
   "appearance.background.rose": "ផ្កាឈូកស្រាល",
+  "appearance.background.rumduol": "រំដួល",
+  "appearance.background.shield": "ខែលស្លឹកបៃតង",
+  "appearance.backgroundOpacity": "កម្រិតភាពស្រអាប់ផ្ទៃខាងក្រោយ",
+  "appearance.backgroundOpacityHint": "កម្រិតដែលលំនាំរំដួល / ខែលបង្ហាញ។ ទាបជាងនេះស្អាតជាង។",
   "appearance.customBackground": "ផ្ទៃខាងក្រោយផ្ទាល់ខ្លួន",
 
   "activity.eyebrow": "ស្ថានីយ៍នៅពេលដែល",
