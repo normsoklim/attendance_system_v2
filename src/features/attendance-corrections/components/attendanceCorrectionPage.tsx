@@ -173,6 +173,14 @@ export default function AttendanceCorrectionPage({
   }, [canAssignForOthers]);
 
   const corrections = snapshot.corrections || [];
+  // Header summary counts (display only — mirrors the Permission screen:
+  // reviewers see every request, everyone else only their own).
+  const summaryCorrections = canReview
+    ? corrections
+    : corrections.filter((request) => request.staffId === userStaffId);
+  const pendingCount = summaryCorrections.filter((r) => r.status === "pending").length;
+  const approvedCount = summaryCorrections.filter((r) => r.status === "approved").length;
+  const rejectedCount = summaryCorrections.filter((r) => r.status === "rejected").length;
   // Auto-calculated working hours for the "fix attendance time" preview.
   const correctionWork = calcCorrectionWorkMinutes(
     correctionMorningIn,
@@ -1005,10 +1013,30 @@ export default function AttendanceCorrectionPage({
   );
 }
 
+  function renderSummaryChips() {
+    const chips: Array<{ label: string; value: number; statusClass: string }> = [
+      { label: t("perm.totalRequests"), value: summaryCorrections.length, statusClass: "total" },
+      { label: statusLabel("pending"), value: pendingCount, statusClass: "pending" },
+      { label: statusLabel("approved"), value: approvedCount, statusClass: "approved" },
+      { label: statusLabel("rejected"), value: rejectedCount, statusClass: "rejected" },
+    ];
+    return (
+      <div className="corr-summary" aria-label={t("corr.status")}>
+        {chips.map((chip) => (
+          <span key={chip.statusClass} className={`corr-summary-chip corr-summary-chip--${chip.statusClass}`}>
+            <span className="corr-summary-dot" aria-hidden="true" />
+            <span className="corr-summary-label">{chip.label}</span>
+            <strong className="corr-summary-value">{chip.value}</strong>
+          </span>
+        ))}
+      </div>
+    );
+  }
+
   return (
     <section className="attendance-page corr-page">
-      <header className="att-header">
-        <div className="att-header-content">
+      <header className="att-header corr-header">
+        <div className="att-header-content corr-header-copy">
           <div className="att-header-badge">
             <FilePenLine size={16} />
             <span>{t("corr.badge")}</span>
@@ -1018,6 +1046,7 @@ export default function AttendanceCorrectionPage({
             {canReview ? t("corr.subReview") : t("corr.subRequest")}
           </p>
         </div>
+        {renderSummaryChips()}
       </header>
 
       <div className="att-main">
