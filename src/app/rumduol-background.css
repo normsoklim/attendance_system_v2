@@ -678,3 +678,159 @@ html[data-theme="dark"] .shield-fade {
     transition: none;
   }
 }
+
+/* Centre fade breathes very slowly (transform only — no repaint). */
+.rumduol-fade {
+  animation: rumduolFadeBreath 14s ease-in-out infinite alternate;
+  will-change: transform;
+}
+@keyframes rumduolFadeBreath {
+  from { transform: scale(1); }
+  to { transform: scale(1.08) translate3d(0, -1.5%, 0); }
+}
+
+/* ══════════════════════════════════════════════════════════════════════
+   SILKY MOTION (final override, rumduol only)
+   The drift used to animate `background-position`, which forces a full
+   repaint on every frame — that is what made the pattern look jerky.
+   Motion is now split across nested elements, each running ONE simple,
+   eased animation on the compositor (transform/opacity only, no
+   repaint), so everything runs at the display refresh rate (60/120Hz):
+     .rumduol-pattern        → endless diagonal drift (linear, seamless)
+     .rumduol-pattern-inner  → gentle "breathing" float (ease-in-out)
+     .rumduol-petal          → falls straight down (linear, fades in/out)
+     .rumduol-petal i        → sways left/right (ease-in-out, alternate)
+     .rumduol-petal b        → the petal shape, tumbling gently
+   Mixing independent eased motions gives organic, silky movement with
+   no piecewise "kinks" or direction snaps.
+   ══════════════════════════════════════════════════════════════════════ */
+
+/* --- Layer 1: pattern (drift + breathe) --- */
+.rumduol-pattern {
+  position: absolute;
+  inset: -180px;                 /* one tile of overscan so the loop never shows an edge */
+  background-image: none !important;  /* the tile lives on the inner layer */
+  background-position: 0 0;
+  transform: translate3d(0, 0, 0);
+  animation: rumduolDriftSmooth 70s linear infinite;
+  will-change: transform;
+  backface-visibility: hidden;
+}
+/* Endless diagonal drift — translate by exactly one 180px tile so the
+   loop is seamless (no visible jump when it restarts). */
+@keyframes rumduolDriftSmooth {
+  from { transform: translate3d(0, 0, 0); }
+  to   { transform: translate3d(180px, 180px, 0); }
+}
+.rumduol-pattern-inner {
+  position: absolute;
+  inset: 0;
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='240' height='240' viewBox='0 0 240 240'><defs><g id='f' fill='white' stroke='black' stroke-width='1.2' stroke-linejoin='round'><path d='M0,-4 C-21,-10 -23,-36 -3,-45 Q0,-47 3,-45 C23,-36 21,-10 0,-4Z'/><path d='M0,-4 C-21,-10 -23,-36 -3,-45 Q0,-47 3,-45 C23,-36 21,-10 0,-4Z' transform='rotate(120)'/><path d='M0,-4 C-21,-10 -23,-36 -3,-45 Q0,-47 3,-45 C23,-36 21,-10 0,-4Z' transform='rotate(240)'/><circle cx='-7' cy='-4.5' r='10'/><circle cx='7' cy='-4.5' r='10'/><circle cx='0' cy='8' r='10'/><path d='M0,0 L0,-13 M0,0 L-11,6 M0,0 L11,6' fill='none' stroke-linecap='round'/></g></defs><use href='%23f' transform='translate(65 70)'/><use href='%23f' transform='translate(175 175) rotate(40) scale(.7)'/></svg>");
+  background-size: 180px 180px;
+  background-repeat: repeat;
+  animation: rumduolBreathe 9s cubic-bezier(.45, 0, .55, 1) infinite alternate;
+  will-change: transform;
+  backface-visibility: hidden;
+}
+html[data-theme="dark"] .rumduol-pattern-inner {
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='240' height='240' viewBox='0 0 240 240'><defs><g id='f' fill='%230e1512' stroke='%23ffffff' stroke-width='1.2' stroke-linejoin='round'><path d='M0,-4 C-21,-10 -23,-36 -3,-45 Q0,-47 3,-45 C23,-36 21,-10 0,-4Z'/><path d='M0,-4 C-21,-10 -23,-36 -3,-45 Q0,-47 3,-45 C23,-36 21,-10 0,-4Z' transform='rotate(120)'/><path d='M0,-4 C-21,-10 -23,-36 -3,-45 Q0,-47 3,-45 C23,-36 21,-10 0,-4Z' transform='rotate(240)'/><circle cx='-7' cy='-4.5' r='10'/><circle cx='7' cy='-4.5' r='10'/><circle cx='0' cy='8' r='10'/><path d='M0,0 L0,-13 M0,0 L-11,6 M0,0 L11,6' fill='none' stroke-linecap='round'/></g></defs><use href='%23f' transform='translate(65 70)'/><use href='%23f' transform='translate(175 175) rotate(40) scale(.7)'/></svg>");
+}
+/* Soft sine-like float (ease-in-out both ways) on top of the drift. */
+@keyframes rumduolBreathe {
+  from { transform: translate3d(-14px, 8px, 0) rotate(-0.6deg); }
+  to   { transform: translate3d(14px, -8px, 0) rotate(0.6deg); }
+}
+
+/* --- Layer 3: petals (fall + sway + tumble) --- */
+.rumduol-petals span.rumduol-petal {
+  position: absolute;
+  top: 0;
+  left: var(--x, 50%);
+  display: block;
+  width: auto;
+  height: auto;
+  background: none;
+  border: 0;
+  border-radius: 0;
+  scale: 1;
+  opacity: 1 !important;         /* the fade is animated on the shape (b) */
+  animation: rumduolPetalFall var(--dur, 18s) linear var(--delay, 0s) infinite;
+  will-change: transform;
+  backface-visibility: hidden;
+}
+/* Beat the legacy dark rules (higher specificity) that dimmed the
+   outer span — the fade now lives on the shape (b) instead. */
+html[data-theme="dark"] .rumduol-petals span.rumduol-petal {
+  background: none !important;
+  border: 0 !important;
+  opacity: 1 !important;
+}
+.rumduol-petal i {
+  display: block;
+  animation: rumduolPetalSway var(--sway, 5s) cubic-bezier(.45, 0, .55, 1) var(--delay, 0s) infinite alternate;
+  will-change: transform;
+  backface-visibility: hidden;
+}
+.rumduol-petal b {
+  display: block;
+  width: 13px;
+  height: 19px;
+  background: #ffffff;
+  border: 1.5px solid #000000;
+  border-radius: 55% 55% 50% 50% / 70% 70% 40% 40%;
+  animation:
+    rumduolPetalTumble var(--tumble, 4s) cubic-bezier(.45, 0, .55, 1) var(--delay, 0s) infinite alternate,
+    rumduolPetalFade var(--dur, 18s) linear var(--delay, 0s) infinite;
+  will-change: transform, opacity;
+  backface-visibility: hidden;
+}
+html[data-theme="dark"] .rumduol-petal b {
+  background: #0e1512;
+  border-color: #ffffff;
+}
+
+/* Per-petal timing (negative delays start them mid-fall, spread out). */
+.rumduol-petals span.rumduol-petal:nth-child(1) { --x: 8%;  --dur: 16s; --sway: 4.5s; --tumble: 3.5s; --delay: -2s;  --s: 1; }
+.rumduol-petals span.rumduol-petal:nth-child(2) { --x: 22%; --dur: 20s; --sway: 5.5s; --tumble: 4.2s; --delay: -11s; --s: .8; }
+.rumduol-petals span.rumduol-petal:nth-child(3) { --x: 38%; --dur: 18s; --sway: 4s;   --tumble: 3.8s; --delay: -7s;  --s: 1; }
+.rumduol-petals span.rumduol-petal:nth-child(4) { --x: 55%; --dur: 22s; --sway: 6s;   --tumble: 4.6s; --delay: -14s; --s: .7; }
+.rumduol-petals span.rumduol-petal:nth-child(5) { --x: 70%; --dur: 17s; --sway: 4.8s; --tumble: 3.6s; --delay: -5s;  --s: 1; }
+.rumduol-petals span.rumduol-petal:nth-child(6) { --x: 85%; --dur: 21s; --sway: 5.2s; --tumble: 4.4s; --delay: -9s;  --s: .9; }
+.rumduol-petals span.rumduol-petal:nth-child(7) { --x: 95%; --dur: 19s; --sway: 5s;   --tumble: 4s;   --delay: -16s; --s: .75; }
+
+/* Constant-speed fall. */
+@keyframes rumduolPetalFall {
+  0%   { transform: translate3d(0, -8vh, 0); }
+  100% { transform: translate3d(0, 112vh, 0); }
+}
+/* Gentle side-to-side sway (ease-in-out alternate = true sine feel). */
+@keyframes rumduolPetalSway {
+  from { transform: translate3d(-26px, 0, 0); }
+  to   { transform: translate3d(26px, 0, 0); }
+}
+/* Soft tumble; scale comes from --s so each petal keeps its size. */
+@keyframes rumduolPetalTumble {
+  from { transform: scale(var(--s, 1)) rotate(-35deg); }
+  to   { transform: scale(var(--s, 1)) rotate(35deg); }
+}
+/* Fade in/out at the screen edges (no hard pop). */
+@keyframes rumduolPetalFade {
+  0%   { opacity: 0; }
+  8%   { opacity: calc(var(--bg-pattern-opacity, 0.06) * 3); }
+  92%  { opacity: calc(var(--bg-pattern-opacity, 0.06) * 3); }
+  100% { opacity: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rumduol-pattern,
+  .rumduol-pattern-inner,
+  .rumduol-fade,
+  .rumduol-petal,
+  .rumduol-petal i,
+  .rumduol-petal b {
+    animation: none;
+  }
+  .rumduol-petal b {
+    opacity: calc(var(--bg-pattern-opacity, 0.06) * 3);
+  }
+}
