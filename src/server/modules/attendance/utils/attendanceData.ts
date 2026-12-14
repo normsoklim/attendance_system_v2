@@ -99,10 +99,11 @@ export type LateEarlyRecordLike = {
 };
 
 // Company schedule thresholds (minutes since midnight, Asia/Phnom_Penh).
+// No tolerance: a session is flagged the moment it passes its scheduled minute.
 const LATE_EARLY_THRESHOLDS = {
-  morningLateAfter: 8 * 60 + 15, // 08:15
+  morningLateAfter: 8 * 60, // 08:00
   lunchStart: 12 * 60, // 12:00
-  afternoonLateAfter: 13 * 60 + 15, // 13:15
+  afternoonLateAfter: 13 * 60, // 13:00
   endOfDay: 17 * 60, // 17:00
 };
 
@@ -119,8 +120,8 @@ function toMinutesFlexible(value?: string | null): number | null {
 /**
  * Weighted late/early score for a set of (already period-scoped) records.
  * Each flagged session (morning or afternoon) = 0.5; a day with both = 1.
- *   morning session: morningIn late (> 08:15) OR lunchOut early (< 12:00)
- *   afternoon session: afternoonIn late (> 13:15) OR endOut early (< 17:00)
+ *   morning session: morningIn late (> 08:00) OR lunchOut early (< 12:00)
+ *   afternoon session: afternoonIn late (> 13:00) OR endOut early (< 17:00)
  *
  * Display metric only — it does not affect the permission balance.
  */
@@ -161,22 +162,29 @@ export function getLateMinutes(time: string): number {
  * Schedules screen. Each of the four daily events has an Early / Normal / Late
  * band; the Normal band is the on-time window and Early/Late fall outside it.
  *
- *   morningIn   Normal 07:50–08:10  (Early < 07:50, Late > 08:10)
- *   lunchOut    Normal 11:50–12:10  (Early < 11:50, Late > 12:10)
- *   afternoonIn Normal 12:50–13:10  (Early < 12:50, Late > 13:10)
- *   endOut      Normal 16:50–17:10  (Early < 16:50, Late > 17:10)
+ * There is **no tolerance** around the scheduled minute: the Normal band is the
+ * exact scheduled time, so any scan before it is Early and any scan after it is
+ * Late.
+ *
+ *   morningIn   Normal 08:00  (Early < 08:00, Late > 08:00)
+ *   lunchOut    Normal 12:00  (Early < 12:00, Late > 12:00)
+ *   afternoonIn Normal 13:00  (Early < 13:00, Late > 13:00)
+ *   endOut      Normal 17:00  (Early < 17:00, Late > 17:00)
  */
 export type AttendanceTimingStatus = "early" | "normal" | "late";
 
-/** Normal (on-time) window [start, end] in minutes-since-midnight per event. */
+/**
+ * Normal (on-time) window [start, end] in minutes-since-midnight per event.
+ * `normalStart === normalEnd` because the band is the exact scheduled minute.
+ */
 const EVENT_TIMING_NORMAL_BANDS: Record<
   AttendanceAction,
   { normalStart: number; normalEnd: number }
 > = {
-  morningIn: { normalStart: 7 * 60 + 50, normalEnd: 8 * 60 + 10 },
-  lunchOut: { normalStart: 11 * 60 + 50, normalEnd: 12 * 60 + 10 },
-  afternoonIn: { normalStart: 12 * 60 + 50, normalEnd: 13 * 60 + 10 },
-  endOut: { normalStart: 16 * 60 + 50, normalEnd: 17 * 60 + 10 },
+  morningIn: { normalStart: 8 * 60, normalEnd: 8 * 60 },
+  lunchOut: { normalStart: 12 * 60, normalEnd: 12 * 60 },
+  afternoonIn: { normalStart: 13 * 60, normalEnd: 13 * 60 },
+  endOut: { normalStart: 17 * 60, normalEnd: 17 * 60 },
 };
 
 /**
@@ -227,9 +235,12 @@ function normalizeAttendanceAction(event: string): AttendanceAction | null {
  * this minute is classified as Late and must include a reason. Returns null for
  * an unknown event.
  *
+ * Because the Normal band is the exact scheduled minute (no tolerance), this
+ * returns the scheduled time itself: 08:00, 12:00, 13:00, 17:00.
+ *
  * This is the single source of truth every check-in / check-out feature (QR
  * scan, mobile GPS, quick button, face scan) uses so the Afternoon Session rule
- * (Check In Late after 13:10, Check Out Late after 17:10, ...) is applied
+ * (Check In Late after 13:00, Check Out Late after 17:00, ...) is applied
  * identically everywhere. Accepts either the shared literal ("afternoonIn") or
  * the Prisma enum ("AFTERNOON_IN").
  */

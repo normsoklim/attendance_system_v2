@@ -1180,12 +1180,12 @@ export default function SchedulePage({
                 <span>{t("sched.status")}</span>
                 <span>{t("sched.time")}</span>
               </div>
-              <RuleRow type={t("sched.checkIn")} status="early" time="7:00 – 7:59 AM" />
-              <RuleRow type={t("sched.checkIn")} status="normal" time="8:00 – 8:15 AM" />
-              <RuleRow type={t("sched.checkIn")} status="late" time="After 8:15 AM" />
-              <RuleRow type={t("sched.lunch")} status="early" time="Before 11:35 AM" />
-              <RuleRow type={t("sched.lunch")} status="normal" time="11:50 – 12:10 PM" />
-              <RuleRow type={t("sched.lunch")} status="late" time="After 12:20 PM" />
+              <RuleRow type={t("sched.checkIn")} status="early" time="Before 8:00 AM" />
+              <RuleRow type={t("sched.checkIn")} status="normal" time="8:00 AM" />
+              <RuleRow type={t("sched.checkIn")} status="late" time="After 8:00 AM" />
+              <RuleRow type={t("sched.lunch")} status="early" time="Before 12:00 PM" />
+              <RuleRow type={t("sched.lunch")} status="normal" time="12:00 PM" />
+              <RuleRow type={t("sched.lunch")} status="late" time="After 12:00 PM" />
             </div>
           </div>
 
@@ -1200,12 +1200,12 @@ export default function SchedulePage({
                 <span>{t("sched.status")}</span>
                 <span>{t("sched.time")}</span>
               </div>
-              <RuleRow type={t("sched.checkIn")} status="early" time="Before 12:30 – 12:50 PM" />
-              <RuleRow type={t("sched.checkIn")} status="normal" time="12:50 – 1:10 PM" />
-              <RuleRow type={t("sched.checkIn")} status="late" time="After 1:10 – 1:30 PM" />
-              <RuleRow type={t("sched.checkOut")} status="early" time="Before 4:30 – 4:50 PM" />
-              <RuleRow type={t("sched.checkOut")} status="normal" time="4:50 – 5:10 PM" />
-              <RuleRow type={t("sched.checkOut")} status="late" time="After 5:10 – 5:30 PM" />
+              <RuleRow type={t("sched.checkIn")} status="early" time="Before 1:00 PM" />
+              <RuleRow type={t("sched.checkIn")} status="normal" time="1:00 PM" />
+              <RuleRow type={t("sched.checkIn")} status="late" time="After 1:00 PM" />
+              <RuleRow type={t("sched.checkOut")} status="early" time="Before 5:00 PM" />
+              <RuleRow type={t("sched.checkOut")} status="normal" time="5:00 PM" />
+              <RuleRow type={t("sched.checkOut")} status="late" time="After 5:00 PM" />
             </div>
           </div>
         </div>

@@ -370,7 +370,7 @@ function determineEventForScan(
   //
   // A late check-in (morning OR afternoon) needs an explanation. The afternoon
   // Late threshold comes from the shared Afternoon Session rule (Late after
-  // 13:10) so every check-in feature classifies it identically.
+  // 13:00) so every check-in feature classifies it identically.
   const lateAfter = timeToMinutes(schedule.lateAfter);
   const afternoonLateAfter =
     getEventLateAfterMinutes(AttendanceEventType.AFTERNOON_IN) ??

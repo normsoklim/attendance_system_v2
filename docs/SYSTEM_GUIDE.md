@@ -273,14 +273,14 @@ The sidebar groups pages into three sections. Items are filtered per role, so ea
 
 This is the heart of the system. Instead of one check-in and one check-out, each working day has **four scan events**:
 
-| # | Event | Field | Normal window |
+| # | Event | Field | Normal time |
 |---|---|---|---|
-| 1 | Morning check-in | `morningIn` | 07:50 – 08:10 |
-| 2 | Lunch out | `lunchOut` | 11:50 – 12:10 |
-| 3 | Afternoon check-in | `afternoonIn` | 12:50 – 13:10 |
-| 4 | End-of-day check-out | `endOut` | 16:50 – 17:10 |
+| 1 | Morning check-in | `morningIn` | 08:00 |
+| 2 | Lunch out | `lunchOut` | 12:00 |
+| 3 | Afternoon check-in | `afternoonIn` | 13:00 |
+| 4 | End-of-day check-out | `endOut` | 17:00 |
 
-Each event is evaluated **independently**. A scan before the normal band is flagged **Early**; a scan after the band is flagged **Late**.
+Each event is evaluated **independently**. There is **no tolerance band**: a scan **before** the scheduled minute is flagged **Early**, a scan **after** it is flagged **Late**, and only a scan at the exact scheduled minute is **Normal**. The bands live in `EVENT_TIMING_NORMAL_BANDS` in [`attendanceData.ts`](src/server/modules/attendance/utils/attendanceData.ts:172), where `normalStart === normalEnd` for every event.
 
 ### 6.1 Work rules
 
@@ -298,7 +298,7 @@ Each event is evaluated **independently**. A scan before the normal band is flag
 | Check-in window (display constant) | `07:30` – `11:59` |
 | Check-out window (display constant) | `17:00` – `23:59` |
 
-> **Two different "late" thresholds exist on purpose.** `getStatusForCheckIn` (the daily status) treats anything after **08:00** as late, while the per-event Early/Normal/Late badge uses the wider normal band (morning in is only "late" after **08:10**). The daily status is the strict one; the badge is the friendlier one shown on the timeline.
+> **The badge and the daily status now agree on the morning.** `getStatusForCheckIn` (the daily status) treats anything after **08:00** as late, and the per-event Early/Normal/Late badge uses the same **08:00** boundary, so a `08:12` scan is **Late** in both places. The only remaining difference is the *enforcement* threshold: the server still accepts a morning scan without a written reason until `schedule.lateAfter` (`08:15`), so a `08:12` scan is recorded as **Late** but does not demand a reason.
 
 ### 6.1.1 Morning check-in — every threshold in one place
 
@@ -307,18 +307,17 @@ A morning check-in is judged by **four independent thresholds**, so the same sca
 | Time | What it controls | Where it comes from |
 |---|---|---|
 | **before `07:00`** | Scan is **rejected** — "No attendance event is active at this time." The morning window has not opened yet. | `earlyCheckInStartTime` in the company schedule (default `07:00`); `getEventWindow` / `determineEventForScan` |
-| **`07:00` – `07:49`** | Accepted, and flagged **Early** on the timeline badge. | `EVENT_TIMING_NORMAL_BANDS.morningIn.normalStart` = `07:50` |
-| **`07:50` – `08:10`** | Accepted, timeline badge shows **Normal**. | `EVENT_TIMING_NORMAL_BANDS.morningIn` |
+| **`07:00` – `07:59`** | Accepted, and flagged **Early** on the timeline badge. | `EVENT_TIMING_NORMAL_BANDS.morningIn.normalStart` = `08:00` |
+| **exactly `08:00`** | Accepted, timeline badge shows **Normal**. | `EVENT_TIMING_NORMAL_BANDS.morningIn` (`normalStart === normalEnd`) |
 | **before `07:55`** | Daily status counts the check-in as **early** (`getStatusForCheckIn` → `"early"`). | `WORK_RULES.earlyCheckInBefore` = `07:55` |
 | **`07:55` – `08:00`** | Daily status is **present / on time**. | `WORK_RULES.onTimeFrom` / `onTimeUntil` |
 | **before `08:00`** | Scan result message reads **"(Early Checking)"**. | `getScanMessage` |
-| **after `08:00`** | Daily status becomes **late**, and the client reason picker starts requiring a written reason. | `getStatusForCheckIn` → `"late"`; `requiresAttendanceReason` |
-| **`08:00` – `08:15`** | Scan result message reads **"(On Time)"** — still inside the schedule grace period. | `getScanMessage` + `lateAfter` |
+| **after `08:00`** | Daily status becomes **late**, the timeline badge shows **Late**, and the client reason picker starts requiring a written reason. | `getStatusForCheckIn` → `"late"`; `EVENT_TIMING_NORMAL_BANDS.morningIn.normalEnd`; `requiresAttendanceReason` |
+| **`08:00` – `08:15`** | Scan result message reads **"(On Time)"** — still inside the schedule grace period, so no reason is demanded. | `getScanMessage` + `lateAfter` |
 | **after `08:15`** | Server **requires a reason** before the scan is accepted; the scan message reads **"(Late)"**. | `lateAfter` in the company schedule (default `08:15`); `determineEventForScan` |
-| **after `08:10`** | Timeline badge shows **Late**. | `EVENT_TIMING_NORMAL_BANDS.morningIn.normalEnd` |
 | **after `09:00`** | Past the absent-detection cutoff — the day is treated as **absent** if no check-in exists at all. | `absentDetectionTime` (default `09:00`) |
 
-**Short answer:** a morning check-in counts as an **early check-in** when it is scanned **before `07:55`** (daily status), or **before `07:50`** (timeline badge). The earliest scan the system accepts at all is **`07:00`**.
+**Short answer:** a morning check-in counts as an **early check-in** when it is scanned **before `07:55`** (daily status) or **before `08:00`** (timeline badge). The earliest scan the system accepts at all is **`07:00`**.
 
 > The `checkInWindow` value in `WORK_RULES` (`07:30` – `11:59`) is a **display constant** used by the UI copy. The server's real morning window is `earlyCheckInStartTime` → `lunchCheckOutTime` (`07:00` → `12:00`), so a `07:10` scan is accepted even though the display constant says `07:30`.
 
@@ -329,7 +328,7 @@ The **daily** status is the single summary shown in tables, reports, and exports
 | Status | Meaning |
 |---|---|
 | `present` | All required scans present and on time |
-| `late` | At least one scan fell outside the normal band (late side) |
+| `late` | At least one scan was recorded after its scheduled minute |
 | `early_leave` | Left before the end of the working day |
 | `incomplete` | Missing one or more required scans |
 | `absent` | No attendance recorded on a working day |
@@ -421,10 +420,12 @@ A late arrival still counts honestly: `09:30 → 12:00` + `13:00 → 17:00` = `2
 
 ### 6.4 Late / early scoring
 
-A display-only weighted metric counts **0.5 per flagged session**:
+A display-only weighted metric counts **0.5 per flagged session** (`computeLateEarlyDays`, thresholds in `LATE_EARLY_THRESHOLDS`):
 
-- **Morning session** flagged if `morningIn > 08:15` or `lunchOut < 12:00`
-- **Afternoon session** flagged if `afternoonIn > 13:15` or `endOut < 17:00`
+- **Morning session** flagged if `morningIn > 08:00` or `lunchOut < 12:00`
+- **Afternoon session** flagged if `afternoonIn > 13:00` or `endOut < 17:00`
+
+These thresholds carry **no tolerance** either, so the score agrees with the timeline badge and the daily status.
 
 ### 6.5 Absence computation
 
@@ -506,7 +507,7 @@ All six methods feed the same four-scan model and use the same timing evaluation
 - If the window event is already recorded, the request fails with `ALREADY_RECORDED` ("You have already checked in today.").
 - **A GPS location is mandatory** — quick attendance is validated against the office geofence, so it cannot be recorded from home.
 - Records the scan with method `QUICK` and the current server time.
-- A **late** check-in (morning after the schedule's `lateAfter`, or afternoon after **13:10**) is rejected unless a reason is supplied; the reason is persisted on the record's `note`.
+- A **late** check-in (morning after the schedule's `lateAfter`, or afternoon after **13:00**) is rejected unless a reason is supplied; the reason is persisted on the record's `note`.
 
 ### 7.4.1 Early check-out (two distinct flows)
 
@@ -1546,7 +1547,7 @@ Each notification type is delivered by its **own bot and chat**:
 Camera access requires HTTPS. Use the deployed HTTPS URL, or `localhost` on a desktop. Plain `http://<LAN-IP>` is blocked by the browser.
 
 **What time does a morning check-in count as "early"?**
-Before **`07:55`** for the daily status, and before **`07:50`** for the timeline badge. The earliest accepted scan is **`07:00`**; `07:55`–`08:00` is on time, after `08:00` is late, and after `08:15` a written reason is mandatory. See [§6.1.1](#611-morning-check-in--every-threshold-in-one-place) for the full table.
+Before **`07:55`** for the daily status, and before **`08:00`** for the timeline badge. The earliest accepted scan is **`07:00`**; `07:55`–`08:00` is on time, after `08:00` is late, and after `08:15` a written reason is mandatory. See [§6.1.1](#611-morning-check-in--every-threshold-in-one-place) for the full table.
 
 **I scanned but my status is "incomplete".**
 A complete day needs `morningIn`, `afternoonIn`, and `endOut`. If you missed a scan, file an **attendance correction**.

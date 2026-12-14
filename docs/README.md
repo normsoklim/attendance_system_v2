@@ -10,7 +10,7 @@ Guides for the ANN & Associates QR Scan Attendance System.
 
 - **New to the project?** Read [System Guide → What This System Is](./SYSTEM_GUIDE.md#1-what-this-system-is) and [Getting Started](./SYSTEM_GUIDE.md#3-getting-started).
 - **Using the app day to day?** Jump to [Four-Scan Attendance](./SYSTEM_GUIDE.md#6-core-feature--four-scan-attendance) and [Scanning Methods](./SYSTEM_GUIDE.md#7-core-feature--attendance-scanning-methods).
-- **Confused about early vs. late?** See [Morning check-in — every threshold in one place](./SYSTEM_GUIDE.md#611-morning-check-in--every-threshold-in-one-place) — early is before `07:55` (status) / `07:50` (badge), and the earliest accepted scan is `07:00`.
+- **Confused about early vs. late?** See [Morning check-in — every threshold in one place](./SYSTEM_GUIDE.md#611-morning-check-in--every-threshold-in-one-place) — early is before `07:55` (status) / `08:00` (badge), and the earliest accepted scan is `07:00`.
 - **Wondering how hours are counted?** See [Working-hours calculation](./SYSTEM_GUIDE.md#63-working-hours-calculation) — the rule is **8 hours** of real work, `(lunchOut − morningIn) + (endOut − afternoonIn)`, with `ShortHours = max(0, 8h − total)`.
 - **Forgot to scan out?** See [Automatic attendance](./SYSTEM_GUIDE.md#75-automatic-attendance) — lunch is auto-closed at `14:00` (records `12:00`, needs a morning check-in) and the day at `20:00` (records `17:00`, needs an afternoon check-in).
 - **Managing people?** See [Roles & Access Control](./SYSTEM_GUIDE.md#4-roles--access-control) and [Staff, Departments, Users](./SYSTEM_GUIDE.md#13-management--staff-departments-users).
