@@ -19,7 +19,7 @@
 9. [CORE FEATURE — Attendance Corrections](#9-core-feature--attendance-corrections)
 10. [CORE FEATURE — Dashboard & Analytics](#10-core-feature--dashboard--analytics)
 11. [CORE FEATURE — Reports & Export](#11-core-feature--reports--export)
-12. [CORE FEATURE — Notifications (Telegram & Teams)](#12-core-feature--notifications-telegram--teams)
+12. [CORE FEATURE — Notifications (Telegram, Teams & Email)](#12-core-feature--notifications-telegram-teams--email)
 13. [Management — Staff, Departments, Users](#13-management--staff-departments-users)
 14. [Management — Schedules & Khmer Calendar](#14-management--schedules--khmer-calendar)
 15. [Account — Profile, Appearance, Language](#15-account--profile-appearance-language)
@@ -858,7 +858,9 @@ One page, two tabs, two different experiences depending on role (`isReportAdmin`
 
 ---
 
-## 12. CORE FEATURE — Notifications (Telegram & Teams)
+## 12. CORE FEATURE — Notifications (Telegram, Teams & Email)
+
+The system delivers the same reminder through **three independent channels** — **Email**, **Telegram**, and **Microsoft Teams** — and tracks each channel separately, so a failure in one never blocks or duplicates the others.
 
 ### 12.1 Telegram
 
@@ -876,6 +878,12 @@ One page, two tabs, two different experiences depending on role (`isReportAdmin`
 - Gated by `TEAMS_ENABLED`.
 - Webhook: `POST /api/v1/teams/webhook`; connect: `POST /api/v1/teams/connect`.
 - Channel selection: `TEAMS_*_CONVERSATION_ID` (e.g. attendance, sick-leave channels).
+
+### 12.2.1 Email
+
+- Sent through the same SMTP transport used for OTP and password reset (`nodemailer`).
+- Requires an **email address on the account**; the per-user toggle is `emailRemindersEnabled` (default `true`).
+- If SMTP is not configured the app falls back to an Ethereal test account, so email reminders are logged rather than delivered — see [§19.5](#195-email-smtp--otp).
 
 ### 12.3 In-app notifications (notification bell)
 
@@ -910,6 +918,147 @@ The bell in the topbar is a **derived** feed — it is computed from the snapsho
 - The sidebar separately shows **pending request counts** live.
 
 **Boss late-check-in alert (dormant):** `BossLateAlertWatcher` is mounted for **boss** / **super_admin** and, on load, reads a queue from `sessionStorage` under `ann-boss-late-alerts`, shows one warning dialog listing the entries ("N Late Check-ins"), then clears the queue. In the current codebase **nothing writes that key**, so the dialog never appears — the component is a ready-made hook for a future late-scan push, not an active feature.
+
+### 12.4 Three-channel delivery ledger
+
+Reminders are not "send and hope". Every attempt is recorded **per channel**, so the system knows exactly which channel succeeded, which failed, and which still needs a retry.
+
+#### 12.4.1 The two enums
+
+| Enum | Values | Purpose |
+|---|---|---|
+| `ReminderChannel` | `EMAIL`, `TELEGRAM`, `TEAMS` | Which transport carried (or should carry) the message. |
+| `ReminderStatus` | `PENDING`, `PROCESSING`, `SENT`, `DELIVERED`, `FAILED`, `SKIPPED` | The lifecycle of a single channel attempt. |
+
+`ReminderStatus` in detail:
+
+| Status | Meaning |
+|---|---|
+| `PENDING` | Row exists, nothing attempted yet. The default for a new row. |
+| `PROCESSING` | A worker has claimed the row and is sending right now. Prevents two concurrent cron runs from double-sending. |
+| `SENT` | The provider accepted the message. |
+| `DELIVERED` | The provider confirmed delivery (used when a channel can report it). |
+| `FAILED` | The send threw or returned false. **Retryable** — the next in-window tick will try again. |
+| `SKIPPED` | Deliberately not sent (e.g. the channel became unavailable). **Terminal** — never retried. |
+
+#### 12.4.2 One row per (user, day, event, channel)
+
+`AttendanceReminderLog` is a **per-channel ledger**, not a single "reminded" flag:
+
+```prisma
+model AttendanceReminderLog {
+  id        String              @id @default(cuid())
+  userId    String
+  workDate  DateTime
+  eventType AttendanceEventType
+  channel   ReminderChannel
+
+  status        ReminderStatus @default(PENDING)
+  sentAt        DateTime?
+  deliveredAt   DateTime?
+  errorMessage  String?
+  attemptCount  Int            @default(0)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([userId, workDate, eventType, channel])
+  @@index([workDate])
+  @@index([workDate, eventType])
+  @@index([userId, workDate])
+  @@index([status])
+}
+```
+
+The `@@unique` constraint is the idempotency guarantee: a given employee can have **at most one row** for a given day + event + channel, so a reminder can never be sent twice on the same channel for the same missed scan.
+
+#### 12.4.3 Atomic claim — why concurrent cron runs are safe
+
+`deliverReminder()` in [`delivery.service.ts`](src/server/modules/notifications/delivery.service.ts) claims a row with a **conditional `updateMany`**:
+
+```ts
+updateMany({
+  where: { id, status: { in: [PENDING, FAILED] } },
+  data: { status: PROCESSING, attemptCount: { increment: 1 }, errorMessage: null },
+})
+```
+
+Only the worker whose `updateMany` reports `count === 1` owns the send. A second worker that arrives at the same moment sees `count === 0` and backs off (`CLAIM_LOST`). A row already in `SENT`, `DELIVERED`, or `SKIPPED` is **terminal** and is never re-claimed. The first attempt creates the row directly in `PROCESSING`; a `P2002` unique-constraint error is treated as "another worker won the race", not as a failure.
+
+#### 12.4.4 Retry only the failed channel
+
+This is the core rule of the design:
+
+> **If Email fails, retry Email only. Do not resend Telegram and Teams.**
+
+Because each channel has its own row, the retry logic is simply "find rows that are `FAILED` and try them again". Channels already in `SENT` / `DELIVERED` are skipped by the claim guard, so they are never re-sent.
+
+| Scenario | Email | Telegram | Teams | Next tick does |
+|---|---|---|---|---|
+| All three succeed | `SENT` | `SENT` | `SENT` | Nothing — all terminal |
+| Email fails, others succeed | `FAILED` | `SENT` | `SENT` | Retries **Email only** |
+| Telegram not linked | `SKIPPED` | `SENT` | `SENT` | Nothing — `SKIPPED` is terminal |
+| Email fails 3× | `FAILED` (attempt 3) | `SENT` | `SENT` | Gives up — `MAX_DELIVERY_ATTEMPTS` reached |
+
+`MAX_DELIVERY_ATTEMPTS = 3`. After the third failed attempt the row stays `FAILED` with the last `errorMessage` recorded, and the delivery service stops claiming it. The failure is visible in the ledger for an administrator to inspect.
+
+#### 12.4.5 `enabled` vs `available` — two different questions
+
+A channel is only used when it is **both** enabled by preference **and** actually reachable. [`notification-preferences.ts`](src/server/modules/notifications/notification-preferences.ts) resolves each channel into four flags:
+
+| Flag | Question it answers |
+|---|---|
+| `enabled` | Did the admin (or the user) turn this channel on? |
+| `available` | Can this channel physically reach the person right now? |
+| `active` | `enabled && available` — the only state in which a send is attempted. |
+| `reason` | Why the channel is not active, as a machine-readable code. |
+
+The five reason codes:
+
+| Reason code | Meaning |
+|---|---|
+| `DISABLED_BY_PREFERENCE` | The per-user toggle is off. |
+| `NO_EMAIL_ADDRESS` | Email is enabled but the account has no email address. |
+| `TELEGRAM_NOT_CONNECTED` | Telegram is enabled but no `telegramChatId` / `telegramId` is stored. |
+| `TEAMS_NOT_CONNECTED` | Teams is enabled but no `teamsConversationId` / `teamsServiceUrl` is stored. |
+| `TEAMS_INTEGRATION_DISABLED` | `TEAMS_ENABLED` is `0`, so every Teams send is a no-op. |
+
+`describeBlockReason()` turns a code into a human-readable label for the admin UI. If **no** channel is active for an employee, the reminder job records them in the `unlinked` list and moves on — it does not create ledger rows for channels that could never have been sent.
+
+#### 12.4.6 Admin-configurable preferences
+
+Each employee has three independent toggles, **all ON by default**:
+
+| Column | Default | Channel |
+|---|---|---|
+| `emailRemindersEnabled` | `true` | Email |
+| `telegramRemindersEnabled` | `true` | Telegram |
+| `teamsRemindersEnabled` | `true` | Teams |
+
+The design decision: **the Admin chooses which channels each employee receives reminders through, and all three are enabled by default when available.** A channel that is enabled but unreachable simply resolves to `active: false` with a reason code — it never causes an error.
+
+Administrators manage these through:
+
+```
+GET   /api/v1/staff/:id/notification-preferences
+PATCH /api/v1/staff/:id/notification-preferences
+```
+
+- **`GET`** returns the resolved state of all three channels: `{ channel, enabled, available, active, reason, reasonLabel }`.
+- **`PATCH`** accepts `{ email?, telegram?, teams? }` as booleans. An **omitted key is left unchanged**, so a UI can send only the toggle that moved. Non-boolean values and an empty body are rejected.
+- Restricted to **hr, admin, boss, super_admin**.
+- Every change is written to the security log as a `ROLE_CHANGED` event with `reason: "notification_preferences_updated"`, so preference changes are auditable.
+
+#### 12.4.7 How the cron uses all of this
+
+`GET|POST /api/v1/attendance/missed-reminder` is **channel-agnostic** — it does not know or care which channels exist. For each employee with a missed event it:
+
+1. Builds a `deliveredByEvent` map from existing ledger rows, counting only `SENT` and `DELIVERED` as "already done".
+2. Resolves `activeReminderChannels(user)` once per employee.
+3. Skips the employee entirely (and records them as unlinked) when no channel is active.
+4. Loops over the active channels and calls `deliverReminder()` for each, passing a `send` closure that switches on the channel.
+
+Adding a fourth channel therefore means adding an enum value, a `send` branch, and a preference column — the cron loop itself does not change.
 
 ---
 
@@ -1219,6 +1368,7 @@ GET/POST/PATCH  /attendance-corrections  corrections + review
 ### People & org
 ```
 GET/POST/PATCH  /staff
+GET/PATCH       /staff/[id]/notification-preferences   per-employee reminder channel toggles
 GET/POST/PATCH  /staff-profile
 GET/POST/PATCH  /profiles
 GET/POST/PATCH  /departments
@@ -1345,6 +1495,8 @@ Each notification type is delivered by its **own bot and chat**:
 
 `GET|POST /api/v1/attendance/missed-reminder` finds required events whose deadline has passed without a record and pushes a reminder by **email**, **Telegram**, and **Microsoft Teams**. Each staff member is reminded **once per missed event per channel per day** (tracked in `AttendanceReminderLog`).
 
+**Per-channel delivery and retry.** Each channel gets its own ledger row with its own `ReminderStatus`, so a failure is isolated: if Email fails while Telegram and Teams succeed, the next tick retries **Email only** — the successful channels are already `SENT` and are never re-sent. A channel is attempted only when it is both **enabled** by preference and **available** (reachable); otherwise it is recorded as `SKIPPED` with a reason code. See [§12.4](#124-three-channel-delivery-ledger) for the full model, the atomic claim, and the `MAX_DELIVERY_ATTEMPTS = 3` cap.
+
 **Reminder window: `08:00` – `20:00` (Asia/Phnom_Penh).** The route checks the window **before any database work** and returns `"Outside the reminder window (08:00–20:00). Skipping."` for any tick outside it, so an early or late scheduler run can never deliver an after-hours reminder. The window is inclusive of both ends.
 
 **Per-event reminder start times** (the nudge fires from this minute onward, not only after the deadline):
@@ -1433,7 +1585,16 @@ Corrections auto-save a draft in `sessionStorage` (`ann-attendance-correction-dr
 GPS accuracy is factored in (`distance − accuracy × 0.5`), but indoor accuracy can still be poor. Use the manual branch fallback dialog, or scan the QR code instead.
 
 **Telegram reminders aren't arriving.**
-Confirm the Telegram account is linked in **Profile → Telegram**, and that reminders are enabled for your account.
+Confirm the Telegram account is linked in **Profile → Telegram**, and that reminders are enabled for your account. Telegram also blocks bots from messaging users who never pressed **Start** on the bot, so open the bot once and press Start.
+
+**I get reminders by email but not on Telegram — is that a bug?**
+No. Each channel is delivered and tracked independently. A channel that is enabled but unreachable resolves to `active: false` with a reason code (`TELEGRAM_NOT_CONNECTED`, `NO_EMAIL_ADDRESS`, `TEAMS_NOT_CONNECTED`, `TEAMS_INTEGRATION_DISABLED`, or `DISABLED_BY_PREFERENCE`). An administrator can see the exact reason for each employee at `GET /api/v1/staff/:id/notification-preferences`. See [§12.4.5](#1245-enabled-vs-available--two-different-questions).
+
+**Email reminders failed — will Telegram and Teams be sent again?**
+No. Retries are **per channel**. If Email fails while Telegram and Teams succeeded, only Email is retried on the next tick; the successful channels are already `SENT` and are never re-sent. After **3** failed attempts the Email row stops retrying and keeps the last error message. See [§12.4.4](#1244-retry-only-the-failed-channel).
+
+**How do I turn off reminders for one employee on one channel?**
+An administrator can `PATCH /api/v1/staff/:id/notification-preferences` with `{ "email": false }` (or `telegram` / `teams`). Omitted keys are left unchanged. All three channels are **ON by default** when available.
 
 ---
 
@@ -1453,7 +1614,9 @@ Confirm the Telegram account is linked in **Profile → Telegram**, and that rem
 - [x] Dashboard with charts, filters, and export
 - [x] Reports (daily / weekly / monthly) with Excel, CSV, PDF export
 - [x] Attendance history (day / week / month / year, all-users mode)
-- [x] Telegram and Microsoft Teams notifications
+- [x] Three-channel notifications (Email, Telegram, Microsoft Teams)
+- [x] Per-channel delivery ledger with isolated retry (`ReminderStatus`, `MAX_DELIVERY_ATTEMPTS = 3`)
+- [x] Admin-configurable per-employee channel preferences (all three ON by default)
 
 **Management**
 - [x] Staff directory and employment status

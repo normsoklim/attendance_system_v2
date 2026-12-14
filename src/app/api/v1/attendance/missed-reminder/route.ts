@@ -26,6 +26,8 @@ import QRCode from "qrcode";
 import {
   AttendanceEventType,
   AttendanceStatus,
+  ReminderChannel,
+  ReminderStatus,
   RoleName,
   WorkSchedule,
 } from "@prisma/client";
@@ -35,10 +37,9 @@ import {
   sendAttendanceQrTelegram,
   sendTelegramMessage,
 } from "@/server/integrations/telegram";
-import {
-  isTeamsEnabled,
-  sendAttendanceReminderTeams,
-} from "@/server/integrations/teams";
+import { sendAttendanceReminderTeams } from "@/server/integrations/teams";
+import { activeReminderChannels } from "@/server/modules/notifications/notification-preferences";
+import { deliverReminder } from "@/server/modules/notifications/delivery.service";
 import { isKhmerNonWorkingHoliday } from "@/server/modules/attendance/utils/attendanceData";
 import {
   getOrCreatePermanentCheckInCheckOutTokens,
@@ -267,31 +268,37 @@ async function runReminders() {
     });
     if (remindable.length === 0) continue;
 
-    // Reminders already sent for this user today, keyed by event+channel. This
-    // is the ONLY deduplication we need: it is per-event, so each of the four
-    // events (morning check-in, lunch check-out, afternoon check-in, end-of-day
-    // check-out) can be reminded at most once per channel per day, while still
-    // allowing every missed event to be reminded.
-    const alreadySent = new Set(
-      user.attendanceReminders.map((r) => `${r.eventType}:${r.channel}`),
-    );
-
-    // Resolve the private Telegram chat id (chat id set at connection time,
-    // falling back to the linked numeric Telegram id for older accounts).
-    // Reminders are skipped entirely when the employee has disconnected.
-    const telegramChatId = user.telegramChatId || user.telegramId;
-    const hasTelegram = user.telegramRemindersEnabled && Boolean(telegramChatId);
-
-    // Microsoft Teams 1:1 reminders use the Bot Framework conversation id +
-    // service URL captured when the employee connected the Teams bot.
-    const hasTeams =
-      isTeamsEnabled() &&
-      user.teamsRemindersEnabled &&
-      Boolean(user.teamsConversationId && user.teamsServiceUrl);
-
-    if (!hasTelegram && !hasTeams) {
-      unlinked.push(user.name);
+    // Channels that already reached this employee today, per event. Only SENT
+    // and DELIVERED rows count: a FAILED row must stay retryable, which is what
+    // makes "retry Email only" possible without re-sending Telegram or Teams.
+    const deliveredByEvent = new Map<AttendanceEventType, Set<ReminderChannel>>();
+    for (const row of user.attendanceReminders) {
+      if (
+        row.status !== ReminderStatus.SENT &&
+        row.status !== ReminderStatus.DELIVERED
+      ) {
+        continue;
+      }
+      const set = deliveredByEvent.get(row.eventType) ?? new Set<ReminderChannel>();
+      set.add(row.channel);
+      deliveredByEvent.set(row.eventType, set);
     }
+
+    // Which channels this employee should be reminded on. A channel is used
+    // only when it is BOTH enabled in the employee's preferences AND reachable
+    // (email on file, Telegram chat linked, Teams conversation linked).
+    const activeChannels = activeReminderChannels(user);
+
+    // Nobody can be reached — report to Admin/HR instead of silently dropping
+    // the reminder.
+    if (activeChannels.length === 0) {
+      unlinked.push(user.name);
+      continue;
+    }
+
+    // The private Telegram chat id (set at connection time, falling back to the
+    // linked numeric Telegram id for older accounts).
+    const telegramChatId = user.telegramChatId || user.telegramId;
 
     for (const entry of remindable) {
       const channels: string[] = [];
@@ -318,110 +325,98 @@ async function runReminders() {
         color: { dark: "#0f1e1a", light: "#FFFFFF" },
       });
 
-      // --- Email (Gmail) reminder (with the QR inline) ---
-      if (user.email && !alreadySent.has(`${entry.eventType}:EMAIL`)) {
-        const result = await sendAttendanceReminderEmail({
-          to: user.email,
-          staffName: user.name,
-          eventTypeLabel: label,
-          date: prettyDate,
-          appUrl,
-          qrPng,
-        });
-        if (result.success) {
-          channels.push("email");
-          await prisma.attendanceReminderLog
-            .create({
-              data: {
-                userId: user.id,
-                workDate,
-                eventType: entry.eventType,
-                channel: "EMAIL",
-              },
-            })
-            .catch(() => {}); // unique race: ignore
-        }
-      }
+      const alreadyDelivered =
+        deliveredByEvent.get(entry.eventType) ?? new Set<ReminderChannel>();
 
-      // --- Telegram direct message reminder (text + the check-in / check-out QR) ---
-      // The employee gets a clear reminder message AND the scannable QR image,
-      // auto-sent to their own Telegram chat so they can check in / out from
-      // their phone. Delivery is all-or-nothing per event: the QR is only sent
-      // when the text reminder was accepted, and the run is logged once.
-      if (hasTelegram && !alreadySent.has(`${entry.eventType}:TELEGRAM`)) {
-        // Single message: the scannable QR image AND the one-tap Check in / out
-        // button together, so the employee can either scan or tap in the same card.
-        const ok = await sendAttendanceQrTelegram({
-          chatId: telegramChatId as string,
-          staffName: user.name,
-          eventTypeLabel: label,
-          qrPng,
-          appUrl,
+      // Each channel is an independent job with its own ledger row, so a
+      // failure on one never blocks or re-sends the others.
+      for (const channel of activeChannels) {
+        if (alreadyDelivered.has(channel)) continue;
+
+        const result = await deliverReminder({
           userId: user.id,
-          intent,
+          workDate,
+          eventType: entry.eventType,
+          channel,
+          send: async () => {
+            switch (channel) {
+              // --- Email (Gmail) reminder, with the QR inline ---
+              case ReminderChannel.EMAIL: {
+                if (!user.email) return false;
+                const emailResult = await sendAttendanceReminderEmail({
+                  to: user.email,
+                  staffName: user.name,
+                  eventTypeLabel: label,
+                  date: prettyDate,
+                  appUrl,
+                  qrPng,
+                });
+                return emailResult.success;
+              }
+
+              // --- Telegram: the scannable QR image AND the one-tap button in
+              // a single card, so the employee can scan or tap. ---
+              case ReminderChannel.TELEGRAM: {
+                if (!telegramChatId) return false;
+                return sendAttendanceQrTelegram({
+                  chatId: telegramChatId,
+                  staffName: user.name,
+                  eventTypeLabel: label,
+                  qrPng,
+                  appUrl,
+                  userId: user.id,
+                  intent,
+                });
+              }
+
+              // --- Microsoft Teams: Adaptive Card with a one-tap button. The
+              // QR image is not attached; the employee taps or opens the app. ---
+              case ReminderChannel.TEAMS: {
+                if (!user.teamsConversationId || !user.teamsServiceUrl) {
+                  return false;
+                }
+                return sendAttendanceReminderTeams({
+                  conversationId: user.teamsConversationId,
+                  serviceUrl: user.teamsServiceUrl,
+                  staffName: user.name,
+                  eventTypeLabel: label,
+                  date: prettyDate,
+                  appUrl,
+                  userId: user.id,
+                  intent,
+                });
+              }
+
+              default:
+                return false;
+            }
+          },
         });
 
-        if (ok) {
-          channels.push("telegram");
-          await prisma.attendanceReminderLog
-            .create({
-              data: {
-                userId: user.id,
-                workDate,
-                eventType: entry.eventType,
-                channel: "TELEGRAM",
-              },
-            })
-            .catch(() => {}); // unique race: ignore
-        } else {
-          // Delivery failed (blocked bot / invalid chat id). Flag the
-          // connection for admin review so it is not silently ignored.
-          await prisma.user
-            .update({
-              where: { id: user.id },
-              data: { telegramReviewNeeded: true },
-            })
-            .catch(() => {});
+        if (result.delivered) {
+          channels.push(channel.toLowerCase());
+          continue;
         }
-      }
 
-      // --- Microsoft Teams direct message reminder (Adaptive Card) ---
-      // Teams receives the same reminder with a one-tap Check in / Check out
-      // button. Unlike Telegram, the QR image is not attached: the employee
-      // records the event with the card button or opens the app.
-      if (hasTeams && !alreadySent.has(`${entry.eventType}:TEAMS`)) {
-        const ok = await sendAttendanceReminderTeams({
-          conversationId: user.teamsConversationId as string,
-          serviceUrl: user.teamsServiceUrl as string,
-          staffName: user.name,
-          eventTypeLabel: label,
-          date: prettyDate,
-          appUrl,
-          userId: user.id,
-          intent,
-        });
-
-        if (ok) {
-          channels.push("teams");
-          await prisma.attendanceReminderLog
-            .create({
-              data: {
-                userId: user.id,
-                workDate,
-                eventType: entry.eventType,
-                channel: "TEAMS",
-              },
-            })
-            .catch(() => {}); // unique race: ignore
-        } else {
-          // Delivery failed (bot removed / stale conversation reference). Flag
-          // the connection so an admin can review it.
-          await prisma.user
-            .update({
-              where: { id: user.id },
-              data: { teamsReviewNeeded: true },
-            })
-            .catch(() => {});
+        // A real attempt that failed (blocked bot / stale conversation
+        // reference) flags the connection for admin review. A skipped job
+        // (already delivered, in flight, out of attempts) is not a failure.
+        if (result.attempted) {
+          if (channel === ReminderChannel.TELEGRAM) {
+            await prisma.user
+              .update({
+                where: { id: user.id },
+                data: { telegramReviewNeeded: true },
+              })
+              .catch(() => {});
+          } else if (channel === ReminderChannel.TEAMS) {
+            await prisma.user
+              .update({
+                where: { id: user.id },
+                data: { teamsReviewNeeded: true },
+              })
+              .catch(() => {});
+          }
         }
       }
 

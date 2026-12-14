@@ -35,6 +35,10 @@ model User {
   teamsLinkedAt            DateTime?
   teamsReviewNeeded        Boolean                  @default(false)
   teamsRemindersEnabled    Boolean                  @default(true)
+  /// Per-employee reminder channel preference. All three channels default to
+  /// ON; a channel is only actually used when it is both enabled here AND
+  /// reachable (email address present, Telegram chat linked, Teams chat linked).
+  emailRemindersEnabled    Boolean                  @default(true)
   pendingApproval          Boolean                  @default(false)
   attendances              Attendance[]
   corrections              AttendanceCorrection[]
@@ -375,20 +379,40 @@ model WorkScheduleRequest {
   @@index([status, workDate])
 }
 
-/// Tracks which "forgot to check-in / check-out" reminders have already been
-/// sent for an employee on a given day, so the cron job never spams the same
-/// staff member twice for the same missed event.
+/// One delivery attempt record per (employee, day, missed event, channel).
+///
+/// This is the delivery ledger for the three notification channels
+/// (Telegram, Microsoft Teams, Email). A single missed event produces up to
+/// three independent rows — one per enabled channel — so a failure on one
+/// channel can be retried on its own without re-sending the others.
+///
+/// The unique constraint is what makes the cron idempotent: a second run for
+/// the same (user, day, event, channel) hits the constraint instead of
+/// sending a duplicate reminder.
 model AttendanceReminderLog {
   id        String              @id @default(cuid())
   userId    String
   workDate  DateTime
   eventType AttendanceEventType
   channel   ReminderChannel
+
+  /// Delivery lifecycle. PENDING is written before the send is attempted so a
+  /// crashed run leaves a visible record instead of silently losing the job.
+  status        ReminderStatus @default(PENDING)
+  sentAt        DateTime?
+  deliveredAt   DateTime?
+  errorMessage  String?
+  attemptCount  Int            @default(0)
+
   createdAt DateTime            @default(now())
+  updatedAt DateTime            @updatedAt
   user      User                @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@unique([userId, workDate, eventType, channel])
   @@index([workDate])
+  @@index([workDate, eventType])
+  @@index([userId, workDate])
+  @@index([status])
 }
 
 /// One-time, short-lived token used to link a FaceAttend user account to a
@@ -637,10 +661,28 @@ enum FaceVerificationOutcome {
   CAMERA_ERROR
 }
 
+/// Delivery channel for an attendance reminder. Each channel is delivered
+/// independently, so one failing channel never blocks the others.
 enum ReminderChannel {
   EMAIL
   TELEGRAM
   TEAMS
+}
+
+/// Delivery lifecycle of a single reminder on a single channel.
+///   PENDING    – row created, send not attempted yet
+///   PROCESSING – a send is in flight (guards against concurrent cron runs)
+///   SENT       – the provider accepted the message
+///   DELIVERED  – confirmed delivery (e.g. a read receipt / webhook ack)
+///   FAILED     – the send threw or the provider rejected it; retryable
+///   SKIPPED    – the channel is disabled for this employee, or unreachable
+enum ReminderStatus {
+  PENDING
+  PROCESSING
+  SENT
+  DELIVERED
+  FAILED
+  SKIPPED
 }
 
 /// Employment lifecycle status of a user.
