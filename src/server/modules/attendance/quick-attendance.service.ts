@@ -22,6 +22,8 @@ import {
 import { prisma } from "@/server/database/prisma";
 import { sendAttendanceAlert } from "@/server/integrations/notifications";
 import { calculateAttendanceStatus } from "./attendance-status";
+import { evaluateAttendanceRecord } from "./attendance-evaluation";
+import { derivedAttendanceUpdate } from "./session-status";
 import {
   ATTENDANCE_ACTION_LABELS,
   type AttendanceScheduleTimes,
@@ -466,6 +468,21 @@ export async function recordQuickAttendance(
             currentTime: scannedAt,
           });
 
+          // Persist the four session statuses and the 8-hour calculation so a
+          // quick scan is stored exactly like a QR/GPS scan.
+          const evaluation = evaluateAttendanceRecord(
+            { morningIn, lunchOut, afternoonIn, endOut },
+            scannedAt,
+            {
+              morningCloseMinutes: timeToMinutes(schedule.lunchCheckOutTime),
+              lunchCloseMinutes: timeToMinutes(schedule.afternoonCheckInTime),
+              afternoonCloseMinutes: timeToMinutes(schedule.endOfDayCheckOutTime),
+              absentDetectionMinutes: timeToMinutes(schedule.absentDetectionTime),
+              lateAfterMinutes: timeToMinutes(schedule.lateAfter),
+              workDate,
+            },
+          );
+
           const updatedAttendance = await tx.attendance.update({
             where: { id: attendance.id },
             data: {
@@ -476,6 +493,12 @@ export async function recordQuickAttendance(
               status,
               // Persist the late check-in explanation so it appears in reports.
               ...(trimmedReason ? { note: trimmedReason } : {}),
+              ...derivedAttendanceUpdate(evaluation, {
+                morningIn,
+                lunchOut,
+                afternoonIn,
+                endOut,
+              }),
             },
           });
 

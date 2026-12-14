@@ -11,6 +11,8 @@ import { listCorrections } from "@/server/modules/attendance-corrections/correct
 import { sendAttendanceAlert } from "@/server/integrations/notifications";
 import { MAX_ATTENDANCE_REASON_LENGTH, requiresAttendanceReason } from "@/server/modules/attendance/utils/attendanceReason";
 import { validateOfficeLocation } from "@/server/modules/attendance/utils/office-location";
+import { evaluateAttendanceRecord } from "@/server/modules/attendance/attendance-evaluation";
+import { derivedAttendanceUpdate } from "@/server/modules/attendance/session-status";
 import { cookies } from "next/headers";
 import { SESSION_COOKIE_KEY } from "@/app/lib/session";
 import {
@@ -625,10 +627,29 @@ async function submitAttendanceRequest(request: Request) {
   const statusNote = status === "late" ? `in-${formatCheckInLabel(time)}` : formatCheckInLabel(time);
   const note = reason ? `${statusNote} · ${fieldInfo.label} reason: ${reason}` : statusNote;
 
+  // Rebuild the four session statuses and the 8-hour calculation from the
+  // timestamps this scan produces, so this legacy QR path stores exactly the
+  // same derived columns as the scan service.
+  const nextScans = {
+    morningIn: body.action === "morningIn" ? scanTime : (existing?.morningIn ?? null),
+    lunchOut: body.action === "lunchOut" ? scanTime : (existing?.lunchOut ?? null),
+    afternoonIn: body.action === "afternoonIn" ? scanTime : (existing?.afternoonIn ?? null),
+    endOut: body.action === "endOut" ? scanTime : (existing?.endOut ?? null),
+  };
+  const evaluation = evaluateAttendanceRecord(nextScans, scanTime, {
+    morningCloseMinutes: minutesFromTime(WORK_RULES.lunch),
+    lunchCloseMinutes: minutesFromTime(WORK_RULES.lunch),
+    afternoonCloseMinutes: minutesFromTime(WORK_RULES.end),
+    absentDetectionMinutes: minutesFromTime(WORK_RULES.start),
+    lateAfterMinutes: minutesFromTime(WORK_RULES.onTimeUntil),
+    workDate: new Date(`${current.date}T00:00:00+07:00`),
+  });
+
   const updateData: any = {
     [fieldInfo.field]: scanTime,
     status: status === "late" ? AttendanceStatus.LATE : AttendanceStatus.PRESENT,
     note,
+    ...derivedAttendanceUpdate(evaluation, nextScans),
   };
 
   const record = existing

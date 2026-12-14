@@ -8,6 +8,8 @@
 import { AttendanceStatus } from "@prisma/client";
 import { prisma } from "@/server/database/prisma";
 import { getStatusForCheckIn, minutesFromTime, WORK_RULES } from "@/server/modules/attendance/utils/attendanceData";
+import { evaluateAttendanceRecord } from "@/server/modules/attendance/attendance-evaluation";
+import { buildDerivedAttendanceColumns } from "@/server/modules/attendance/session-status";
 import { dateTimeInCambodia } from "./correctionData";
 
 export type ApplyCorrectionResult = { error: string; status: number } | null;
@@ -125,6 +127,29 @@ export async function applyCorrection(body: {
     body.managerComment?.trim(),
   ].filter(Boolean).join(" - ");
 
+  // An approved correction rewrites the four scan timestamps, so the derived
+  // session statuses and the 8-hour calculation must be rebuilt from the
+  // corrected values — otherwise a corrected day would keep the statuses of the
+  // original (wrong) scans. The evaluation is anchored to the corrected day's
+  // own clock, not to "now", so a correction for a past date is judged against
+  // that date's schedule boundaries.
+  const correctedScans = {
+    morningIn: checkIn ?? null,
+    lunchOut: lunchOut ?? null,
+    afternoonIn: afternoonIn ?? null,
+    endOut: checkOut ?? null,
+  };
+  const evaluationAnchor = checkOut ?? checkIn;
+  const evaluation = evaluateAttendanceRecord(correctedScans, evaluationAnchor, {
+    morningCloseMinutes: minutesFromTime(WORK_RULES.lunch),
+    lunchCloseMinutes: minutesFromTime(WORK_RULES.lunch),
+    afternoonCloseMinutes: minutesFromTime(WORK_RULES.end),
+    absentDetectionMinutes: minutesFromTime(WORK_RULES.start),
+    lateAfterMinutes: minutesFromTime(WORK_RULES.onTimeUntil),
+    workDate: dayStart,
+  });
+  const derived = buildDerivedAttendanceColumns(evaluation, correctedScans);
+
   if (specialCorrection && existing) {
     await prisma.$executeRaw`
       UPDATE "Attendance"
@@ -134,7 +159,15 @@ export async function applyCorrection(body: {
         "afternoonIn" = ${afternoonIn},
         "endOut" = ${checkOut},
         status = ${status}::"AttendanceStatus",
-        note = ${note}
+        note = ${note},
+        "morningStatus" = ${derived.morningStatus}::"AttendanceSessionStatus",
+        "lunchStatus" = ${derived.lunchStatus}::"AttendanceSessionStatus",
+        "afternoonStatus" = ${derived.afternoonStatus}::"AttendanceSessionStatus",
+        "eveningStatus" = ${derived.eveningStatus}::"AttendanceSessionStatus",
+        "totalWorkedMinutes" = ${derived.totalWorkedMinutes},
+        "shortHoursMinutes" = ${derived.shortHoursMinutes},
+        "isWorkdayComplete" = ${derived.isWorkdayComplete},
+        "checkoutSource" = ${derived.checkoutSource}::"CheckoutSource"
       WHERE id = ${existing.id}
     `;
   } else if (specialCorrection) {
@@ -149,6 +182,14 @@ export async function applyCorrection(body: {
         "endOut",
         status,
         note,
+        "morningStatus",
+        "lunchStatus",
+        "afternoonStatus",
+        "eveningStatus",
+        "totalWorkedMinutes",
+        "shortHoursMinutes",
+        "isWorkdayComplete",
+        "checkoutSource",
         "createdAt"
       )
       VALUES (
@@ -161,13 +202,36 @@ export async function applyCorrection(body: {
         ${checkOut},
         ${status}::"AttendanceStatus",
         ${note},
+        ${derived.morningStatus}::"AttendanceSessionStatus",
+        ${derived.lunchStatus}::"AttendanceSessionStatus",
+        ${derived.afternoonStatus}::"AttendanceSessionStatus",
+        ${derived.eveningStatus}::"AttendanceSessionStatus",
+        ${derived.totalWorkedMinutes},
+        ${derived.shortHoursMinutes},
+        ${derived.isWorkdayComplete},
+        ${derived.checkoutSource}::"CheckoutSource",
         ${dayStart}
       )
     `;
   } else if (existing) {
     await prisma.attendance.update({
       where: { id: existing.id },
-      data: { morningIn: checkIn, lunchOut, afternoonIn, endOut: checkOut, status, note },
+      data: {
+        morningIn: checkIn,
+        lunchOut,
+        afternoonIn,
+        endOut: checkOut,
+        status,
+        note,
+        morningStatus: derived.morningStatus,
+        lunchStatus: derived.lunchStatus,
+        afternoonStatus: derived.afternoonStatus,
+        eveningStatus: derived.eveningStatus,
+        totalWorkedMinutes: derived.totalWorkedMinutes,
+        shortHoursMinutes: derived.shortHoursMinutes,
+        isWorkdayComplete: derived.isWorkdayComplete,
+        checkoutSource: derived.checkoutSource,
+      },
     });
   } else {
     await prisma.attendance.create({
@@ -180,6 +244,14 @@ export async function applyCorrection(body: {
         endOut: checkOut,
         status,
         note,
+        morningStatus: derived.morningStatus,
+        lunchStatus: derived.lunchStatus,
+        afternoonStatus: derived.afternoonStatus,
+        eveningStatus: derived.eveningStatus,
+        totalWorkedMinutes: derived.totalWorkedMinutes,
+        shortHoursMinutes: derived.shortHoursMinutes,
+        isWorkdayComplete: derived.isWorkdayComplete,
+        checkoutSource: derived.checkoutSource,
         createdAt: dayStart,
       } as any,
     });

@@ -38,6 +38,7 @@ import {
   AttendanceEventType,
   AttendanceMethod,
   AttendanceStatus,
+  CheckoutSource,
   Prisma,
   RoleName,
 } from "@prisma/client";
@@ -49,6 +50,7 @@ import {
   evaluateAttendanceRecord,
   type AttendanceEvaluation,
 } from "./attendance-evaluation";
+import { derivedAttendanceUpdate } from "./session-status";
 import {
   ATTENDANCE_ACTION_LABELS,
   DEFAULT_ATTENDANCE_SCHEDULE,
@@ -486,6 +488,23 @@ export async function runAutoCheckout(): Promise<AutoCheckoutSummary> {
           endOut,
         });
 
+        // Re-evaluate with the auto check-out in place so the persisted
+        // session statuses and the 8-hour calculation describe the final
+        // record. The check-out is stamped 17:00 (the scheduled end-of-day
+        // time), NOT 20:00, so short hours are derived from the recorded
+        // 17:00 value — an employee who left at 17:00 is not penalised for
+        // the job running two hours later.
+        const finalEvaluation = evaluateRecord(
+          {
+            ...current,
+            afternoonIn,
+            endOut,
+          },
+          now,
+          schedule,
+          workDate,
+        );
+
         const updated = await tx.attendance.update({
           where: { id: current.id },
           data: {
@@ -495,6 +514,11 @@ export async function runAutoCheckout(): Promise<AutoCheckoutSummary> {
             note: current.note
               ? `${current.note} · ${AUTO_CHECKOUT_NOTE}`
               : AUTO_CHECKOUT_NOTE,
+            ...derivedAttendanceUpdate(
+              finalEvaluation,
+              { morningIn, lunchOut, afternoonIn, endOut },
+              CheckoutSource.AUTO,
+            ),
           },
         });
 
@@ -503,6 +527,8 @@ export async function runAutoCheckout(): Promise<AutoCheckoutSummary> {
           event,
           status: updated.status,
           workingMinutes: working.totalMinutes,
+          shortHoursMinutes: updated.shortHoursMinutes,
+          isWorkdayComplete: updated.isWorkdayComplete,
         };
       });
 

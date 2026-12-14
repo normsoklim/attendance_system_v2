@@ -1,25 +1,115 @@
 // src/server/modules/attendance/attendance-calculator.ts
 // Working hour calculation from the four actual scan timestamps.
 //
-// Formula (clamped to the fixed daily schedule):
-//   Morning  = min(LunchOut, 12:00) - max(MorningIn, 08:00)   -> 08:00-12:00 window
-//   Afternoon= min(EndOut,   17:00) - max(AfternoonIn, 13:00) -> 13:00-17:00 window
-//   Lunch    = 12:00-13:00 (fixed one hour, always excluded)
+// TWO formulas live here, and they answer different questions:
 //
-// Rules:
+// 1. calculateWorkingHours()  — the BUSINESS RULE (8-hour requirement).
+//    Unclamped, actual elapsed time:
+//      W = (LunchOut - MorningIn) + (EndOut - AfternoonIn)
+//      ShortHours = max(0, 8h - W)
+//    A late arrival therefore makes up its time: 09:00->12:00 (3h) plus
+//    13:00->18:00 (5h) is a complete 8-hour day. This is the formula the
+//    auto-checkout job and the short-hours report use.
+//
+// 2. calculateWorkingHoursFromEvents() — the SCHEDULE-CLAMPED view.
+//    Morning  = min(LunchOut, 12:00) - max(MorningIn, 08:00)
+//    Afternoon= min(EndOut,   17:00) - max(AfternoonIn, 13:00)
+//    Used by the existing attendance UI/report columns, which show time
+//    inside the contractual 08:00-12:00 / 13:00-17:00 windows.
+//
+// Rules shared by both:
 //   - Calculate in minutes to avoid floating-point errors
 //   - Sessions are INDEPENDENT: a missing scan zeroes only its own session,
 //     never the other session's worked minutes (e.g. an afternoon-only day
 //     still counts its afternoon minutes; a morning-only day still counts
-//     its morning minutes). `isComplete` still reports whether all four
-//     scans are present.
+//     its morning minutes).
 //   - The lunch break is a fixed 12:00-13:00 and is never counted
-//   - Morning/afternoon scans are clamped to the 08:00-12:00 / 13:00-17:00 windows
-//   - A full 08:00-12:00 + 13:00-17:00 day equals exactly 8 hours
 //   - Recalculate when an authorized correction changes an event
 //   - All times are read in Asia/Phnom_Penh, never the server's local timezone
 
 import { getPhnomPenhMinutes } from "./utils/phnomPenhTime";
+
+/** The 8-hour working requirement, in milliseconds. */
+export const REQUIRED_WORK_MS = 8 * 60 * 60 * 1000;
+
+/** The 8-hour working requirement, in minutes. */
+export const REQUIRED_WORK_MINUTES = 8 * 60; // 480
+
+export interface WorkingHoursCalculation {
+  /** Morning session elapsed time: lunchOut - morningIn (clamped at 0). */
+  morningWorkMs: number;
+  /** Afternoon session elapsed time: eveningOut - afternoonIn (clamped at 0). */
+  afternoonWorkMs: number;
+  /** morningWorkMs + afternoonWorkMs. */
+  totalWorkedMs: number;
+  /** max(0, 8h - totalWorkedMs). */
+  shortHoursMs: number;
+  /** True when the employee completed the full 8 hours. */
+  isComplete: boolean;
+  /** Same values in whole minutes, ready for the Prisma columns. */
+  morningWorkMinutes: number;
+  afternoonWorkMinutes: number;
+  totalWorkedMinutes: number;
+  shortHoursMinutes: number;
+}
+
+/**
+ * The 8-hour working requirement, calculated from actual elapsed time.
+ *
+ *   W = (L - M) + (E - A)
+ *   ShortHours = max(0, 8h - W)
+ *
+ * This is deliberately UNCLAMPED: a late arrival is made up by staying later,
+ * so 09:00->12:00 + 13:00->18:00 counts as a complete 8-hour day. Each session
+ * is clamped at zero independently, so a bad time sequence can never produce a
+ * negative contribution.
+ *
+ * A missing lunch check-out is treated as 12:00 (the automatic lunch
+ * check-out rule), so a forgotten lunch scan does not erase the morning.
+ */
+export function calculateWorkingHours({
+  morningCheckIn,
+  lunchCheckOut,
+  afternoonCheckIn,
+  eveningCheckOut,
+}: {
+  morningCheckIn: Date | null;
+  lunchCheckOut: Date | null;
+  afternoonCheckIn: Date | null;
+  eveningCheckOut: Date | null;
+}): WorkingHoursCalculation {
+  let morningWorkMs = 0;
+  let afternoonWorkMs = 0;
+
+  if (morningCheckIn && lunchCheckOut) {
+    morningWorkMs = Math.max(
+      0,
+      lunchCheckOut.getTime() - morningCheckIn.getTime(),
+    );
+  }
+
+  if (afternoonCheckIn && eveningCheckOut) {
+    afternoonWorkMs = Math.max(
+      0,
+      eveningCheckOut.getTime() - afternoonCheckIn.getTime(),
+    );
+  }
+
+  const totalWorkedMs = morningWorkMs + afternoonWorkMs;
+  const shortHoursMs = Math.max(0, REQUIRED_WORK_MS - totalWorkedMs);
+
+  return {
+    morningWorkMs,
+    afternoonWorkMs,
+    totalWorkedMs,
+    shortHoursMs,
+    isComplete: totalWorkedMs >= REQUIRED_WORK_MS,
+    morningWorkMinutes: Math.floor(morningWorkMs / 60000),
+    afternoonWorkMinutes: Math.floor(afternoonWorkMs / 60000),
+    totalWorkedMinutes: Math.floor(totalWorkedMs / 60000),
+    shortHoursMinutes: Math.ceil(shortHoursMs / 60000),
+  };
+}
 
 // Fixed daily schedule boundaries (minutes from midnight, Asia/Phnom_Penh).
 const MORNING_START = 8 * 60; // 08:00

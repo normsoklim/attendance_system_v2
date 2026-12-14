@@ -25,6 +25,8 @@ import {
 import { prisma } from "@/server/database/prisma";
 import { sendAttendanceAlert } from "@/server/integrations/notifications";
 import { calculateMobileAttendanceStatus } from "./attendance-status";
+import { evaluateAttendanceRecord } from "./attendance-evaluation";
+import { derivedAttendanceUpdate } from "./session-status";
 import {
   ATTENDANCE_ACTION_LABELS,
   DEFAULT_ATTENDANCE_SCHEDULE,
@@ -402,6 +404,22 @@ export async function recordTelegramAttendance(params: {
             workSchedule: attendance.workSchedule,
           });
 
+          // Persist the four session statuses and the 8-hour calculation so a
+          // Telegram/Teams button tap is stored exactly like a QR/GPS scan.
+          const evaluation = evaluateAttendanceRecord(
+            { morningIn, lunchOut, afternoonIn, endOut },
+            scannedAt,
+            {
+              morningCloseMinutes: timeToMinutes(schedule.lunchCheckOutTime),
+              lunchCloseMinutes: timeToMinutes(schedule.afternoonCheckInTime),
+              afternoonCloseMinutes: timeToMinutes(schedule.endOfDayCheckOutTime),
+              absentDetectionMinutes: timeToMinutes(schedule.absentDetectionTime),
+              lateAfterMinutes: timeToMinutes(schedule.lateAfter),
+              workSchedule: attendance.workSchedule,
+              workDate,
+            },
+          );
+
           await tx.attendance.update({
             where: { id: attendance.id },
             data: {
@@ -410,6 +428,12 @@ export async function recordTelegramAttendance(params: {
               afternoonIn,
               endOut,
               status,
+              ...derivedAttendanceUpdate(evaluation, {
+                morningIn,
+                lunchOut,
+                afternoonIn,
+                endOut,
+              }),
             },
           });
 

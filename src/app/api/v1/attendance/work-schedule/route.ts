@@ -14,6 +14,8 @@ import { NextResponse } from "next/server";
 import { CorrectionStatus, RoleName, WorkSchedule } from "@prisma/client";
 import { prisma } from "@/server/database/prisma";
 import { getAuthenticatedUser } from "@/server/modules/auth/sessionUser";
+import { evaluateAttendanceRecord } from "@/server/modules/attendance/attendance-evaluation";
+import { derivedAttendanceUpdate } from "@/server/modules/attendance/session-status";
 
 export const dynamic = "force-dynamic";
 
@@ -159,14 +161,41 @@ export async function PATCH(request: Request) {
       // On approval, apply the schedule to the day's attendance record so the
       // mobile flow immediately expects only afternoon attendance.
       if (status === "APPROVED") {
+        // An AFTERNOON_SHIFT day has no morning or lunch session, so the derived
+        // session statuses must be rebuilt with the new schedule — otherwise the
+        // morning would stay PENDING/ABSENT and the day would look incomplete.
+        const current = await tx.attendance.findUnique({
+          where: { userId_workDate: { userId: existing.userId, workDate: existing.workDate } },
+          select: {
+            morningIn: true,
+            lunchOut: true,
+            afternoonIn: true,
+            endOut: true,
+          },
+        });
+        const scans = {
+          morningIn: current?.morningIn ?? null,
+          lunchOut: current?.lunchOut ?? null,
+          afternoonIn: current?.afternoonIn ?? null,
+          endOut: current?.endOut ?? null,
+        };
+        const evaluation = evaluateAttendanceRecord(scans, new Date(), {
+          workSchedule: existing.schedule,
+          workDate: existing.workDate,
+        });
+
         await tx.attendance.upsert({
           where: { userId_workDate: { userId: existing.userId, workDate: existing.workDate } },
           create: {
             userId: existing.userId,
             workDate: existing.workDate,
             workSchedule: existing.schedule,
+            ...derivedAttendanceUpdate(evaluation, scans),
           },
-          update: { workSchedule: existing.schedule },
+          update: {
+            workSchedule: existing.schedule,
+            ...derivedAttendanceUpdate(evaluation, scans),
+          },
         });
       }
 

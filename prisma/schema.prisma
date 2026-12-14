@@ -101,6 +101,29 @@ model Attendance {
   updatedAt           DateTime             @default(now()) @updatedAt
   totalWorkingMinutes Int                  @default(0)
   workSchedule        WorkSchedule         @default(NORMAL)
+
+  /// Independent per-session statuses. Each of the four sessions is evaluated
+  /// from its OWN scan timestamps only, so a missed morning session can never
+  /// overwrite a valid afternoon record. Derived from the timestamps above and
+  /// the AttendanceEvent rows; persisted so reports and exports can filter on
+  /// them without recomputing.
+  morningStatus       AttendanceSessionStatus @default(PENDING)
+  lunchStatus         AttendanceSessionStatus @default(PENDING)
+  afternoonStatus     AttendanceSessionStatus @default(PENDING)
+  eveningStatus       AttendanceSessionStatus @default(PENDING)
+
+  /// Working-hour calculation (8-hour requirement).
+  /// totalWorkedMinutes = (lunchOut - morningIn) + (endOut - afternoonIn)
+  /// shortHoursMinutes  = max(0, 480 - totalWorkedMinutes)
+  /// isWorkdayComplete  = totalWorkedMinutes >= 480
+  totalWorkedMinutes  Int                  @default(0)
+  shortHoursMinutes   Int                  @default(0)
+  isWorkdayComplete   Boolean              @default(false)
+
+  /// How the end-of-day check-out was recorded: MANUAL (employee scanned) or
+  /// AUTO (the 20:00 job stamped the scheduled 17:00 time).
+  checkoutSource      CheckoutSource       @default(MANUAL)
+
   user                User                 @relation(fields: [userId], references: [id])
   auditLogs           AttendanceAuditLog[]
   events              AttendanceEvent[]
@@ -109,6 +132,7 @@ model Attendance {
   @@index([createdAt])
   @@index([userId, createdAt])
   @@index([workDate])
+  @@index([isWorkdayComplete])
 }
 
 model LeaveRequest {
@@ -508,6 +532,31 @@ enum AttendanceEventType {
   LUNCH_OUT
   AFTERNOON_IN
   END_OF_DAY_OUT
+}
+
+/// Independent status of one of the four daily sessions.
+///   PRESENT        – the session's scan was recorded
+///   ABSENT         – the session closed with no scan
+///   PENDING        – the session is still open
+///   MISSED         – the session closed with no scan (lunch variant)
+///   NOT_ELIGIBLE   – the session does not apply (e.g. lunch without a
+///                    morning check-in, end-of-day without an afternoon one)
+///   COMPLETED      – the session's closing scan was recorded
+///   AUTO_CHECKOUT_REQUIRED – the session is waiting for the automatic job
+enum AttendanceSessionStatus {
+  PRESENT
+  ABSENT
+  PENDING
+  MISSED
+  NOT_ELIGIBLE
+  COMPLETED
+  AUTO_CHECKOUT_REQUIRED
+}
+
+/// How an end-of-day check-out was recorded.
+enum CheckoutSource {
+  MANUAL
+  AUTO
 }
 
 enum LocationVerificationStatus {

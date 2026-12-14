@@ -87,6 +87,22 @@ function isWorkingDay(weekday: string, workingDays: string): boolean {
 const REMINDABLE_STATUSES = new Set(["active"]);
 
 /**
+ * The reminder window, in minutes since midnight (Asia/Phnom_Penh).
+ *
+ * Reminders are only ever sent between **08:00 and 20:00**. A cron tick that
+ * lands outside this window is a no-op, so an early or late scheduler run can
+ * never wake anyone up, and a stale reminder is never delivered after hours.
+ * The window is inclusive of both ends.
+ */
+const REMINDER_WINDOW = {
+  start: 8 * 60, // 08:00
+  end: 20 * 60, // 20:00
+} as const;
+
+/** Human-readable form of {@link REMINDER_WINDOW}, used in skip messages. */
+const REMINDER_WINDOW_LABEL = "08:00–20:00";
+
+/**
  * Attendance statuses for which the employee should NOT be reminded today:
  *   - JOINED_EVENT : the employee is attending an event, not working.
  *   - DAY_OFF      : a halted / non-working day for this employee.
@@ -103,6 +119,16 @@ async function runReminders() {
   const weekday = getPhnomPenhWeekday();
   const prettyDate = formatPhnomPenhDate(new Date());
   const appUrl = process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000";
+
+  // Reminders only run inside the 08:00–20:00 window. Checked before any
+  // database work so an out-of-hours cron tick costs nothing.
+  const nowMinutes = getPhnomPenhMinutes();
+  if (nowMinutes < REMINDER_WINDOW.start || nowMinutes > REMINDER_WINDOW.end) {
+    return {
+      message: `Outside the reminder window (${REMINDER_WINDOW_LABEL}). Skipping.`,
+      reminded: 0,
+    };
+  }
 
   const schedule = await prisma.companySchedule.findFirst({
     where: { isActive: true },
@@ -209,15 +235,18 @@ async function runReminders() {
       recordedEventTypes,
       schedule: scheduleTimes,
     });
-    const nowMinutes = getPhnomPenhMinutes();
     // Fixed reminder start times (minutes since midnight, Phnom Penh) for events
     // that should be reminded during their window rather than only after the
-    // deadline. These match the Vercel cron schedule in vercel.json (UTC+7
-    // converted to UTC): the API distinguishes reminder types purely by the
-    // current Cambodia time — morning from 08:15 (not 08:00), lunch from
-    // 12:00, afternoon from 13:00, end-of-day from 17:00. Follow-up cron runs
-    // re-check the same windows; the per-event/per-channel log below keeps
-    // every run idempotent (at most one reminder per event per channel/day).
+    // deadline. The API distinguishes reminder types purely by the current
+    // Cambodia time — morning from 08:15, lunch from 12:00, afternoon from
+    // 13:00, end-of-day from 17:00. Follow-up cron runs re-check the same
+    // windows; the per-event/per-channel log below keeps every run idempotent
+    // (at most one reminder per event per channel/day).
+    //
+    // The morning nudge starts at 08:15, not 08:00, because 08:00 is the
+    // scheduled start: an employee who scans at 08:00-08:14 is on time and must
+    // not be told they forgot. 08:15 is also the `lateAfter` threshold, so the
+    // reminder and the late rule fire together.
     const REMINDER_START_MINUTES: Partial<Record<AttendanceEventType, number>> = {
       [AttendanceEventType.MORNING_IN]: 8 * 60 + 15, // 08:15 AM
       [AttendanceEventType.LUNCH_OUT]: 12 * 60, // 12:00 PM

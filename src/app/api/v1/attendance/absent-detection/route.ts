@@ -8,6 +8,8 @@ import { prisma } from "@/server/database/prisma";
 import { AttendanceStatus, RoleName, UserRole } from "@prisma/client";
 import { sendAttendanceAlert } from "@/server/integrations/notifications";
 import { isKhmerNonWorkingHoliday } from "@/server/modules/attendance/utils/attendanceData";
+import { evaluateAttendanceRecord } from "@/server/modules/attendance/attendance-evaluation";
+import { derivedAttendanceUpdate } from "@/server/modules/attendance/session-status";
 
 export const dynamic = "force-dynamic";
 
@@ -45,6 +47,12 @@ function isWorkingDay(weekday: string, workingDays: string): boolean {
   const dayNumber = dayMap[weekday] ?? 0;
   const days = workingDays.split(",").map(Number);
   return days.includes(dayNumber);
+}
+
+/** Parse an "HH:mm" schedule value into minutes since midnight. */
+function timeToMinutes(time: string): number {
+  const [h, m] = time.split(":").map(Number);
+  return h * 60 + m;
 }
 
 export async function GET(request: Request) {
@@ -152,15 +160,50 @@ export async function GET(request: Request) {
           existingAttendance.events.some((e) => e.eventType === "AFTERNOON_IN");
         if (hasAfternoonIn) {
           if (existingAttendance.status === AttendanceStatus.ABSENT) {
+            // Rebuild the derived columns too: the morning session stays ABSENT
+            // while the afternoon session is PRESENT (Rule 3).
+            const scans = {
+              morningIn: existingAttendance.morningIn,
+              lunchOut: existingAttendance.lunchOut,
+              afternoonIn: existingAttendance.afternoonIn,
+              endOut: existingAttendance.endOut,
+            };
+            const evaluation = evaluateAttendanceRecord(scans, new Date(), {
+              morningCloseMinutes: timeToMinutes(schedule.lunchCheckOutTime),
+              lunchCloseMinutes: timeToMinutes(schedule.afternoonCheckInTime),
+              afternoonCloseMinutes: timeToMinutes(schedule.endOfDayCheckOutTime),
+              absentDetectionMinutes: timeToMinutes(schedule.absentDetectionTime),
+              lateAfterMinutes: timeToMinutes(schedule.lateAfter),
+              workDate: new Date(`${currentDate}T00:00:00+07:00`),
+            });
             await prisma.attendance.update({
               where: { id: existingAttendance.id },
-              data: { status: AttendanceStatus.PRESENT },
+              data: {
+                status: AttendanceStatus.PRESENT,
+                ...derivedAttendanceUpdate(evaluation, scans),
+              },
             });
           }
           continue;
         }
         // If no morning check-in but record exists, mark absent
         if (existingAttendance.status !== AttendanceStatus.ABSENT) {
+          // Persist the derived session statuses so the ABSENT morning session is
+          // recorded on its own column instead of only on the daily status.
+          const scans = {
+            morningIn: existingAttendance.morningIn,
+            lunchOut: existingAttendance.lunchOut,
+            afternoonIn: existingAttendance.afternoonIn,
+            endOut: existingAttendance.endOut,
+          };
+          const evaluation = evaluateAttendanceRecord(scans, new Date(), {
+            morningCloseMinutes: timeToMinutes(schedule.lunchCheckOutTime),
+            lunchCloseMinutes: timeToMinutes(schedule.afternoonCheckInTime),
+            afternoonCloseMinutes: timeToMinutes(schedule.endOfDayCheckOutTime),
+            absentDetectionMinutes: timeToMinutes(schedule.absentDetectionTime),
+            lateAfterMinutes: timeToMinutes(schedule.lateAfter),
+            workDate: new Date(`${currentDate}T00:00:00+07:00`),
+          });
           await prisma.attendance.update({
             where: { id: existingAttendance.id },
             data: {
@@ -168,6 +211,7 @@ export async function GET(request: Request) {
               note: existingAttendance.note
                 ? `${existingAttendance.note} · Auto absent - no check-in after 09:00 cutoff.`
                 : "Auto absent - no check-in after 09:00 cutoff.",
+              ...derivedAttendanceUpdate(evaluation, scans),
             },
           });
           absentCount++;
@@ -191,7 +235,24 @@ export async function GET(request: Request) {
       // Skip if on approved leave
       if (user.leaveRequests.length > 0) continue;
 
-      // Create absent attendance record
+      // Create absent attendance record. The four session statuses are derived
+      // from the (empty) scan set so the row is consistent with every other
+      // writer: morning ABSENT, lunch NOT_ELIGIBLE, afternoon ABSENT/PENDING,
+      // evening NOT_ELIGIBLE.
+      const absentScans = {
+        morningIn: null,
+        lunchOut: null,
+        afternoonIn: null,
+        endOut: null,
+      };
+      const absentEvaluation = evaluateAttendanceRecord(absentScans, new Date(), {
+        morningCloseMinutes: timeToMinutes(schedule.lunchCheckOutTime),
+        lunchCloseMinutes: timeToMinutes(schedule.afternoonCheckInTime),
+        afternoonCloseMinutes: timeToMinutes(schedule.endOfDayCheckOutTime),
+        absentDetectionMinutes: timeToMinutes(schedule.absentDetectionTime),
+        lateAfterMinutes: timeToMinutes(schedule.lateAfter),
+        workDate: new Date(`${currentDate}T00:00:00+07:00`),
+      });
       await prisma.attendance.create({
         data: {
           user: {
@@ -200,6 +261,7 @@ export async function GET(request: Request) {
           workDate: new Date(`${currentDate}T00:00:00+07:00`),
           status: AttendanceStatus.ABSENT,
           note: "Auto absent - no morning check-in by 09:00 cutoff.",
+          ...derivedAttendanceUpdate(absentEvaluation, absentScans),
         },
       });
       absentCount++;

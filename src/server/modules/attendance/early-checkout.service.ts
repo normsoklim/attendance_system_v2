@@ -23,6 +23,8 @@ import {
 import { prisma } from "@/server/database/prisma";
 import { sendAttendanceAlert } from "@/server/integrations/notifications";
 import { calculateWorkingHoursFromEvents } from "./attendance-calculator";
+import { evaluateAttendanceRecord } from "./attendance-evaluation";
+import { derivedAttendanceUpdate } from "./session-status";
 import {
   formatPhnomPenhDate,
   formatPhnomPenhTime,
@@ -114,6 +116,9 @@ function failure(
 async function getSchedule(): Promise<{
   endOfDayCheckOutTime: string;
   lunchCheckOutTime: string;
+  afternoonCheckInTime: string;
+  absentDetectionTime: string;
+  lateAfter: string;
   workingDays: string;
 }> {
   const schedule = await prisma.companySchedule.findFirst({
@@ -124,6 +129,9 @@ async function getSchedule(): Promise<{
     return {
       endOfDayCheckOutTime: "17:00",
       lunchCheckOutTime: "12:00",
+      afternoonCheckInTime: "12:30",
+      absentDetectionTime: "09:00",
+      lateAfter: "08:15",
       workingDays: "1,2,3,4,5",
     };
   }
@@ -131,6 +139,9 @@ async function getSchedule(): Promise<{
   return {
     endOfDayCheckOutTime: schedule.endOfDayCheckOutTime,
     lunchCheckOutTime: schedule.lunchCheckOutTime,
+    afternoonCheckInTime: schedule.afternoonCheckInTime,
+    absentDetectionTime: schedule.absentDetectionTime,
+    lateAfter: schedule.lateAfter,
     workingDays: schedule.workingDays,
   };
 }
@@ -323,12 +334,30 @@ export async function recordEarlyCheckout(
           endOut: null,
         });
 
+        // Keep the derived session statuses and 8-hour columns in sync with the
+        // timestamps this early check-out just wrote.
+        const nextScans = {
+          morningIn: attendance.morningIn,
+          lunchOut: scannedAt,
+          afternoonIn: attendance.afternoonIn,
+          endOut: attendance.endOut,
+        };
+        const evaluation = evaluateAttendanceRecord(nextScans, scannedAt, {
+          morningCloseMinutes: timeToMinutes(schedule.lunchCheckOutTime),
+          lunchCloseMinutes: timeToMinutes(schedule.afternoonCheckInTime),
+          afternoonCloseMinutes: timeToMinutes(schedule.endOfDayCheckOutTime),
+          absentDetectionMinutes: timeToMinutes(schedule.absentDetectionTime),
+          lateAfterMinutes: timeToMinutes(schedule.lateAfter),
+          workDate,
+        });
+
         const updated = await tx.attendance.update({
           where: { id: attendance.id },
           data: {
             lunchOut: scannedAt,
             note: reason,
             totalWorkingMinutes: working.totalMinutes,
+            ...derivedAttendanceUpdate(evaluation, nextScans),
           },
         });
 
@@ -379,6 +408,23 @@ export async function recordEarlyCheckout(
         endOut: scannedAt,
       });
 
+      // Keep the derived session statuses and 8-hour columns in sync with the
+      // timestamps this early check-out just wrote.
+      const nextScans = {
+        morningIn: attendance.morningIn,
+        lunchOut: attendance.lunchOut,
+        afternoonIn: attendance.afternoonIn,
+        endOut: scannedAt,
+      };
+      const evaluation = evaluateAttendanceRecord(nextScans, scannedAt, {
+        morningCloseMinutes: timeToMinutes(schedule.lunchCheckOutTime),
+        lunchCloseMinutes: timeToMinutes(schedule.afternoonCheckInTime),
+        afternoonCloseMinutes: timeToMinutes(schedule.endOfDayCheckOutTime),
+        absentDetectionMinutes: timeToMinutes(schedule.absentDetectionTime),
+        lateAfterMinutes: timeToMinutes(schedule.lateAfter),
+        workDate,
+      });
+
       const updated = await tx.attendance.update({
         where: { id: attendance.id },
         data: {
@@ -386,6 +432,7 @@ export async function recordEarlyCheckout(
           status: AttendanceStatus.EARLY_LEAVE,
           note: reason,
           totalWorkingMinutes: working.totalMinutes,
+          ...derivedAttendanceUpdate(evaluation, nextScans),
         },
       });
 

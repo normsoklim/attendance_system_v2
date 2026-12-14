@@ -17,6 +17,8 @@ import {
 } from "@/server/modules/attendance/attendance-validation";
 import { validateAttendanceToken } from "@/server/modules/attendance/attendance-token.service";
 import { calculateAttendanceStatus } from "@/server/modules/attendance/attendance-status";
+import { evaluateAttendanceRecord } from "@/server/modules/attendance/attendance-evaluation";
+import { derivedAttendanceUpdate } from "@/server/modules/attendance/session-status";
 import { sendAttendanceAlert } from "@/server/integrations/notifications";
 import { validateOfficeLocation } from "@/server/modules/attendance/utils/office-location";
 import { getEventLateAfterMinutes } from "@/server/modules/attendance/utils/attendanceData";
@@ -609,8 +611,11 @@ export async function scanAttendance(
         },
       });
 
-      // Update the corresponding field on the Attendance record
-      const updateData: Prisma.AttendanceUpdateArgs["data"] = {};
+      // Update the corresponding field on the Attendance record.
+      // Typed as the unchecked input so it can be spread together with the
+      // derived-column payload below (the checked/unchecked union cannot be
+      // spread without losing the object type).
+      const updateData: Prisma.AttendanceUncheckedUpdateInput = {};
       switch (currentEvent) {
         case AttendanceEventType.MORNING_IN:
           updateData.morningIn = scannedAt;
@@ -666,9 +671,40 @@ export async function scanAttendance(
 
       updateData.status = status;
 
+      // Persist the four session statuses and the 8-hour calculation alongside
+      // the timestamps they describe. Without this a manually scanned day would
+      // keep the schema defaults (all PENDING, isWorkdayComplete = false) and
+      // any report filtering on `isWorkdayComplete` would silently miss it.
+      const nextScans = {
+        morningIn:
+          currentAttendance.morningIn ??
+          (currentEvent === AttendanceEventType.MORNING_IN ? scannedAt : null),
+        lunchOut:
+          currentAttendance.lunchOut ??
+          (currentEvent === AttendanceEventType.LUNCH_OUT ? scannedAt : null),
+        afternoonIn:
+          currentAttendance.afternoonIn ??
+          (currentEvent === AttendanceEventType.AFTERNOON_IN ? scannedAt : null),
+        endOut:
+          currentAttendance.endOut ??
+          (currentEvent === AttendanceEventType.END_OF_DAY_OUT ? scannedAt : null),
+      };
+
+      const evaluation = evaluateAttendanceRecord(nextScans, scannedAt, {
+        morningCloseMinutes: timeToMinutes(schedule.lunchCheckOutTime),
+        lunchCloseMinutes: timeToMinutes(schedule.afternoonCheckInTime),
+        afternoonCloseMinutes: timeToMinutes(schedule.endOfDayCheckOutTime),
+        absentDetectionMinutes: timeToMinutes(schedule.absentDetectionTime),
+        lateAfterMinutes: timeToMinutes(schedule.lateAfter),
+        workDate,
+      });
+
       const updatedAttendance = await tx.attendance.update({
         where: { id: currentAttendance.id },
-        data: updateData,
+        data: {
+          ...updateData,
+          ...derivedAttendanceUpdate(evaluation, nextScans),
+        },
       });
 
       return { event, attendance: updatedAttendance, status, eventType: currentEvent };

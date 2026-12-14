@@ -1,7 +1,12 @@
 // src/app/api/v1/permissions/route.ts
 
 import { v2 as cloudinary } from "cloudinary";
-import { AttendanceStatus, RoleName } from "@prisma/client";
+import {
+  AttendanceSessionStatus,
+  AttendanceStatus,
+  CheckoutSource,
+  RoleName,
+} from "@prisma/client";
 import { prisma } from "@/server/database/prisma";
 import {
   addDaysIso,
@@ -352,6 +357,22 @@ export async function PATCH(request: Request) {
         dates.push(dateOnly(cursor));
         cursor.setDate(cursor.getDate() + 1);
       }
+      // An approved leave day is an excused day: no session is expected, so the
+      // four session statuses are NOT_ELIGIBLE and the 8-hour requirement does
+      // not apply. Writing them explicitly keeps the derived columns consistent
+      // with the ON_LEAVE daily status instead of leaving the schema defaults
+      // (all PENDING) behind.
+      const onLeaveDerived = {
+        morningStatus: AttendanceSessionStatus.NOT_ELIGIBLE,
+        lunchStatus: AttendanceSessionStatus.NOT_ELIGIBLE,
+        afternoonStatus: AttendanceSessionStatus.NOT_ELIGIBLE,
+        eveningStatus: AttendanceSessionStatus.NOT_ELIGIBLE,
+        totalWorkedMinutes: 0,
+        shortHoursMinutes: 0,
+        isWorkdayComplete: false,
+        checkoutSource: CheckoutSource.MANUAL,
+      };
+
       for (const dateStr of dates) {
         const workDate = dateInCambodia(dateStr);
         await prisma.attendance.upsert({
@@ -363,11 +384,13 @@ export async function PATCH(request: Request) {
           },
           update: {
             status: AttendanceStatus.ON_LEAVE,
+            ...onLeaveDerived,
           },
           create: {
             userId: existing.userId,
             workDate,
             status: AttendanceStatus.ON_LEAVE,
+            ...onLeaveDerived,
           },
         });
       }
