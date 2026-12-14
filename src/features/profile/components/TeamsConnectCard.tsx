@@ -11,6 +11,7 @@ import {
   MessagesSquare,
   Unplug,
 } from "lucide-react";
+import { useLanguage } from "@/app/lib/language-context";
 import { formatDateDisplay } from "@/lib/format/dates";
 import { isSafeDeepLink } from "@/shared/security/safe-url";
 
@@ -33,6 +34,7 @@ type ConnectionStatus = {
  * check-in / check-out cards.
  */
 export default function TeamsConnectCard() {
+  const { t } = useLanguage();
   const [status, setStatus] = useState<ConnectionStatus | null>(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -46,13 +48,13 @@ export default function TeamsConnectCard() {
       const res = await fetch("/api/v1/teams/connect", { cache: "no-store" });
       const data = await res.json();
       if (res.ok) setStatus(data);
-      else setError(data.message || "Could not load Microsoft Teams status.");
+      else setError(data.message || t("notif.errLoadTeams"));
     } catch {
-      setError("Could not load Microsoft Teams status.");
+      setError(t("notif.errLoadTeams"));
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [t]);
 
   useEffect(() => {
     void loadStatus();
@@ -68,13 +70,13 @@ export default function TeamsConnectCard() {
       const res = await fetch("/api/v1/teams/connect", { method: "POST" });
       const data = await res.json();
       if (!res.ok) {
-        setError(data.message || "Could not generate the Microsoft Teams link.");
+        setError(data.message || t("notif.errGenerateTeams"));
         return;
       }
       setDeepLink(data.deepLink || "");
       setConnectCommand(data.token ? `/start ${data.token}` : "");
     } catch {
-      setError("Could not generate the Microsoft Teams link.");
+      setError(t("notif.errGenerateTeams"));
     } finally {
       setBusy(false);
     }
@@ -90,10 +92,10 @@ export default function TeamsConnectCard() {
         setConnectCommand("");
         await loadStatus();
       } else {
-        setError("Could not disconnect Microsoft Teams.");
+        setError(t("notif.errDisconnectTeams"));
       }
     } catch {
-      setError("Could not disconnect Microsoft Teams.");
+      setError(t("notif.errDisconnectTeams"));
     } finally {
       setBusy(false);
     }
@@ -106,7 +108,7 @@ export default function TeamsConnectCard() {
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
     } catch {
-      setError("Could not copy. Select the command and copy it manually.");
+      setError(t("notif.errCopy"));
     }
   }
 
@@ -148,10 +150,10 @@ export default function TeamsConnectCard() {
         </span>
         <div style={{ minWidth: 0, flex: "1 1 10rem" }}>
           <p className="item-title" style={{ fontSize: "1.05rem" }}>
-            Microsoft Teams Notifications
+            {t("notif.teamsTitle")}
           </p>
           <p className="muted" style={{ fontSize: "0.85rem" }}>
-            Receive private reminders and one-tap attendance cards in Teams.
+            {t("notif.teamsSubtitle")}
           </p>
         </div>
         <div style={{ marginLeft: "auto" }}>
@@ -172,7 +174,7 @@ export default function TeamsConnectCard() {
                 border: "1px solid #228822",
               }}
             >
-              <CheckCircle2 size={14} /> Connected
+              <CheckCircle2 size={14} /> {t("notif.connected")}
             </span>
           ) : (
             <span
@@ -189,7 +191,7 @@ export default function TeamsConnectCard() {
                 border: "1px solid #9ca3af",
               }}
             >
-              Not connected
+              {t("notif.notConnected")}
             </span>
           )}
         </div>
@@ -197,7 +199,8 @@ export default function TeamsConnectCard() {
 
       {status?.connected && (
         <p className="muted" style={{ fontSize: "0.85rem", margin: 0 }}>
-          Linked {status.linkedAt ? formatDateDisplay(status.linkedAt) : "recently"}.
+          {t("notif.linked")}{" "}
+          {status.linkedAt ? formatDateDisplay(status.linkedAt) : t("notif.recently")}.
         </p>
       )}
 
@@ -206,23 +209,22 @@ export default function TeamsConnectCard() {
           className="alert-box"
           style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}
         >
-          <AlertTriangle size={16} /> Your Teams connection needs review. Please reconnect.
+          <AlertTriangle size={16} /> {t("notif.teamsReviewNeeded")}
         </div>
       )}
 
       {!status?.configured && !loading ? (
         <p className="muted" style={{ margin: 0, fontSize: "0.85rem" }}>
-          Microsoft Teams is not configured on this server yet. An administrator must add
-          the bot credentials and enable TEAMS_ENABLED.
+          {t("notif.teamsNotConfigured")}
         </p>
       ) : status?.enabled === false && !loading ? (
         <p className="muted" style={{ margin: 0, fontSize: "0.85rem" }}>
-          Microsoft Teams notifications are currently disabled by an administrator.
+          {t("notif.teamsDisabled")}
         </p>
       ) : isSafeDeepLink(deepLink) ? (
         <div style={{ display: "grid", gap: "0.5rem" }}>
           <p style={{ margin: 0, fontSize: "0.9rem" }}>
-            1. Open this link in Microsoft Teams. 2. Press <b>Send</b> to connect:
+            {t("notif.teamsStep")} <b>{t("notif.send")}</b> {t("notif.toConnect")}
           </p>
           <a
             href={deepLink}
@@ -231,13 +233,13 @@ export default function TeamsConnectCard() {
             className="btn"
             style={{ justifyContent: "center" }}
           >
-            <MessagesSquare size={16} /> Open Teams &amp; Connect
+            <MessagesSquare size={16} /> {t("notif.openTeamsConnect")}
           </a>
 
           {connectCommand && (
             <div style={{ display: "grid", gap: "0.35rem" }}>
               <p className="muted" style={{ margin: 0, fontSize: "0.8rem" }}>
-                If the command is not pre-filled, send this to the bot:
+                {t("notif.teamsCommandHint")}
               </p>
               <div
                 style={{
@@ -259,7 +261,7 @@ export default function TeamsConnectCard() {
                   className="btn secondary"
                   onClick={copyCommand}
                   style={{ padding: "0.3rem 0.55rem" }}
-                  aria-label="Copy connect command"
+                  aria-label={t("notif.copyCommand")}
                 >
                   {copied ? <Check size={14} /> : <Copy size={14} />}
                 </button>
@@ -268,7 +270,7 @@ export default function TeamsConnectCard() {
           )}
 
           <p className="muted" style={{ margin: 0, fontSize: "0.8rem" }}>
-            Waiting for confirmation… this page updates automatically once connected.
+            {t("notif.waitingConfirmation")}
           </p>
         </div>
       ) : status?.connected ? (
@@ -279,7 +281,7 @@ export default function TeamsConnectCard() {
           disabled={busy}
           style={{ justifyContent: "center" }}
         >
-          <Unplug size={16} /> Disconnect Microsoft Teams
+          <Unplug size={16} /> {t("notif.disconnectTeams")}
         </button>
       ) : (
         <button
@@ -290,7 +292,7 @@ export default function TeamsConnectCard() {
           style={{ justifyContent: "center" }}
         >
           {busy ? <Loader2 size={16} className="spin" /> : <MessagesSquare size={16} />}
-          Connect Microsoft Teams
+          {t("notif.connectTeams")}
         </button>
       )}
 

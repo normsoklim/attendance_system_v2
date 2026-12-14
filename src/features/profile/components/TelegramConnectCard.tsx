@@ -3,6 +3,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { Send, CheckCircle2, AlertTriangle, Loader2, Unplug } from "lucide-react";
+import { useLanguage } from "@/app/lib/language-context";
 import { formatDateDisplay } from "@/lib/format/dates";
 import { isSafeDeepLink } from "@/shared/security/safe-url";
 
@@ -22,6 +23,7 @@ type ConnectionStatus = {
  * the reminder scheduler can send them private attendance reminders.
  */
 export default function TelegramConnectCard() {
+  const { t } = useLanguage();
   const [status, setStatus] = useState<ConnectionStatus | null>(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -33,13 +35,13 @@ export default function TelegramConnectCard() {
       const res = await fetch("/api/v1/telegram/connect", { cache: "no-store" });
       const data = await res.json();
       if (res.ok) setStatus(data);
-      else setError(data.message || "Could not load Telegram status.");
+      else setError(data.message || t("notif.errLoadTelegram"));
     } catch {
-      setError("Could not load Telegram status.");
+      setError(t("notif.errLoadTelegram"));
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [t]);
 
   useEffect(() => {
     void loadStatus();
@@ -53,12 +55,12 @@ export default function TelegramConnectCard() {
       const res = await fetch("/api/v1/telegram/connect", { method: "POST" });
       const data = await res.json();
       if (!res.ok) {
-        setError(data.message || "Could not generate the connection link.");
+        setError(data.message || t("notif.errGenerateTelegram"));
         return;
       }
       setDeepLink(data.deepLink);
     } catch {
-      setError("Could not generate the connection link.");
+      setError(t("notif.errGenerateTelegram"));
     } finally {
       setBusy(false);
     }
@@ -73,10 +75,10 @@ export default function TelegramConnectCard() {
         setDeepLink("");
         await loadStatus();
       } else {
-        setError("Could not disconnect Telegram.");
+        setError(t("notif.errDisconnectTelegram"));
       }
     } catch {
-      setError("Could not disconnect Telegram.");
+      setError(t("notif.errDisconnectTelegram"));
     } finally {
       setBusy(false);
     }
@@ -119,10 +121,10 @@ export default function TelegramConnectCard() {
         </span>
         <div style={{ minWidth: 0, flex: "1 1 10rem" }}>
           <p className="item-title" style={{ fontSize: "1.05rem" }}>
-            Telegram Notifications
+            {t("notif.telegramTitle")}
           </p>
           <p className="muted" style={{ fontSize: "0.85rem" }}>
-            Receive private reminders when you miss a check-in or check-out.
+            {t("notif.telegramSubtitle")}
           </p>
         </div>
         <div style={{ marginLeft: "auto" }}>
@@ -143,7 +145,7 @@ export default function TelegramConnectCard() {
                 border: "1px solid #228822",
               }}
             >
-              <CheckCircle2 size={14} /> Connected
+              <CheckCircle2 size={14} /> {t("notif.connected")}
             </span>
           ) : (
             <span
@@ -160,7 +162,7 @@ export default function TelegramConnectCard() {
                 border: "1px solid #9ca3af",
               }}
             >
-              Not connected
+              {t("notif.notConnected")}
             </span>
           )}
         </div>
@@ -169,7 +171,8 @@ export default function TelegramConnectCard() {
       {status?.connected && (
         <p className="muted" style={{ fontSize: "0.85rem", margin: 0 }}>
           {status.username ? `@${status.username} · ` : ""}
-          Linked {status.linkedAt ? formatDateDisplay(status.linkedAt) : "recently"}.
+          {t("notif.linked")}{" "}
+          {status.linkedAt ? formatDateDisplay(status.linkedAt) : t("notif.recently")}.
         </p>
       )}
 
@@ -178,14 +181,14 @@ export default function TelegramConnectCard() {
           className="alert-box"
           style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}
         >
-          <AlertTriangle size={16} /> Your connection needs review. Please reconnect.
+          <AlertTriangle size={16} /> {t("notif.telegramReviewNeeded")}
         </div>
       )}
 
       {isSafeDeepLink(deepLink) ? (
         <div style={{ display: "grid", gap: "0.5rem" }}>
           <p style={{ margin: 0, fontSize: "0.9rem" }}>
-            1. Open this link in Telegram and press <b>Start</b>:
+            {t("notif.telegramStep")} <b>{t("notif.start")}</b>:
           </p>
           <a
             href={deepLink}
@@ -194,10 +197,10 @@ export default function TelegramConnectCard() {
             className="btn"
             style={{ justifyContent: "center" }}
           >
-            <Send size={16} /> Open Telegram & Connect
+            <Send size={16} /> {t("notif.openTelegramConnect")}
           </a>
           <p className="muted" style={{ margin: 0, fontSize: "0.8rem" }}>
-            Waiting for confirmation… this page updates automatically once connected.
+            {t("notif.waitingConfirmation")}
           </p>
         </div>
       ) : status?.connected ? (
@@ -208,7 +211,7 @@ export default function TelegramConnectCard() {
           disabled={busy}
           style={{ justifyContent: "center" }}
         >
-          <Unplug size={16} /> Disconnect Telegram
+          <Unplug size={16} /> {t("notif.disconnectTelegram")}
         </button>
       ) : (
         <button
@@ -219,7 +222,7 @@ export default function TelegramConnectCard() {
           style={{ justifyContent: "center" }}
         >
           {busy ? <Loader2 size={16} className="spin" /> : <Send size={16} />}
-          Connect Telegram
+          {t("notif.connectTelegram")}
         </button>
       )}
 
