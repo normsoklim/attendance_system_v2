@@ -186,13 +186,14 @@ function printPdf(filename: string, title: string, subtitle: string, headers: st
             html, body { margin: 0; padding: 0; }
             body {
               font-family: "Inter", "Segoe UI", Arial, sans-serif;
+              background: #ffffff;
               color: #14211d;
               font-size: 12px;
               line-height: 1.5;
               -webkit-print-color-adjust: exact;
               print-color-adjust: exact;
             }
-            .sheet { padding: 8px 10px 24px; }
+            .sheet { padding: 8px 10px 24px; background: #ffffff; color: #14211d; }
             .brand {
               display: flex;
               align-items: center;

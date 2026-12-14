@@ -248,6 +248,66 @@ export async function downloadExcel(
   saveBlob(blob, toXlsxFilename(filename));
 }
 
+/*──────────────────────────────────────────────────────────────*/
+//  PDF colour palette — always the light theme
+//  The generated report HTML is rendered off-screen inside the app page
+//  (html2canvas) or in a print window. In dark mode it used to inherit
+//  the app's light text colour on a hard-coded white page (and the
+//  capture container forced a white background), so the exported PDF
+//  looked washed out / unreadable. The PDF now always uses the same
+//  clean light colours as in light mode, whatever theme the app is in:
+//  every generator and the canvas capture take their colours from this
+//  palette instead of inheriting the app's dark-mode colours.
+/*──────────────────────────────────────────────────────────────*/
+
+export type PdfPalette = {
+  /** Page / sheet background. */
+  page: string;
+  /** Table body background (odd rows). */
+  surface: string;
+  /** Meta cards and zebra (even) rows. */
+  metaBg: string;
+  zebraBg: string;
+  ink: string;
+  muted: string;
+  footer: string;
+  line: string;
+  lineLight: string;
+  brandGradient: string;
+  brandKicker: string;
+  brandSub: string;
+  /** Metric values. */
+  accent: string;
+  headerBg: string;
+  totalBg: string;
+  /** Cell borders / header-cell background of the plain table PDF. */
+  cellBorder: string;
+  thBg: string;
+};
+
+/** The one PDF palette: identical in light and dark mode (always light). */
+export function getPdfPalette(): PdfPalette {
+  return {
+    page: "#ffffff",
+    surface: "#ffffff",
+    metaBg: "#f6faf8",
+    zebraBg: "#f7fbf9",
+    ink: "#14211d",
+    muted: "#6a7f76",
+    footer: "#9aa8a2",
+    line: "#e2ebe7",
+    lineLight: "#eef3f1",
+    brandGradient: "linear-gradient(135deg, #073b2b 0%, #086444 60%, #0a8a5a 100%)",
+    brandKicker: "#bfe9d8",
+    brandSub: "#d7f0e6",
+    accent: "#0b6b4f",
+    headerBg: "#0b6b4f",
+    totalBg: "#e6f0ec",
+    cellBorder: "#999999",
+    thBg: "#f2f2f2",
+  };
+}
+
 /**
  * Open a generated HTML report in a new tab for printing / saving as PDF.
  *
@@ -297,9 +357,13 @@ async function downloadPdfFromHtmlDocument(html: string, filename: string): Prom
   const parsed = new DOMParser().parseFromString(html, "text/html");
   parsed.querySelectorAll("script, .print-btn").forEach((node) => node.remove());
 
+  // Always capture with the light PDF palette, even in dark mode: pin the
+  // container to light colours so it cannot inherit the app's dark-mode
+  // text colour (light text on the white page = washed-out PDF).
+  const palette = getPdfPalette();
   const container = document.createElement("div");
-  container.style.cssText =
-    "position:fixed;left:-10000px;top:0;width:1122px;background:#ffffff;z-index:-1;";
+  container.setAttribute("data-theme", "light");
+  container.style.cssText = `position:fixed;left:-10000px;top:0;width:1122px;background:${palette.page};color:${palette.ink};color-scheme:light;z-index:-1;`;
   const style = document.createElement("style");
   style.textContent = parsed.head.querySelector("style")?.textContent ?? "";
   container.appendChild(style);
@@ -310,7 +374,7 @@ async function downloadPdfFromHtmlDocument(html: string, filename: string): Prom
     await document.fonts.ready;
     const canvas = await html2canvas(container, {
       scale: 2,
-      backgroundColor: "#ffffff",
+      backgroundColor: palette.page,
       logging: false,
     });
 
@@ -352,7 +416,7 @@ async function downloadPdfFromHtmlDocument(html: string, filename: string): Prom
       slice.height = sliceHeight;
       const ctx = slice.getContext("2d");
       if (!ctx) throw new Error("Canvas 2D context unavailable");
-      ctx.fillStyle = "#ffffff";
+      ctx.fillStyle = palette.page;
       ctx.fillRect(0, 0, slice.width, slice.height);
       ctx.drawImage(canvas, 0, sliceTop, canvas.width, sliceHeight, 0, 0, slice.width, sliceHeight);
       const sliceHeightMm = (sliceHeight * pageWidthMm) / canvas.width;
@@ -409,21 +473,22 @@ export function printTableAsPdf({
   headers: string[];
   rows: ExportRow[];
 }): void {
+  const p = getPdfPalette();
   const html = `
     <!DOCTYPE html>
-    <html>
+    <html data-theme="light">
     <head>
       <meta charset="utf-8" />
       <title>${escapeHtml(title || filename)}</title>
       <style>
         @page { size: A4; margin: 1cm; }
-        body { font-family: Arial, sans-serif; font-size: 12px; color: #333; }
+        body { font-family: Arial, sans-serif; font-size: 12px; color: ${p.ink}; background: ${p.page}; }
         h1 { font-size: 18px; margin: 0 0 4px 0; }
-        h2 { font-size: 14px; margin: 0 0 16px 0; color: #666; }
-        table { border-collapse: collapse; width: 100%; margin-top: 8px; }
-        th, td { border: 1px solid #999; padding: 4px 6px; text-align: left; font-size: 11px; }
-        th { background: #f2f2f2; font-weight: bold; }
-        .footer { margin-top: 24px; font-size: 10px; color: #999; }
+        h2 { font-size: 14px; margin: 0 0 16px 0; color: ${p.muted}; }
+        table { border-collapse: collapse; width: 100%; margin-top: 8px; background: ${p.surface}; color: ${p.ink}; }
+        th, td { border: 1px solid ${p.cellBorder}; padding: 4px 6px; text-align: left; font-size: 11px; }
+        th { background: ${p.thBg}; font-weight: bold; }
+        .footer { margin-top: 24px; font-size: 10px; color: ${p.footer}; }
         ${PRINT_BUTTON_CSS}
       </style>
     </head>
@@ -481,6 +546,7 @@ export function printStyledTablePdf({
   /** Column indexes rendered centered with a numeric badge. */
   numericColumns?: number[];
 }): void {
+  const p = getPdfPalette();
   const isNumericCol = (index: number) => numericColumns.includes(index);
 
   const bodyRows = rows
@@ -534,13 +600,14 @@ export function printStyledTablePdf({
           html, body { margin: 0; padding: 0; }
           body {
             font-family: "Inter", "Segoe UI", Arial, sans-serif;
-            color: #14211d;
+            background: ${p.page};
+            color: ${p.ink};
             font-size: 12px;
             line-height: 1.5;
             -webkit-print-color-adjust: exact;
             print-color-adjust: exact;
           }
-          .sheet { padding: 28px 32px 24px; }
+          .sheet { padding: 28px 32px 24px; background: ${p.page}; color: ${p.ink}; }
           .brand {
             display: flex;
             align-items: flex-start;
@@ -584,7 +651,7 @@ export function printStyledTablePdf({
           .metric strong { display: block; font-size: 18px; color: #0b6b4f; font-variant-numeric: tabular-nums; }
           .metric span { font-size: 10px; color: #6a7f76; font-weight: 600; }
           .table-shell { border: 1px solid #e2ebe7; border-radius: 12px; overflow: hidden; }
-          table { width: 100%; border-collapse: collapse; font-size: 11px; }
+          table { width: 100%; border-collapse: collapse; font-size: 11px; background: ${p.surface}; color: ${p.ink}; }
           thead { display: table-header-group; }
           thead th {
             background: #0b6b4f;
@@ -924,6 +991,7 @@ export function printReportPdf({
   rows: ReportRow[];
   totals: ReportTotals;
 }) {
+  const p = getPdfPalette();
   const bodyRows = rows.map((row) => {
     const cells = reportRowCells(row);
     return `<tr>${cells
@@ -962,13 +1030,14 @@ export function printReportPdf({
           html, body { margin: 0; padding: 0; }
           body {
             font-family: "Inter", "Segoe UI", Arial, sans-serif;
-            color: #14211d;
+            background: ${p.page};
+            color: ${p.ink};
             font-size: 12px;
             line-height: 1.5;
             -webkit-print-color-adjust: exact;
             print-color-adjust: exact;
           }
-          .sheet { padding: 28px 32px 24px; }
+          .sheet { padding: 28px 32px 24px; background: ${p.page}; color: ${p.ink}; }
           .brand {
             display: flex;
             align-items: flex-start;
@@ -1012,7 +1081,7 @@ export function printReportPdf({
           .metric strong { display: block; font-size: 18px; color: #0b6b4f; font-variant-numeric: tabular-nums; }
           .metric span { font-size: 10px; color: #6a7f76; font-weight: 600; }
           .table-shell { border: 1px solid #e2ebe7; border-radius: 12px; overflow: hidden; }
-          table { width: 100%; border-collapse: collapse; font-size: 11px; }
+          table { width: 100%; border-collapse: collapse; font-size: 11px; background: ${p.surface}; color: ${p.ink}; }
           thead { display: table-header-group; }
           thead th {
             background: #0b6b4f;

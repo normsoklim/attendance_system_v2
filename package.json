@@ -15,6 +15,7 @@
     "db:reset": "prisma migrate reset",
     "db:migrate": "prisma migrate dev",
     "db:generate": "prisma generate",
+    "db:generate:fix": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/fix-prisma-eperm.ps1",
     "db:deploy": "prisma migrate deploy",
     "db:seed": "prisma db seed",
     "reminders": "node scripts/reminder-scheduler.mjs"
