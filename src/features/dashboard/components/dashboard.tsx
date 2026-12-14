@@ -8,6 +8,8 @@ import {
   AlertTriangle,
   CalendarDays,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   Clock3,
   Download,
   FileSpreadsheet,
@@ -21,7 +23,7 @@ import {
 } from "lucide-react";
 import Image from "next/image";
 import { DataTable } from "@/components/common/DataTable";
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   Area,
   Bar,
@@ -46,6 +48,7 @@ import {
 } from "@/server/modules/attendance/utils/workingHours";
 import {
   getStaffInitials,
+  isKhmerNonWorkingHoliday,
   minutesFromTime,
   shouldCountAbsenceForDate,
 } from "@/server/modules/attendance/utils/attendanceData";
@@ -101,6 +104,68 @@ function addDays(value: string, days: number) {
   const date = parseIsoDate(value);
   date.setDate(date.getDate() + days);
   return toIsoDate(date);
+}
+
+/* Period filter (Day / Week / Month) — mirrors the range logic of the
+   attendance-history page: weeks start on Monday, months are calendar months. */
+type PeriodMode = "day" | "week" | "month";
+
+function getWeekStartIso(value: string) {
+  const date = parseIsoDate(value);
+  const day = date.getDay();
+  date.setDate(date.getDate() + (day === 0 ? -6 : 1 - day));
+  return toIsoDate(date);
+}
+
+function getPeriodRange(anchorIso: string, mode: PeriodMode) {
+  const anchor = parseIsoDate(anchorIso);
+  let start: string;
+  let end: string;
+  if (mode === "week") {
+    start = getWeekStartIso(anchorIso);
+    end = addDays(start, 6);
+  } else if (mode === "month") {
+    start = toIsoDate(new Date(anchor.getFullYear(), anchor.getMonth(), 1));
+    end = toIsoDate(new Date(anchor.getFullYear(), anchor.getMonth() + 1, 0));
+  } else {
+    start = anchorIso;
+    end = anchorIso;
+  }
+  const dates: string[] = [];
+  for (let cursor = start; cursor <= end; cursor = addDays(cursor, 1)) {
+    dates.push(cursor);
+  }
+  return { start, end, dates };
+}
+
+/** Working days inside a period: Mon–Fri, not a Khmer non-working holiday, not in the future. */
+function getPeriodWorkingDates(dates: string[], mode: PeriodMode) {
+  if (mode === "day") return dates;
+  const today = todayIso();
+  return dates.filter((date) => {
+    if (date > today) return false;
+    const weekday = parseIsoDate(date).getDay();
+    if (weekday === 0 || weekday === 6) return false;
+    return !isKhmerNonWorkingHoliday(date);
+  });
+}
+
+function formatPeriodLabel(start: string, end: string, mode: PeriodMode) {
+  if (mode === "day") return formatLongDate(start);
+  if (mode === "month") {
+    return new Intl.DateTimeFormat("en-GB", { month: "long", year: "numeric" }).format(parseIsoDate(start));
+  }
+  const sameMonth = start.slice(0, 7) === end.slice(0, 7);
+  const startLabel = new Intl.DateTimeFormat("en-GB", {
+    day: "numeric",
+    month: sameMonth ? undefined : "short",
+  }).format(parseIsoDate(start));
+  const endLabel = new Intl.DateTimeFormat("en-GB", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+  }).format(parseIsoDate(end));
+  return `${startLabel} – ${endLabel}`;
 }
 
 function formatTime(value?: string | null): string {
@@ -322,13 +387,46 @@ function StaffDetailPanel({
   selectedDate,
   workingHours,
   t,
+  days,
+  statusLabel,
 }: {
   staffName: string;
   record?: AttendanceRecord;
   selectedDate: string;
   workingHours: WorkingHoursResult | null;
   t: (key: TranslationKey) => string;
+  /** Period mode: one entry per working day, rendered as a compact list. */
+  days?: DayAttendanceRow[];
+  statusLabel?: (status: string) => string;
 }) {
+  if (days && days.length > 1) {
+    return (
+      <div className="dashboard-expand-panel dashboard-period-days">
+        <p className="dashboard-expand-title">
+          {t("dash.details")} — {staffName}
+        </p>
+        <ul className="dashboard-period-days-list">
+          {days.map((day) => (
+            <li key={day.date} className="dashboard-period-day">
+              <span className="dashboard-period-day-date">{formatDateDisplay(day.date)}</span>
+              <span className={`pill ${day.finalStatus !== "-" ? statusClass(day.finalStatus) : "pending"}`}>
+                {statusLabel ? statusLabel(day.finalStatus) : day.finalStatus}
+              </span>
+              <span className="dashboard-period-day-times">
+                {formatTime(day.record?.morningIn || day.record?.checkIn)} –{" "}
+                {formatTime(day.record?.endOut || day.record?.checkOut)}
+              </span>
+              <span className="dashboard-period-day-hours">
+                {day.workingHours && day.workingHours.isComplete
+                  ? formatWorkingHours(day.workingHours.totalMinutes)
+                  : "—"}
+              </span>
+            </li>
+          ))}
+        </ul>
+      </div>
+    );
+  }
   return (
     <div className="dashboard-expand-panel">
       <p className="dashboard-expand-title">
@@ -386,13 +484,38 @@ function StaffDetailPanel({
   );
 }
 
-/** One calculated attendance-table row — also the payload of the user-detail dialog. */
+/** One calculated day for a staff member inside the selected period. */
+type DayAttendanceRow = {
+  date: string;
+  record?: AttendanceRecord;
+  finalStatus: string;
+  noteText: string;
+  workingHours: WorkingHoursResult | null;
+};
+
+/**
+ * One calculated attendance-table row — also the payload of the user-detail
+ * dialog. In day mode the aggregates describe the single selected day; in
+ * week/month mode they sum every working day of the period (`days`), and
+ * `finalStatus` is the dominant status across those days.
+ */
 type StaffRow = {
   staff: StaffMember;
   record?: AttendanceRecord;
   finalStatus: string;
   noteText: string;
   workingHours: WorkingHoursResult | null;
+  days: DayAttendanceRow[];
+  presentDays: number;
+  lateDays: number;
+  earlyDays: number;
+  absentDays: number;
+  permissionDays: number;
+  joinedEventDays: number;
+  incompleteDays: number;
+  completeDays: number;
+  expectedDays: number;
+  totalWorkingMinutes: number;
 };
 
 function formatInfoDate(value?: string | null): string | undefined {
@@ -580,6 +703,8 @@ function UserDetailDialog({
               selectedDate={selectedDate}
               workingHours={workingHours}
               t={t}
+              days={detail.days}
+              statusLabel={statusLabel}
             />
             {record?.morningIn && isLate(record.morningIn) && (
               <p className="alert-inline dashboard-late-note user-detail-late-note">
@@ -614,12 +739,16 @@ function DashboardEmptyState({ message }: { message: string }) {
 /*──────────────────────────────────────────────────────────────*/
 
 export default function Dashboard({ snapshot }: { snapshot: AttendanceSnapshot }) {
-  const { refresh, loading } = useSession();
+  const { refresh, loading, snapshotScope } = useSession();
   const { t } = useLanguage();
   const statusLabel = (status: string) =>
     STATUS_META[status] ? t(STATUS_META[status].labelKey) : status;
   const [activeTime, setActiveTime] = useState(phnomPenhNow());
   const [selectedDate, setSelectedDate] = useState(todayIso());
+  // Period filter: "day" keeps the original single-day dashboard; "week" and
+  // "month" aggregate every working day of the period containing the anchor date.
+  const [periodMode, setPeriodMode] = useState<PeriodMode>("day");
+  const fullFetchRequestedRef = useRef(false);
   const [filterStatus, setFilterStatus] = useState<string | null>(null);
   const [departmentFilter, setDepartmentFilter] = useState<string | null>(null);
   const [departments, setDepartments] = useState<string[]>([]);
@@ -644,6 +773,47 @@ export default function Dashboard({ snapshot }: { snapshot: AttendanceSnapshot }
   const ROWS_PER_PAGE = 10;
 
   const isToday = selectedDate === todayIso();
+  const isPeriodMode = periodMode !== "day";
+
+  const periodRange = useMemo(
+    () => getPeriodRange(selectedDate, periodMode),
+    [selectedDate, periodMode]
+  );
+  const periodWorkingDates = useMemo(
+    () => getPeriodWorkingDates(periodRange.dates, periodMode),
+    [periodRange.dates, periodMode]
+  );
+  const periodLabel = formatPeriodLabel(periodRange.start, periodRange.end, periodMode);
+  const exportBaseName =
+    periodMode === "day"
+      ? `attendance-dashboard-${selectedDate}`
+      : `attendance-dashboard-${periodRange.start}-to-${periodRange.end}`;
+
+  function movePeriod(delta: number) {
+    const anchor = parseIsoDate(selectedDate);
+    let next: Date;
+    if (periodMode === "week") {
+      next = new Date(anchor);
+      next.setDate(next.getDate() + delta * 7);
+    } else if (periodMode === "month") {
+      next = new Date(anchor.getFullYear(), anchor.getMonth() + delta, 1);
+    } else {
+      next = new Date(anchor);
+      next.setDate(next.getDate() + delta);
+    }
+    setSelectedDate(toIsoDate(next));
+    setCurrentPage(1);
+  }
+
+  // The startup snapshot only covers the current month, so a week/month
+  // period starting earlier needs the full dataset (fetched once, guarded).
+  useEffect(() => {
+    if (periodMode === "day" || snapshotScope === "full" || fullFetchRequestedRef.current) return;
+    const startupStart = `${todayIso().slice(0, 7)}-01`;
+    if (periodRange.start >= startupStart) return;
+    fullFetchRequestedRef.current = true;
+    void refresh({ scope: "full" }).catch(() => {});
+  }, [periodMode, periodRange.start, snapshotScope, refresh]);
 
   useEffect(() => {
     setLastUpdated(new Date());
@@ -668,18 +838,41 @@ export default function Dashboard({ snapshot }: { snapshot: AttendanceSnapshot }
   //  Export (same flow as attendance-history page)
   /*──────────────────────────────────────────*/
 
-  const exportHeaders = [
-    t("dash.employee"),
-    t("dash.department"),
-    t("dash.checkIn"),
-    t("dash.lunchOut"),
-    t("dash.afternoonIn"),
-    t("dash.checkOut"),
-    t("dash.workingHours"),
-    t("dash.status"),
-  ];
+  const exportHeaders = isPeriodMode
+    ? [
+        t("dash.employee"),
+        t("dash.department"),
+        t("dash.present"),
+        t("dash.late"),
+        t("dash.absent"),
+        t("dash.permission"),
+        t("dash.workingHours"),
+        t("dash.status"),
+      ]
+    : [
+        t("dash.employee"),
+        t("dash.department"),
+        t("dash.checkIn"),
+        t("dash.lunchOut"),
+        t("dash.afternoonIn"),
+        t("dash.checkOut"),
+        t("dash.workingHours"),
+        t("dash.status"),
+      ];
 
   function buildExportRows(): ExportRow[] {
+    if (isPeriodMode) {
+      return visibleStaffRows.map((row) => [
+        row.staff.name,
+        row.staff.department || "-",
+        row.presentDays,
+        row.lateDays,
+        row.absentDays,
+        row.permissionDays,
+        row.totalWorkingMinutes > 0 ? formatWorkingHours(row.totalWorkingMinutes) : "-",
+        statusLabel(row.finalStatus),
+      ]);
+    }
     return visibleStaffRows.map(({ staff, record, finalStatus, workingHours }) => [
       staff.name,
       staff.department || "-",
@@ -721,43 +914,68 @@ export default function Dashboard({ snapshot }: { snapshot: AttendanceSnapshot }
       title: "Attendance System",
       subtitle: t("dash.title"),
       meta: [
-        { label: t("dash.date"), value: formatLongDate(selectedDate) },
+        { label: t("dash.date"), value: periodLabel },
         { label: t("dash.department"), value: departmentFilter || t("dash.allDepartments") },
         { label: t("dash.staff"), value: String(visibleStaffRows.length) },
         { label: t("dash.generated"), value: generatedAt },
       ],
-      // No Date or Note column: this is a single-day report (the date is in
-      // the title/meta block) and notes stay in the on-screen detail panel,
-      // so the table is 9 columns and fits one Letter/A4 page wide at
-      // Excel's default column widths.
-      headers: [
-        "No.",
-        t("dash.employee"),
-        t("dash.department"),
-        t("dash.checkIn"),
-        t("dash.lunchOut"),
-        t("dash.afternoonIn"),
-        t("dash.checkOut"),
-        t("dash.workingHours"),
-        t("dash.status"),
-      ],
-      rows: visibleStaffRows.map(({ staff, record, finalStatus, workingHours }, index) => [
-        index + 1,
-        staff.name,
-        staff.department || "",
-        scan(record?.morningIn || record?.checkIn),
-        scan(record?.lunchOut),
-        scan(record?.afternoonIn),
-        scan(record?.endOut || record?.checkOut),
-        workingHours?.isComplete ? formatWorkingHours(workingHours.totalMinutes) : "",
-        statusLabel(finalStatus),
-      ]),
+      // No Date or Note column: the period is in the title/meta block and
+      // notes stay in the on-screen detail panel, so the table is 9 columns
+      // and fits one Letter/A4 page wide at Excel's default column widths.
+      // Period mode swaps the four scan columns for per-status day counts.
+      headers: isPeriodMode
+        ? [
+            "No.",
+            t("dash.employee"),
+            t("dash.department"),
+            t("dash.present"),
+            t("dash.late"),
+            t("dash.absent"),
+            t("dash.permission"),
+            t("dash.workingHours"),
+            t("dash.status"),
+          ]
+        : [
+            "No.",
+            t("dash.employee"),
+            t("dash.department"),
+            t("dash.checkIn"),
+            t("dash.lunchOut"),
+            t("dash.afternoonIn"),
+            t("dash.checkOut"),
+            t("dash.workingHours"),
+            t("dash.status"),
+          ],
+      rows: isPeriodMode
+        ? visibleStaffRows.map((row, index) => [
+            index + 1,
+            row.staff.name,
+            row.staff.department || "",
+            row.presentDays,
+            row.lateDays,
+            row.absentDays,
+            row.permissionDays,
+            row.totalWorkingMinutes > 0 ? formatWorkingHours(row.totalWorkingMinutes) : "",
+            statusLabel(row.finalStatus),
+          ])
+        : visibleStaffRows.map(({ staff, record, finalStatus, workingHours }, index) => [
+            index + 1,
+            staff.name,
+            staff.department || "",
+            scan(record?.morningIn || record?.checkIn),
+            scan(record?.lunchOut),
+            scan(record?.afternoonIn),
+            scan(record?.endOut || record?.checkOut),
+            workingHours?.isComplete ? formatWorkingHours(workingHours.totalMinutes) : "",
+            statusLabel(finalStatus),
+          ]),
       summary: [
         { label: `Total ${t("dash.staff")}`, value: visibleStaffRows.length },
-        { label: t("dash.present"), value: countStatus(["present", "joined_event", "incomplete"]) },
-        { label: t("dash.late"), value: countStatus(["late"]) },
-        { label: t("dash.absent"), value: countStatus(["absent"]) },
-        { label: t("dash.permission"), value: countStatus(["permission"]) },
+        // Period mode counts are staff-days; day mode counts staff.
+        { label: t("dash.present"), value: isPeriodMode ? counts.present : countStatus(["present", "joined_event", "incomplete"]) },
+        { label: t("dash.late"), value: isPeriodMode ? counts.late : countStatus(["late"]) },
+        { label: t("dash.absent"), value: isPeriodMode ? counts.absent : countStatus(["absent"]) },
+        { label: t("dash.permission"), value: isPeriodMode ? counts.permission : countStatus(["permission"]) },
         { label: `Total ${t("dash.workingHours")}`, value: formatWorkingHours(totalWorkingMinutes) },
       ],
       footer: `Generated by Attendance System · ${generatedAt}`,
@@ -769,12 +987,12 @@ export default function Dashboard({ snapshot }: { snapshot: AttendanceSnapshot }
   }
 
   function exportDashboardCsv() {
-    const filename = `attendance-dashboard-${selectedDate}.csv`;
+    const filename = `${exportBaseName}.csv`;
     downloadModernCsv(filename, buildDashboardCsvSpec());
   }
 
   function exportDashboardExcel() {
-    const filename = `attendance-dashboard-${selectedDate}.xlsx`;
+    const filename = `${exportBaseName}.xlsx`;
     void downloadExcel(filename, t("dash.title"), buildDashboardExportMatrix());
   }
 
@@ -790,24 +1008,35 @@ export default function Dashboard({ snapshot }: { snapshot: AttendanceSnapshot }
       (sum, { workingHours }) => sum + (workingHours?.isComplete ? workingHours.totalMinutes : 0),
       0
     );
-    const totalsRow: ExportRow = [
-      "TOTAL",
-      "",
-      "",
-      "",
-      "",
-      "",
-      formatWorkingHours(totalWorkingMinutes),
-      `${visibleStaffRows.length} ${t("dash.staff")}`,
-    ];
+    const totalsRow: ExportRow = isPeriodMode
+      ? [
+          "TOTAL",
+          "",
+          counts.present,
+          counts.late,
+          counts.absent,
+          counts.permission,
+          formatWorkingHours(totalWorkingMinutes),
+          `${visibleStaffRows.length} ${t("dash.staff")}`,
+        ]
+      : [
+          "TOTAL",
+          "",
+          "",
+          "",
+          "",
+          "",
+          formatWorkingHours(totalWorkingMinutes),
+          `${visibleStaffRows.length} ${t("dash.staff")}`,
+        ];
 
     printStyledTablePdf({
-      filename: `attendance-dashboard-${selectedDate}.pdf`,
+      filename: `${exportBaseName}.pdf`,
       kicker: t("dash.eyebrow"),
       title: t("dash.title"),
-      subtitle: `${formatLongDate(selectedDate)} · ${visibleStaffRows.length} ${t("dash.staff")}`,
+      subtitle: `${periodLabel} · ${visibleStaffRows.length} ${t("dash.staff")}`,
       meta: [
-        { label: t("dash.date"), value: formatLongDate(selectedDate) },
+        { label: t("dash.date"), value: periodLabel },
         { label: t("dash.department"), value: departmentFilter || t("dash.allDepartments") },
         { label: t("dash.staff"), value: String(visibleStaffRows.length) },
         { label: t("dash.generated"), value: generatedAt },
@@ -823,7 +1052,7 @@ export default function Dashboard({ snapshot }: { snapshot: AttendanceSnapshot }
       headers: exportHeaders,
       rows: buildExportRows(),
       totals: totalsRow,
-      numericColumns: [6],
+      numericColumns: isPeriodMode ? [2, 3, 4, 5, 6] : [6],
     });
   }
 
@@ -850,7 +1079,7 @@ export default function Dashboard({ snapshot }: { snapshot: AttendanceSnapshot }
   // filter) and show an empty body.
   useEffect(() => {
     setCurrentPage(1);
-  }, [selectedDate, departmentFilter, workingHoursFilter]);
+  }, [selectedDate, periodMode, departmentFilter, workingHoursFilter]);
 
   // Close custom dropdowns when clicking outside
   useEffect(() => {
@@ -923,77 +1152,156 @@ export default function Dashboard({ snapshot }: { snapshot: AttendanceSnapshot }
     });
   }, [snapshot.staff, departmentFilter, searchQuery]);
 
-  // Build calculated rows for the selected date
+  // Build calculated rows for the selected period. Each staff member gets one
+  // calculated entry per working day (`days`); the row aggregates those days
+  // (status day-counts + summed working minutes). In day mode the period is
+  // the single selected date, so the aggregates describe that day exactly as
+  // before.
   const staffCalculatedRows = useMemo(() => {
     return filteredStaff.map((staff) => {
-      const record = snapshot.records.find((r) => r.staffId === staff.id && r.date === selectedDate);
+      const days: DayAttendanceRow[] = periodWorkingDates.map((date) => {
+        const record = snapshot.records.find((r) => r.staffId === staff.id && r.date === date);
 
-      const hasPermission = snapshot.permissions?.some(
-        (p) => p.staffId === staff.id && p.status === "approved" && selectedDate >= p.fromDate && selectedDate <= (p.toDate || p.fromDate)
+        const hasPermission = snapshot.permissions?.some(
+          (p) => p.staffId === staff.id && p.status === "approved" && date >= p.fromDate && date <= (p.toDate || p.fromDate)
+        );
+
+        let finalStatus = record?.status || "-";
+        let noteText = record?.note || "No scan yet";
+
+        if (finalStatus !== "late" && record?.checkOut) {
+          const endMins = minutesFromTime(WORK_RULES.end);
+          const outMins = minutesFromTime(record.checkOut);
+          if (outMins < endMins) {
+            finalStatus = "early";
+          }
+        }
+
+        // Only treat the day as absent when there is no check-in AND the record is
+        // not an in-progress "incomplete" day. An incomplete record means the
+        // employee has already started their day (e.g. morning check-in done), so
+        // it must never be overridden to "absent". A "joined event" / half-day
+        // record is an excused working day and must likewise never become absent.
+        const isExcusedStatus =
+          record?.status === "joined_event" || record?.status === "half_day";
+        if (!record?.checkIn && record?.status !== "incomplete" && !isExcusedStatus) {
+          if (hasPermission) {
+            finalStatus = "permission";
+            noteText = "Approved Leave";
+          } else if (shouldCountAbsenceForDate(staff, snapshot.records, date)) {
+            finalStatus = "absent";
+            noteText = "No check-in";
+          }
+        }
+
+        // Approved leave (any type) excuses the day — never count working hours.
+        const workingHours = (record && !hasPermission) ? calculateWorkingHours(record as AttendanceRecord) : null;
+
+        return { date, record, finalStatus, noteText, workingHours };
+      });
+
+      const countDays = (predicate: (day: DayAttendanceRow) => boolean) => days.filter(predicate).length;
+      const presentDays = countDays((d) => ["present", "joined_event", "incomplete"].includes(d.finalStatus));
+      const lateDays = countDays((d) => d.finalStatus === "late");
+      const earlyDays = countDays((d) => d.finalStatus === "early");
+      const absentDays = countDays((d) => d.finalStatus === "absent");
+      const permissionDays = countDays((d) => d.finalStatus === "permission");
+      const joinedEventDays = countDays((d) => d.finalStatus === "joined_event");
+      const incompleteDays = countDays((d) => !!d.workingHours && !d.workingHours.isComplete);
+      const completeDays = countDays((d) => !!d.workingHours?.isComplete);
+      const totalWorkingMinutes = days.reduce(
+        (sum, d) => sum + (d.workingHours?.isComplete ? d.workingHours.totalMinutes : 0),
+        0
       );
+      const expectedDays =
+        periodMode === "day"
+          ? 1
+          : days.filter((d) => shouldCountAbsenceForDate(staff, snapshot.records, d.date)).length;
 
-      let finalStatus = record?.status || "-";
-      let noteText = record?.note || "No scan yet";
+      // Dominant status across the period (the pill shown in period mode).
+      const dominantStatus = (() => {
+        if (periodMode === "day") return days[0]?.finalStatus ?? "-";
+        const buckets = [
+          ["present", presentDays],
+          ["late", lateDays],
+          ["early", earlyDays],
+          ["permission", permissionDays],
+          ["absent", absentDays],
+        ] as [string, number][];
+        buckets.sort((a, b) => b[1] - a[1]);
+        return buckets[0][1] > 0 ? buckets[0][0] : "-";
+      })();
 
-      if (finalStatus !== "late" && record?.checkOut) {
-        const endMins = minutesFromTime(WORK_RULES.end);
-        const outMins = minutesFromTime(record.checkOut);
-        if (outMins < endMins) {
-          finalStatus = "early";
-        }
-      }
+      const anchorDay = days.find((d) => d.date === selectedDate) ?? days[days.length - 1];
 
-      // Only treat the day as absent when there is no check-in AND the record is
-      // not an in-progress "incomplete" day. An incomplete record means the
-      // employee has already started their day (e.g. morning check-in done), so
-      // it must never be overridden to "absent". A "joined event" / half-day
-      // record is an excused working day and must likewise never become absent.
-      const isExcusedStatus =
-        record?.status === "joined_event" || record?.status === "half_day";
-      if (!record?.checkIn && record?.status !== "incomplete" && !isExcusedStatus) {
-        if (hasPermission) {
-          finalStatus = "permission";
-          noteText = "Approved Leave";
-        } else if (shouldCountAbsenceForDate(staff, snapshot.records, selectedDate)) {
-          finalStatus = "absent";
-          noteText = "No check-in";
-        }
-      }
-
-      // Approved leave (any type) excuses the day — never count working hours.
-      const workingHours = (record && !hasPermission) ? calculateWorkingHours(record as AttendanceRecord) : null;
+      // Day mode keeps the single-day result; period mode exposes the summed
+      // working hours so existing consumers (exports, detail panel) keep working.
+      const workingHours: WorkingHoursResult | null =
+        periodMode === "day"
+          ? (anchorDay?.workingHours ?? null)
+          : completeDays > 0
+            ? {
+                totalHours: totalWorkingMinutes / 60,
+                totalMinutes: totalWorkingMinutes,
+                morningHours: days.reduce((s, d) => s + (d.workingHours?.isComplete ? d.workingHours.morningHours : 0), 0),
+                afternoonHours: days.reduce((s, d) => s + (d.workingHours?.isComplete ? d.workingHours.afternoonHours : 0), 0),
+                lunchBreakMinutes: days.reduce((s, d) => s + (d.workingHours?.isComplete ? d.workingHours.lunchBreakMinutes : 0), 0),
+                isComplete: true,
+                missingScans: incompleteDays > 0 ? [`${incompleteDays} incomplete day(s)`] : [],
+                hasNegative: false,
+                message: "",
+              }
+            : null;
 
       return {
         staff,
-        record,
-        finalStatus,
-        noteText,
+        record: anchorDay?.record,
+        finalStatus: dominantStatus,
+        noteText: anchorDay?.noteText ?? "No scan yet",
         workingHours,
+        days,
+        presentDays,
+        lateDays,
+        earlyDays,
+        absentDays,
+        permissionDays,
+        joinedEventDays,
+        incompleteDays,
+        completeDays,
+        expectedDays,
+        totalWorkingMinutes,
       };
     });
-  }, [filteredStaff, snapshot.records, snapshot.permissions, selectedDate]);
+  }, [filteredStaff, snapshot.records, snapshot.permissions, periodWorkingDates, periodMode, selectedDate]);
 
   /*──────────────────────────────────────────*/
   //  Counts for stat cards (4.1)
   /*──────────────────────────────────────────*/
 
+  // Counts are staff-days: in day mode each staff member contributes at most
+  // one day (identical to the previous per-staff counts); in week/month mode
+  // every working day of the period contributes. "incomplete" (checked in, day
+  // still in progress) counts as present so a staff member who checked in is
+  // not left out of the present/attended total.
+  const sumDays = (pick: (row: StaffRow) => number) => staffCalculatedRows.reduce((sum, row) => sum + pick(row), 0);
   const counts = {
-    // "incomplete" (checked in, day still in progress) counts as present so a
-    // staff member who checked in is not left out of the present/attended total.
-    present: staffCalculatedRows.filter((row) => row.finalStatus === "present" || row.finalStatus === "joined_event" || row.finalStatus === "incomplete").length,
-    late: staffCalculatedRows.filter((row) => row.finalStatus === "late").length,
-    early: staffCalculatedRows.filter((row) => row.finalStatus === "early").length,
-    absent: staffCalculatedRows.filter((row) => row.finalStatus === "absent").length,
-    permission: staffCalculatedRows.filter((row) => row.finalStatus === "permission").length,
-    joined_event: staffCalculatedRows.filter((row) => row.finalStatus === "joined_event").length,
-    none: staffCalculatedRows.filter((row) => row.finalStatus === "-").length,
+    present: sumDays((row) => row.presentDays),
+    late: sumDays((row) => row.lateDays),
+    early: sumDays((row) => row.earlyDays),
+    absent: sumDays((row) => row.absentDays),
+    permission: sumDays((row) => row.permissionDays),
+    joined_event: sumDays((row) => row.joinedEventDays),
+    none: staffCalculatedRows.filter(
+      (row) => row.presentDays + row.lateDays + row.earlyDays + row.absentDays + row.permissionDays === 0
+    ).length,
   };
 
   const totalStaff = staffCalculatedRows.length;
   const checkedIn = counts.present + counts.late + counts.early;
-  // Attendance Rate = Present / Expected × 100
-  // Expected = total staff minus weekends/holidays minus approved leave
-  const expectedEmployees = totalStaff; // Simplified: all staff are expected
+  // Attendance Rate = Checked-in / Expected × 100. Day mode keeps the original
+  // headcount denominator; period mode uses expected staff-days (working days
+  // on/after each staff member's absence-counting start).
+  const expectedEmployees = isPeriodMode ? sumDays((row) => row.expectedDays) : totalStaff;
   const attendanceRate = expectedEmployees > 0 ? Math.round((checkedIn / expectedEmployees) * 100) : 0;
 
   /*──────────────────────────────────────────*/
@@ -1019,16 +1327,20 @@ export default function Dashboard({ snapshot }: { snapshot: AttendanceSnapshot }
       const bucket = byDepartment.get(department) ?? {
         present: 0, absent: 0, late: 0, permission: 0, joined_event: 0,
       };
-      if (row.finalStatus === "present" || row.finalStatus === "incomplete" || row.finalStatus === "early") {
-        bucket.present += 1;
-      } else if (row.finalStatus === "absent") {
-        bucket.absent += 1;
-      } else if (row.finalStatus === "late") {
-        bucket.late += 1;
-      } else if (row.finalStatus === "permission") {
-        bucket.permission += 1;
-      } else if (row.finalStatus === "joined_event") {
-        bucket.joined_event += 1;
+      // One contribution per staff-day: in day mode this is the single selected
+      // day; in week/month mode every working day of the period counts.
+      for (const day of row.days) {
+        if (day.finalStatus === "present" || day.finalStatus === "incomplete" || day.finalStatus === "early") {
+          bucket.present += 1;
+        } else if (day.finalStatus === "absent") {
+          bucket.absent += 1;
+        } else if (day.finalStatus === "late") {
+          bucket.late += 1;
+        } else if (day.finalStatus === "permission") {
+          bucket.permission += 1;
+        } else if (day.finalStatus === "joined_event") {
+          bucket.joined_event += 1;
+        }
       }
       byDepartment.set(department, bucket);
     }
@@ -1053,15 +1365,22 @@ export default function Dashboard({ snapshot }: { snapshot: AttendanceSnapshot }
   // walk backwards from the selected date, skipping weekends, until
   // 7 working days are collected, then restore chronological order.
   const trendData = useMemo(() => {
-    const workingDates: string[] = [];
-    let cursor = selectedDate;
-    // Guard bounds the walk (7 working days need at most 11 calendar days).
-    for (let guard = 0; workingDates.length < 7 && guard < 30; guard++) {
-      const weekday = parseIsoDate(cursor).getDay();
-      if (weekday !== 0 && weekday !== 6) workingDates.push(cursor);
-      cursor = addDays(cursor, -1);
+    // Day mode keeps the trailing 7-working-days trend; week/month mode plots
+    // one point per working day inside the selected period instead.
+    let workingDates: string[];
+    if (periodMode === "day") {
+      workingDates = [];
+      let cursor = selectedDate;
+      // Guard bounds the walk (7 working days need at most 11 calendar days).
+      for (let guard = 0; workingDates.length < 7 && guard < 30; guard++) {
+        const weekday = parseIsoDate(cursor).getDay();
+        if (weekday !== 0 && weekday !== 6) workingDates.push(cursor);
+        cursor = addDays(cursor, -1);
+      }
+      workingDates.reverse();
+    } else {
+      workingDates = periodWorkingDates;
     }
-    workingDates.reverse();
     return workingDates.map((date) => {
       const dateRecords = snapshot.records.filter((record) => record.date === date);
       const approvedPermissions = snapshot.permissions.filter(
@@ -1077,7 +1396,10 @@ export default function Dashboard({ snapshot }: { snapshot: AttendanceSnapshot }
 
       const parsed = parseIsoDate(date);
       return {
-        date: new Intl.DateTimeFormat("en-GB", { weekday: "short" }).format(parsed),
+        date:
+          periodMode === "month"
+            ? String(parsed.getDate())
+            : new Intl.DateTimeFormat("en-GB", { weekday: "short" }).format(parsed),
         fullDate: new Intl.DateTimeFormat("en-GB", {
           weekday: "short",
           day: "numeric",
@@ -1090,7 +1412,7 @@ export default function Dashboard({ snapshot }: { snapshot: AttendanceSnapshot }
         "Joined Event": joinedEventCount,
       };
     });
-  }, [selectedDate, snapshot.permissions, snapshot.records]);
+  }, [selectedDate, periodMode, periodWorkingDates, snapshot.permissions, snapshot.records]);
 
   const trendSeries: { key: string; labelKey: TranslationKey; color: string }[] = [
     { key: "Present", labelKey: "dash.present", color: "#10b981" },
@@ -1132,8 +1454,40 @@ export default function Dashboard({ snapshot }: { snapshot: AttendanceSnapshot }
   /*──────────────────────────────────────────*/
 
   const visibleStaffRows = useMemo(() => {
-    return staffCalculatedRows.filter(({ finalStatus, workingHours }) => {
-      // Status chip filter first.
+    return staffCalculatedRows.filter((row) => {
+      const { finalStatus, workingHours } = row;
+      if (isPeriodMode) {
+        // Period mode: a chip matches when the staff member has at least one
+        // day with that status inside the period.
+        if (filterStatus === "present" && row.presentDays === 0) return false;
+        if (filterStatus === "late" && row.lateDays === 0) return false;
+        if (filterStatus === "absent" && row.absentDays === 0) return false;
+        if (filterStatus === "early" && row.earlyDays === 0) return false;
+        if (filterStatus === "permission" && row.permissionDays === 0) return false;
+        if (filterStatus === "joined_event" && row.joinedEventDays === 0) return false;
+        if (
+          filterStatus === "none" &&
+          row.presentDays + row.lateDays + row.earlyDays + row.absentDays + row.permissionDays > 0
+        ) {
+          return false;
+        }
+
+        // Working-hours filter over the period: "full"/"under" compare the
+        // average complete day against 8h; "incomplete" matches any
+        // incomplete day in the period.
+        if (workingHoursFilter === "full") {
+          return row.completeDays > 0 && row.totalWorkingMinutes >= 480 * row.completeDays;
+        }
+        if (workingHoursFilter === "under") {
+          return row.completeDays > 0 && row.totalWorkingMinutes < 480 * row.completeDays;
+        }
+        if (workingHoursFilter === "incomplete") {
+          return row.incompleteDays > 0;
+        }
+        return true;
+      }
+
+      // Status chip filter first (day mode).
       if (filterStatus === "present") {
         if (!["present", "joined_event", "incomplete"].includes(finalStatus)) return false;
       } else if (filterStatus === "late") {
@@ -1163,7 +1517,7 @@ export default function Dashboard({ snapshot }: { snapshot: AttendanceSnapshot }
       }
       return true;
     });
-  }, [staffCalculatedRows, filterStatus, workingHoursFilter]);
+  }, [staffCalculatedRows, filterStatus, workingHoursFilter, isPeriodMode]);
 
   const paginatedRows = useMemo(() => {
     const start = (currentPage - 1) * ROWS_PER_PAGE;
@@ -1179,6 +1533,13 @@ export default function Dashboard({ snapshot }: { snapshot: AttendanceSnapshot }
 
   const statDetailRows = useMemo(() => {
     if (!selectedStat) return [];
+    if (isPeriodMode) {
+      if (selectedStat === "present") return staffCalculatedRows.filter((row) => row.presentDays > 0);
+      if (selectedStat === "late") return staffCalculatedRows.filter((row) => row.lateDays > 0);
+      if (selectedStat === "absent") return staffCalculatedRows.filter((row) => row.absentDays > 0);
+      // rate → everyone who checked in at least once in the period
+      return staffCalculatedRows.filter((row) => row.presentDays + row.lateDays + row.earlyDays > 0);
+    }
     if (selectedStat === "present") {
       return staffCalculatedRows.filter((row) =>
         ["present", "joined_event", "incomplete"].includes(row.finalStatus)
@@ -1194,7 +1555,7 @@ export default function Dashboard({ snapshot }: { snapshot: AttendanceSnapshot }
     return staffCalculatedRows.filter((row) =>
       ["present", "joined_event", "incomplete", "late", "early"].includes(row.finalStatus)
     );
-  }, [selectedStat, staffCalculatedRows]);
+  }, [selectedStat, staffCalculatedRows, isPeriodMode]);
 
   // Profile (position/bio/contact fallback) for the user-detail dialog,
   // resolved via the app user linked to this staff record.
@@ -1228,7 +1589,7 @@ export default function Dashboard({ snapshot }: { snapshot: AttendanceSnapshot }
           <h1 className="page-title">{t("dash.title")}</h1>
           <p className="page-subtitle">
             <CalendarDays size={14} aria-hidden="true" />
-            {formatLongDate(selectedDate)} · {t("dash.subtitle")}
+            {periodLabel} · {t("dash.subtitle")}
           </p>
         </div>
         <div className="dashboard-header-meta">
@@ -1269,7 +1630,7 @@ export default function Dashboard({ snapshot }: { snapshot: AttendanceSnapshot }
           icon={UserCheck}
           label={t("dash.present")}
           value={counts.present}
-          sub={`${counts.present} ${t("dash.of")} ${totalStaff} ${t("dash.staffPresent")}`}
+          sub={`${counts.present} ${t("dash.of")} ${expectedEmployees} ${t("dash.staffPresent")}`}
           tone="present"
           onClick={() => setSelectedStat("present")}
         />
@@ -1312,7 +1673,13 @@ export default function Dashboard({ snapshot }: { snapshot: AttendanceSnapshot }
               </span>
               <div>
                 <h2 className="section-title">{t("dash.trendTitle")}</h2>
-                <p className="muted">{t("dash.trendSub")}</p>
+                <p className="muted">
+                  {periodMode === "week"
+                    ? t("dash.trendSubWeek")
+                    : periodMode === "month"
+                      ? t("dash.trendSubMonth")
+                      : t("dash.trendSub")}
+                </p>
               </div>
             </div>
             <div className="chart-legend-pills" role="group" aria-label={t("dash.trendTitle")}>
@@ -1404,7 +1771,7 @@ export default function Dashboard({ snapshot }: { snapshot: AttendanceSnapshot }
               </span>
               <div>
                 <h2 className="section-title">{t("dash.overviewTitle")}</h2>
-                <p className="muted">{t("dash.overviewSub")} {isToday ? t("dash.today") : selectedDate}.</p>
+                <p className="muted">{t("dash.overviewSub")} {isPeriodMode ? periodLabel : isToday ? t("dash.today") : selectedDate}.</p>
               </div>
             </div>
             <span className="chart-card-badge">{attendanceRate}%</span>
@@ -1481,7 +1848,7 @@ export default function Dashboard({ snapshot }: { snapshot: AttendanceSnapshot }
                 <p className="muted">{t("dash.distributionSub")}</p>
               </div>
             </div>
-            <span className="chart-card-badge">{totalStaff} {t("dash.staff")}</span>
+            <span className="chart-card-badge">{expectedEmployees} {t("dash.staff")}</span>
           </div>
           {distributionChartData.length === 0 ? (
             <p className="dashboard-chart-empty chart-empty--donut">{t("dash.noData")}</p>
@@ -1525,7 +1892,7 @@ export default function Dashboard({ snapshot }: { snapshot: AttendanceSnapshot }
                     </>
                   ) : (
                     <>
-                      <strong>{totalStaff}</strong>
+                      <strong>{expectedEmployees}</strong>
                       <span>{t("dash.totalStaff")}</span>
                     </>
                   )}
@@ -1612,6 +1979,51 @@ export default function Dashboard({ snapshot }: { snapshot: AttendanceSnapshot }
                 ))}
               </div>
             )}
+          </div>
+          <div className="dashboard-period-controls">
+            <div className="history-mode-toggle dashboard-period-toggle" role="group" aria-label={t("dash.period")}>
+              <button
+                type="button"
+                className={periodMode === "day" ? "active" : ""}
+                onClick={() => {
+                  setPeriodMode("day");
+                  setCurrentPage(1);
+                }}
+                aria-pressed={periodMode === "day"}
+              >
+                {t("dash.day")}
+              </button>
+              <button
+                type="button"
+                className={periodMode === "week" ? "active" : ""}
+                onClick={() => {
+                  setPeriodMode("week");
+                  setCurrentPage(1);
+                }}
+                aria-pressed={periodMode === "week"}
+              >
+                {t("dash.week")}
+              </button>
+              <button
+                type="button"
+                className={periodMode === "month" ? "active" : ""}
+                onClick={() => {
+                  setPeriodMode("month");
+                  setCurrentPage(1);
+                }}
+                aria-pressed={periodMode === "month"}
+              >
+                {t("dash.month")}
+              </button>
+            </div>
+            <div className="history-stepper dashboard-period-stepper">
+              <button type="button" onClick={() => movePeriod(-1)} aria-label={t("dash.prevPeriod")} title={t("dash.prevPeriod")}>
+                <ChevronLeft size={18} />
+              </button>
+              <button type="button" onClick={() => movePeriod(1)} aria-label={t("dash.nextPeriod")} title={t("dash.nextPeriod")}>
+                <ChevronRight size={18} />
+              </button>
+            </div>
           </div>
           <div className="filter-select">
             <CalendarDays size={16} />
@@ -1778,18 +2190,29 @@ export default function Dashboard({ snapshot }: { snapshot: AttendanceSnapshot }
               <tr>
                 <th>{t("dash.employee")}</th>
                 <th>{t("dash.department")}</th>
-                <th>{t("dash.checkIn")}</th>
-                <th>{t("dash.lunchOut")}</th>
-                <th>{t("dash.afternoonIn")}</th>
-                <th>{t("dash.checkOut")}</th>
+                {isPeriodMode ? (
+                  <>
+                    <th>{t("dash.present")}</th>
+                    <th>{t("dash.late")}</th>
+                    <th>{t("dash.absent")}</th>
+                    <th>{t("dash.permission")}</th>
+                  </>
+                ) : (
+                  <>
+                    <th>{t("dash.checkIn")}</th>
+                    <th>{t("dash.lunchOut")}</th>
+                    <th>{t("dash.afternoonIn")}</th>
+                    <th>{t("dash.checkOut")}</th>
+                  </>
+                )}
                 <th>{t("dash.workingHours")}</th>
                 <th>{t("dash.status")}</th>
               </tr>
           )}
         >
-              {paginatedRows.map(({ staff, record, finalStatus, noteText, workingHours }) => {
-                const openUserDetail = () =>
-                  setSelectedUser({ staff, record, finalStatus, noteText, workingHours });
+              {paginatedRows.map((row) => {
+                const { staff, record, finalStatus, workingHours } = row;
+                const openUserDetail = () => setSelectedUser(row);
                 return (
                     <tr
                       key={staff.id}
@@ -1839,25 +2262,42 @@ export default function Dashboard({ snapshot }: { snapshot: AttendanceSnapshot }
                         </div>
                       </td>
                       <td>{staff.department}</td>
+                      {isPeriodMode ? (
+                        <>
+                          <td>{row.presentDays}</td>
+                          <td>{row.lateDays}</td>
+                          <td>{row.absentDays}</td>
+                          <td>{row.permissionDays}</td>
+                        </>
+                      ) : (
+                        <>
+                          <td>
+                            <span>{formatTime(record?.morningIn || record?.checkIn)}</span>
+                            {record?.morningIn && isLate(record.morningIn) && (
+                              <p className="alert-inline dashboard-late-note">
+                                {t("dash.late")} {getLateMinutes(record.morningIn)} {t("dash.min")}
+                              </p>
+                            )}
+                          </td>
+                          <td>
+                            <span>{formatTime(record?.lunchOut)}</span>
+                          </td>
+                          <td>
+                            <span>{formatTime(record?.afternoonIn)}</span>
+                          </td>
+                          <td>
+                            <span>{formatTime(record?.endOut || record?.checkOut)}</span>
+                          </td>
+                        </>
+                      )}
                       <td>
-                        <span>{formatTime(record?.morningIn || record?.checkIn)}</span>
-                        {record?.morningIn && isLate(record.morningIn) && (
-                          <p className="alert-inline dashboard-late-note">
-                            {t("dash.late")} {getLateMinutes(record.morningIn)} {t("dash.min")}
-                          </p>
-                        )}
-                      </td>
-                      <td>
-                        <span>{formatTime(record?.lunchOut)}</span>
-                      </td>
-                      <td>
-                        <span>{formatTime(record?.afternoonIn)}</span>
-                      </td>
-                      <td>
-                        <span>{formatTime(record?.endOut || record?.checkOut)}</span>
-                      </td>
-                      <td>
-                        {workingHours && workingHours.isComplete ? (
+                        {isPeriodMode ? (
+                          row.totalWorkingMinutes > 0 ? (
+                            <span>{formatWorkingHours(row.totalWorkingMinutes)}</span>
+                          ) : (
+                            <span>—</span>
+                          )
+                        ) : workingHours && workingHours.isComplete ? (
                           <span>{formatWorkingHours(workingHours.totalMinutes)}</span>
                         ) : (
                           <span>—</span>
@@ -1883,9 +2323,9 @@ export default function Dashboard({ snapshot }: { snapshot: AttendanceSnapshot }
         {/* 4.3 Attendance Table — mobile card list (shown instead of the table on small screens) */}
         <div className="dashboard-attendance-mobile-list">
           {paginatedRows.length === 0 && <DashboardEmptyState message={t("dash.noData")} />}
-          {paginatedRows.map(({ staff, record, finalStatus, noteText, workingHours }) => {
-            const openUserDetail = () =>
-              setSelectedUser({ staff, record, finalStatus, noteText, workingHours });
+          {paginatedRows.map((row) => {
+            const { staff, record, finalStatus, workingHours } = row;
+            const openUserDetail = () => setSelectedUser(row);
             return (
               <article
                 key={staff.id}
@@ -1929,33 +2369,64 @@ export default function Dashboard({ snapshot }: { snapshot: AttendanceSnapshot }
                     </span>
                   </div>
                 </div>
-                <div className="dashboard-attendance-mobile-grid">
-                  <div>
-                    <span>{t("dash.checkIn")}</span>
-                    <strong>{formatTime(record?.morningIn || record?.checkIn)}</strong>
+                {isPeriodMode ? (
+                  <div className="dashboard-attendance-mobile-grid">
+                    <div>
+                      <span>{t("dash.present")}</span>
+                      <strong>{row.presentDays}</strong>
+                    </div>
+                    <div>
+                      <span>{t("dash.late")}</span>
+                      <strong>{row.lateDays}</strong>
+                    </div>
+                    <div>
+                      <span>{t("dash.absent")}</span>
+                      <strong>{row.absentDays}</strong>
+                    </div>
+                    <div>
+                      <span>{t("dash.permission")}</span>
+                      <strong>{row.permissionDays}</strong>
+                    </div>
+                    <div>
+                      <span>{t("dash.workingHours")}</span>
+                      <strong>
+                        {row.totalWorkingMinutes > 0
+                          ? formatWorkingHours(row.totalWorkingMinutes)
+                          : "—"}
+                      </strong>
+                    </div>
                   </div>
-                  <div>
-                    <span>{t("dash.lunchOut")}</span>
-                    <strong>{formatTime(record?.lunchOut)}</strong>
-                  </div>
-                  <div>
-                    <span>{t("dash.afternoonIn")}</span>
-                    <strong>{formatTime(record?.afternoonIn)}</strong>
-                  </div>
-                  <div>
-                    <span>{t("dash.checkOut")}</span>
-                    <strong>{formatTime(record?.endOut || record?.checkOut)}</strong>
-                  </div>
-                  <div>
-                    <span>{t("dash.workingHours")}</span>
-                    <strong>
-                      {workingHours && workingHours.isComplete
-                        ? formatWorkingHours(workingHours.totalMinutes)
-                        : "—"}
-                    </strong>
-                  </div>
-                </div>
-                {record?.morningIn && isLate(record.morningIn) && (
+                ) : (
+                  <>
+                    <div className="dashboard-attendance-mobile-grid">
+                      <div>
+                        <span>{t("dash.checkIn")}</span>
+                        <strong>{formatTime(record?.morningIn || record?.checkIn)}</strong>
+                      </div>
+                      <div>
+                        <span>{t("dash.lunchOut")}</span>
+                        <strong>{formatTime(record?.lunchOut)}</strong>
+                      </div>
+                      <div>
+                        <span>{t("dash.afternoonIn")}</span>
+                        <strong>{formatTime(record?.afternoonIn)}</strong>
+                      </div>
+                      <div>
+                        <span>{t("dash.checkOut")}</span>
+                        <strong>{formatTime(record?.endOut || record?.checkOut)}</strong>
+                      </div>
+                      <div>
+                        <span>{t("dash.workingHours")}</span>
+                        <strong>
+                          {workingHours && workingHours.isComplete
+                            ? formatWorkingHours(workingHours.totalMinutes)
+                            : "—"}
+                        </strong>
+                      </div>
+                    </div>
+                  </>
+                )}
+                {!isPeriodMode && record?.morningIn && isLate(record.morningIn) && (
                   <p className="alert-inline dashboard-late-note dashboard-mobile-late-note">
                     {t("dash.late")} {getLateMinutes(record.morningIn)} {t("dash.min")}
                   </p>
@@ -2010,7 +2481,7 @@ export default function Dashboard({ snapshot }: { snapshot: AttendanceSnapshot }
                 <h2 className="stat-detail-title">{selectedStatLabel}</h2>
                 <p className="stat-detail-sub">
                   {statDetailRows.length} {t("dash.of")} {totalStaff} {t("dash.staff")} ·{" "}
-                  {formatLongDate(selectedDate)}
+                  {periodLabel}
                 </p>
               </div>
               <button
@@ -2027,7 +2498,9 @@ export default function Dashboard({ snapshot }: { snapshot: AttendanceSnapshot }
                 <p className="stat-detail-empty">{t("dash.noData")}</p>
               ) : (
                 <ul className="stat-detail-list">
-                  {statDetailRows.map(({ staff, record, finalStatus, noteText, workingHours }) => (
+                  {statDetailRows.map((row) => {
+                    const { staff, record, finalStatus } = row;
+                    return (
                     <li
                       key={staff.id}
                       className="stat-detail-item is-clickable"
@@ -2035,13 +2508,11 @@ export default function Dashboard({ snapshot }: { snapshot: AttendanceSnapshot }
                       tabIndex={0}
                       aria-haspopup="dialog"
                       aria-label={`${t("dash.viewUserDetails")} — ${staff.name}`}
-                      onClick={() =>
-                        setSelectedUser({ staff, record, finalStatus, noteText, workingHours })
-                      }
+                      onClick={() => setSelectedUser(row)}
                       onKeyDown={(event) => {
                         if (event.key === "Enter" || event.key === " ") {
                           event.preventDefault();
-                          setSelectedUser({ staff, record, finalStatus, noteText, workingHours });
+                          setSelectedUser(row);
                         }
                       }}
                     >
@@ -2065,11 +2536,14 @@ export default function Dashboard({ snapshot }: { snapshot: AttendanceSnapshot }
                           {statusLabel(finalStatus)}
                         </span>
                         <span className="stat-detail-item-time">
-                          {formatTime(record?.morningIn || record?.checkIn)}
+                          {isPeriodMode
+                            ? `${row.presentDays}/${row.expectedDays}`
+                            : formatTime(record?.morningIn || record?.checkIn)}
                         </span>
                       </div>
                     </li>
-                  ))}
+                    );
+                  })}
                 </ul>
               )}
             </div>

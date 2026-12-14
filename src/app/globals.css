@@ -21019,6 +21019,118 @@ html[data-theme="dark"][data-background] .system-loader-shell {
   color: var(--muted-light);
 }
 
+/* "More" (⋯) actions menu — one trigger per staff row; hovering it drops
+   down Edit / Send QR / Remove. Portalled to <body> (position: fixed via
+   inline top/left) so the table's scroll wrapper never clips it. */
+.staff-page .staff-actions-menu {
+  position: relative;
+  display: inline-flex;
+}
+
+.staff-page .staff-actions-trigger:hover,
+.staff-page .staff-actions-trigger[aria-expanded="true"] {
+  background: var(--company-subtle);
+  border-color: #a8d5bd;
+  color: var(--company);
+}
+
+.staff-actions-dropdown {
+  position: fixed;
+  z-index: 650;
+  min-width: 17rem;
+  max-width: calc(100vw - 1rem);
+  padding: 0.35rem;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+  box-shadow: 0 18px 40px -12px rgba(6, 37, 27, 0.28), 0 4px 12px rgba(6, 37, 27, 0.08);
+  animation: dropdownIn 0.16s cubic-bezier(0.16, 1, 0.3, 1);
+  transform-origin: top right;
+}
+
+.staff-actions-item {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  width: 100%;
+  padding: 0.55rem 0.65rem;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-size: 0.85rem;
+  font-weight: 550;
+  text-align: left;
+  cursor: pointer;
+  transition: background var(--transition-fast), color var(--transition-fast);
+}
+
+.staff-actions-item svg {
+  flex-shrink: 0;
+}
+
+.staff-actions-item span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.staff-actions-item:hover:not(:disabled) {
+  background: var(--surface-2);
+}
+
+.staff-actions-item:focus-visible {
+  outline: 2px solid var(--company);
+  outline-offset: -2px;
+}
+
+.staff-actions-item:disabled {
+  opacity: 0.55;
+  cursor: wait;
+}
+
+.staff-actions-item--edit:hover:not(:disabled) {
+  background: #fffbeb;
+  color: #b45309;
+}
+
+.staff-actions-item--telegram:hover:not(:disabled) {
+  background: #eff6ff;
+  color: #0088cc;
+}
+
+.staff-actions-item--mail:hover:not(:disabled) {
+  background: var(--company-subtle);
+  color: var(--company);
+}
+
+.staff-actions-item--muted {
+  color: var(--muted-light);
+}
+
+.staff-actions-item--danger {
+  color: var(--danger);
+}
+
+.staff-actions-item--danger:hover:not(:disabled) {
+  background: var(--danger-bg);
+}
+
+:root[data-theme="dark"] .staff-actions-item--edit:hover:not(:disabled) {
+  background: rgba(217, 119, 6, 0.18);
+  color: #fbbf24;
+}
+
+:root[data-theme="dark"] .staff-actions-item--danger:hover:not(:disabled) {
+  background: var(--danger-bg);
+  color: #fca5a5;
+}
+
+/* Mobile cards: the single More trigger sits at the row's end. */
+.staff-page .staff-mobile-actions {
+  justify-content: flex-end;
+}
+
 /* Grid view */
 .staff-page .staff-grid {
   display: grid;

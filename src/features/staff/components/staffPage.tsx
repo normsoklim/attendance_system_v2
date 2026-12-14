@@ -14,7 +14,8 @@ import type { AttendanceSnapshot, EmployeeType, EmploymentStatus, SessionUser, S
 import { staffKeys } from "../staff.keys";
 import { useStaff } from "../hooks/use-staff";
 import { dialog } from "@/components/common/dialog-manager";
-import { Trash2, Edit2, X, LayoutGrid, List, Search, Send, Users, Camera, ChevronLeft, ChevronRight, UserRound } from "lucide-react";
+import { Trash2, Edit2, X, LayoutGrid, List, Search, Send, Users, Camera, ChevronLeft, ChevronRight, UserRound, MoreHorizontal } from "lucide-react";
+import { createPortal } from "react-dom";
 import { formatDateDisplay } from "@/lib/format/dates";
 import GlobalLoading from "@/components/layout/global-loading";
 import { DataTable } from "@/components/common/DataTable";
@@ -43,6 +44,181 @@ function PermissionBreakdown({ staff, t }: { staff: StaffMember; t: Translate })
   const text = permissionBreakdownText(staff, t);
   if (!text) return null;
   return <span className="staff-perm-breakdown">{text}</span>;
+}
+
+/**
+ * Single "More" (⋯) trigger that manages a staff member. Hovering it drops
+ * down a menu with every row action (Edit / Send QR / Remove); click or tap
+ * toggles it for touch, and focus opens it for keyboard users. The menu is
+ * portalled to <body> with fixed positioning so the table's horizontal
+ * scroll wrapper never clips it.
+ */
+function StaffActionsMenu({
+  staff,
+  t,
+  sendingQr,
+  onEdit,
+  onSendQr,
+  onRemove,
+}: {
+  staff: StaffMember;
+  t: Translate;
+  sendingQr: boolean;
+  onEdit: () => void;
+  onSendQr: () => void;
+  onRemove: () => void;
+}) {
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
+  const closeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const justOpenedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const justOpenedRef = useRef(false);
+  const [open, setOpen] = useState(false);
+  const [pos, setPos] = useState<{ top: number; left: number }>({ top: 0, left: 0 });
+
+  const cancelClose = () => {
+    if (closeTimerRef.current) {
+      clearTimeout(closeTimerRef.current);
+      closeTimerRef.current = null;
+    }
+  };
+
+  const scheduleClose = () => {
+    cancelClose();
+    closeTimerRef.current = setTimeout(() => setOpen(false), 180);
+  };
+
+  const openMenu = () => {
+    cancelClose();
+    const rect = triggerRef.current?.getBoundingClientRect();
+    if (rect) {
+      const menuWidth = 272;
+      const menuHeight = 168;
+      const left = Math.max(8, Math.min(rect.right - menuWidth, window.innerWidth - menuWidth - 8));
+      // Flip above the trigger when there is no room below (e.g. last rows).
+      const top = rect.bottom + 6 + menuHeight > window.innerHeight
+        ? Math.max(8, rect.top - menuHeight - 6)
+        : rect.bottom + 6;
+      setPos({ top, left });
+    }
+    // Marks the click that belongs to this same hover/tap so the trigger's
+    // onClick does not immediately toggle the menu shut again.
+    justOpenedRef.current = true;
+    if (justOpenedTimerRef.current) clearTimeout(justOpenedTimerRef.current);
+    justOpenedTimerRef.current = setTimeout(() => {
+      justOpenedRef.current = false;
+    }, 500);
+    setOpen(true);
+  };
+
+  const closeMenu = () => {
+    cancelClose();
+    setOpen(false);
+  };
+
+  // Close on scroll / resize / Escape while open — the fixed position would
+  // otherwise drift away from its trigger.
+  useEffect(() => {
+    if (!open) return;
+    const onScroll = () => setOpen(false);
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOpen(false);
+    };
+    window.addEventListener("scroll", onScroll, true);
+    window.addEventListener("resize", onScroll);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("scroll", onScroll, true);
+      window.removeEventListener("resize", onScroll);
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
+
+  useEffect(() => () => {
+    cancelClose();
+    if (justOpenedTimerRef.current) clearTimeout(justOpenedTimerRef.current);
+  }, []);
+
+  const runAction = (action: () => void) => () => {
+    closeMenu();
+    action();
+  };
+
+  const menu = open ? (
+    <div
+      ref={menuRef}
+      className="staff-actions-dropdown"
+      role="menu"
+      aria-label={`${t("staff.moreActions")} ${staff.name}`}
+      style={{ top: pos.top, left: pos.left }}
+      onMouseEnter={cancelClose}
+      onMouseLeave={scheduleClose}
+    >
+      <button
+        type="button"
+        role="menuitem"
+        className="staff-actions-item staff-actions-item--edit"
+        onClick={runAction(onEdit)}
+      >
+        <Edit2 size={15} aria-hidden="true" />
+        <span>{t("staff.thEdit")}</span>
+      </button>
+      <button
+        type="button"
+        role="menuitem"
+        className={`staff-actions-item ${staff.telegramConnected ? "staff-actions-item--telegram" : staff.email ? "staff-actions-item--mail" : "staff-actions-item--muted"}`}
+        onClick={runAction(onSendQr)}
+        disabled={sendingQr}
+        title={staff.telegramConnected || staff.email ? t("staff.sendQr") : t("staff.sendQrNoChannel")}
+      >
+        <Send size={15} aria-hidden="true" />
+        <span>{sendingQr ? t("staff.sendQrSending") : t("staff.sendQr")}</span>
+      </button>
+      <button
+        type="button"
+        role="menuitem"
+        className="staff-actions-item staff-actions-item--danger"
+        onClick={runAction(onRemove)}
+      >
+        <Trash2 size={15} aria-hidden="true" />
+        <span>{t("staff.thRemove")}</span>
+      </button>
+    </div>
+  ) : null;
+
+  return (
+    <span
+      className="staff-actions-menu"
+      onMouseEnter={openMenu}
+      onMouseLeave={scheduleClose}
+      onFocus={openMenu}
+      onBlur={(e) => {
+        const next = e.relatedTarget as Node | null;
+        if (!next || (!e.currentTarget.contains(next) && !menuRef.current?.contains(next))) {
+          scheduleClose();
+        }
+      }}
+    >
+      <button
+        ref={triggerRef}
+        type="button"
+        className="staff-icon-btn staff-actions-trigger"
+        title={t("staff.moreActions")}
+        aria-label={`${t("staff.moreActions")} ${staff.name}`}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        onClick={() => {
+          // Touch taps fire mouseenter first; ignore the click that belongs
+          // to that same tap so the menu stays open, toggle on later taps.
+          if (open && !justOpenedRef.current) closeMenu();
+          else if (!open) openMenu();
+        }}
+      >
+        <MoreHorizontal size={18} aria-hidden="true" />
+      </button>
+      {menu && typeof document !== "undefined" ? createPortal(menu, document.body) : null}
+    </span>
+  );
 }
 
 const EMPLOYMENT_STATUSES: { value: EmploymentStatus; labelKey: TranslationKey; color: string }[] = [
@@ -996,9 +1172,7 @@ export default function StaffPage() {
           <th key={o.value}>{t(o.labelKey)}</th>
         ))}
         <th>{t("staff.thPermission")}</th>
-        <th>{t("staff.thEdit")}</th>
-        <th>{t("staff.sendQr")}</th>
-        <th>{t("staff.thRemove")}</th>
+        <th className="data-table__actions">{t("staff.actions")}</th>
       </tr>
   );
 
@@ -1232,7 +1406,7 @@ export default function StaffPage() {
             ) : (
               <DataTable header={staffTableHeader} minWidth="1200px" wrapClassName="staff-table-wrap" className="staff-table">
                 <tr>
-                  <td colSpan={16}>
+                  <td colSpan={14}>
                     <div className="staff-table-loader">
                       <GlobalLoading loading message={t("staff.loading")} />
                     </div>
@@ -1284,33 +1458,14 @@ export default function StaffPage() {
                         {t(EMPLOYMENT_STATUSES.find((s) => s.value === normalizeEmploymentStatus(staff.employmentStatus))?.labelKey ?? "staff.statusActive")}
                       </span>
                     </div>
-                    <div style={{ display: "flex", alignItems: "center", gap: "0.35rem" }}>
-                      <button
-                        onClick={() => void sendQrToTelegram(staff)}
-                        disabled={sendingQrId === staff.id}
-                        title={staff.telegramConnected || staff.email ? t("staff.sendQr") : t("staff.sendQrNoChannel")}
-                        aria-label={`${t("staff.sendQr")} ${staff.name}`}
-                        className={`staff-icon-btn ${staff.telegramConnected ? "staff-icon-btn--telegram" : staff.email ? "staff-icon-btn--mail" : "staff-icon-btn--muted"}`}
-                      >
-                        <Send size={15} />
-                      </button>
-                      <button
-                        onClick={() => setEditingStaff(staff)}
-                        title={t("staff.editRoleStatus")}
-                        aria-label={`${t("staff.editRoleStatus")} ${staff.name}`}
-                        className="staff-icon-btn staff-icon-btn--edit"
-                      >
-                        <Edit2 size={15} />
-                      </button>
-                      <button
-                        onClick={() => handleDeleteStaff(staff)}
-                        title={t("staff.removeStaff")}
-                        aria-label={`${t("staff.removeStaff")} ${staff.name}`}
-                        className="staff-icon-btn staff-icon-btn--danger"
-                      >
-                        <Trash2 size={15} />
-                      </button>
-                    </div>
+                    <StaffActionsMenu
+                      staff={staff}
+                      t={t}
+                      sendingQr={sendingQrId === staff.id}
+                      onEdit={() => setEditingStaff(staff)}
+                      onSendQr={() => void sendQrToTelegram(staff)}
+                      onRemove={() => void handleDeleteStaff(staff)}
+                    />
                   </div>
                 </div>
 
@@ -1487,36 +1642,15 @@ export default function StaffPage() {
                               </span>
                             </div>
                           </td>
-                          <td>
-                            <button
-                              onClick={() => setEditingStaff(staff)}
-                              className="staff-icon-btn staff-icon-btn--edit"
-                              title={t("staff.editRoleStatus")}
-                              aria-label={`${t("staff.editRoleStatus")} ${staff.name}`}
-                            >
-                              <Edit2 size={15} />
-                            </button>
-                          </td>
-                          <td>
-                            <button
-                              onClick={() => void sendQrToTelegram(staff)}
-                              disabled={sendingQrId === staff.id}
-                              className={`staff-icon-btn ${staff.telegramConnected ? "staff-icon-btn--telegram" : staff.email ? "staff-icon-btn--mail" : "staff-icon-btn--muted"}`}
-                              title={staff.telegramConnected || staff.email ? t("staff.sendQr") : t("staff.sendQrNoChannel")}
-                              aria-label={`${t("staff.sendQr")} ${staff.name}`}
-                            >
-                              <Send size={15} />
-                            </button>
-                          </td>
-                          <td>
-                            <button
-                              onClick={() => handleDeleteStaff(staff)}
-                              className="staff-icon-btn staff-icon-btn--danger"
-                              title={t("staff.removeStaff")}
-                              aria-label={`${t("staff.removeStaff")} ${staff.name}`}
-                            >
-                              <Trash2 size={15} />
-                            </button>
+                          <td className="data-table__actions">
+                            <StaffActionsMenu
+                              staff={staff}
+                              t={t}
+                              sendingQr={sendingQrId === staff.id}
+                              onEdit={() => setEditingStaff(staff)}
+                              onSendQr={() => void sendQrToTelegram(staff)}
+                              onRemove={() => void handleDeleteStaff(staff)}
+                            />
                           </td>
                         </tr>
                       );
@@ -1581,34 +1715,14 @@ export default function StaffPage() {
                   </div>
 
                   <div className="staff-mobile-actions">
-                    <button
-                      onClick={() => setEditingStaff(staff)}
-                      className="staff-mobile-action"
-                      style={{ background: "var(--warning)" }}
-                      title={t("staff.editRoleStatus")}
-                      aria-label={`${t("staff.editRoleStatus")} ${staff.name}`}
-                    >
-                      <Edit2 size={16} />
-                    </button>
-                    <button
-                      onClick={() => void sendQrToTelegram(staff)}
-                      disabled={sendingQrId === staff.id}
-                      className="staff-mobile-action"
-                      style={{ background: staff.telegramConnected ? "#0088cc" : staff.email ? "#0891b2" : "#9ca3af", opacity: sendingQrId === staff.id ? 0.6 : 1 }}
-                      title={staff.telegramConnected || staff.email ? t("staff.sendQr") : t("staff.sendQrNoChannel")}
-                      aria-label={`${t("staff.sendQr")} ${staff.name}`}
-                    >
-                      <Send size={16} />
-                    </button>
-                    <button
-                      onClick={() => handleDeleteStaff(staff)}
-                      className="staff-mobile-action"
-                      style={{ background: "#dc2626" }}
-                      title={t("staff.removeStaff")}
-                      aria-label={`${t("staff.removeStaff")} ${staff.name}`}
-                    >
-                      <Trash2 size={16} />
-                    </button>
+                    <StaffActionsMenu
+                      staff={staff}
+                      t={t}
+                      sendingQr={sendingQrId === staff.id}
+                      onEdit={() => setEditingStaff(staff)}
+                      onSendQr={() => void sendQrToTelegram(staff)}
+                      onRemove={() => void handleDeleteStaff(staff)}
+                    />
                   </div>
                 </article>
               ))}

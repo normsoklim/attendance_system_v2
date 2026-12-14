@@ -101,9 +101,6 @@ export default function UserManagementPage({
   const [modalRole, setModalRole] = useState<UserRole>("staff");
   const [modalBusy, setModalBusy] = useState(false);
 
-  // Per-row delete state
-  const [deletingId, setDeletingId] = useState<string | null>(null);
-
   // Auto-refresh the user list on a timer.
   const [autoRefresh, setAutoRefresh] = useState(true);
   // Timestamp of the last successful load and a flag for background refreshes.
@@ -271,7 +268,6 @@ export default function UserManagementPage({
     });
     if (!result.isConfirmed) return;
 
-    setDeletingId(user.id);
     try {
       const res = await fetch(
         `/api/v1/super-admin/roles?actorId=${currentUser!.id}&targetUserId=${user.id}`,
@@ -286,8 +282,6 @@ export default function UserManagementPage({
       setToast({ type: "success", message: payload.message || t("sroles.deleteSuccess") });
     } catch (err) {
       setToast({ type: "error", message: err instanceof Error ? err.message : t("sroles.deleteFailed") });
-    } finally {
-      setDeletingId(null);
     }
   }
 
@@ -571,33 +565,6 @@ export default function UserManagementPage({
                       >
                         <UserCog size={15} />
                       </button>
-                      {DELETABLE_ROLES.includes(user.role) && !isCurrentUser && (
-                        <button
-                          type="button"
-                          onClick={(event) => {
-                            event.stopPropagation();
-                            handleDeleteUser(user);
-                          }}
-                          disabled={deletingId === user.id}
-                          title={t("sroles.deleteUser")}
-                          aria-label={`${t("sroles.deleteUser")} ${user.name}`}
-                          style={{
-                            display: "inline-flex",
-                            alignItems: "center",
-                            justifyContent: "center",
-                            width: "30px",
-                            height: "30px",
-                            borderRadius: "8px",
-                            border: "1px solid var(--line)",
-                            background: "var(--surface)",
-                            color: "var(--danger)",
-                            cursor: deletingId === user.id ? "wait" : "pointer",
-                            opacity: deletingId === user.id ? 0.6 : 1,
-                          }}
-                        >
-                          <Trash2 size={15} />
-                        </button>
-                      )}
                     </div>
                   </td>
                 </tr>
@@ -678,21 +645,6 @@ export default function UserManagementPage({
                 >
                   <UserCog size={16} />
                 </button>
-                {DELETABLE_ROLES.includes(user.role) && !isCurrentUser && (
-                  <button
-                    type="button"
-                    onClick={(event) => {
-                      event.stopPropagation();
-                      handleDeleteUser(user);
-                    }}
-                    disabled={deletingId === user.id}
-                    title={t("sroles.deleteUser")}
-                    aria-label={`${t("sroles.deleteUser")} ${user.name}`}
-                    style={{ color: "var(--danger)", opacity: deletingId === user.id ? 0.6 : 1 }}
-                  >
-                    <Trash2 size={16} />
-                  </button>
-                )}
               </div>
             </article>
           );
