@@ -52,4 +52,3 @@ next-env.d.ts
 /backups/
 
 .env.teams
-.fix-prisma-eperm.ps1

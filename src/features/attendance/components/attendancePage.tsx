@@ -2,13 +2,12 @@
 
 "use client";
 
-import { Volume2, Clock, QrCode, CheckCircle2, Camera, ImageUp, X, Monitor, CalendarDays, Users, ScanFace, LogOut, Download } from "lucide-react";
+import { Volume2, Clock, QrCode, CheckCircle2, Camera, ImageUp, X, CalendarDays, Users, ScanFace, LogOut, Download } from "lucide-react";
 import Image from "next/image";
 import jsQR from "jsqr";
 import QRCode from "qrcode";
 import { createElement, useEffect, useMemo, useRef, useState, useCallback } from "react";
 import type { ChangeEvent } from "react";
-import { useRouter } from "next/navigation";
 import { getEventTimingStatus, getLateMinutes, getStaffInitials, getStatusForCheckIn, isDayOff as isDayOffDate, WORK_RULES } from "@/server/modules/attendance/utils/attendanceData";
 import { ATTENDANCE_LOCATIONS, getNearestAttendanceLocation } from "@/server/modules/attendance/utils/attendanceLocations";
 import type { AttendanceAction, AttendanceLocation, AttendanceRecord, AttendanceSnapshot, AttendanceStatus, SessionUser } from "@/shared/types";
@@ -20,7 +19,7 @@ import FaceScanModal from "@/features/attendance/components/face-scan-modal";
 import EarlyCheckoutModal from "@/features/attendance/components/early-checkout-modal";
 import { useLanguage } from "@/app/lib/language-context";
 import { buildAttendanceScanUrl } from "@/features/attendance/utils/scan-url";
-import { canvasToPngBlob, dataUrlToBlob, drawQrPoster, QR_POSTER_H, QR_POSTER_W, sharePngFile } from "@/features/attendance/utils/qrPosterBackground";
+import { canvasToPngBlob, drawQrPoster, QR_POSTER_H, QR_POSTER_W, sharePngFile } from "@/features/attendance/utils/qrPosterBackground";
 import { QrPosterPreview } from "@/features/attendance/components/qr-poster-preview";
 import { formatDateDisplay } from "@/lib/format/dates";
 import { FACE_FEATURES_ENABLED } from "@/config/features";
@@ -243,12 +242,11 @@ export default function AttendancePage({
   const isHR   = currentUser?.role === "hr";
   const isAdmin = currentUser?.role === "admin";
   const isSuperAdmin = currentUser?.role === "super_admin";
-  // Privileged attendance view (all-staff list + QR display station) — admin
-  // sees the attendance screen like super_admin.
+  // Privileged attendance view (all-staff list) — admin sees the attendance
+  // screen like super_admin.
   const isPrivilegedView = isBoss || isHR || isSuperAdmin || isAdmin;
   const canViewAllStaff = isPrivilegedView;
 
-  const router = useRouter();
   const { t } = useLanguage();
 
   // Translate known server-side messages so they follow the active language.
@@ -1296,28 +1294,6 @@ export default function AttendancePage({
     }
   }, []);
 
-  const handleDownloadQr = useCallback(
-    async (category: "check-in" | "check-out") => {
-      if (qrDownloading) return;
-      setQrDownloading(category);
-      try {
-        const dataUrl = await buildHighResQr(category);
-        if (!dataUrl) throw new Error("QR not loaded");
-        await saveQrImage(await dataUrlToBlob(dataUrl), `attendance-${category}-qr.png`);
-      } catch {
-        await dialog.show({
-          icon: "error",
-          title: t("att.downloadQr"),
-          text: t("att.downloadQrFailed"),
-          confirmButtonColor: "var(--company)",
-        });
-      } finally {
-        setQrDownloading(null);
-      }
-    },
-    [buildHighResQr, qrDownloading, t, saveQrImage],
-  );
-
   // Downloads both codes as one printable poster (same idea as the QR
   // display station), so office staff can print a single sheet.
   const handleDownloadBothQr = useCallback(async () => {
@@ -1410,17 +1386,6 @@ export default function AttendancePage({
                 )}
               </div>
               <p className="att-qr-caption">{tile.caption}</p>
-              <button
-                type="button"
-                className="qr-download-btn"
-                onClick={() => void handleDownloadQr(tile.key)}
-                disabled={!tile.imageUrl || qrDownloading !== null}
-                aria-label={tile.key === "check-in" ? t("att.downloadCheckInQr") : t("att.downloadCheckOutQr")}
-                title={tile.key === "check-in" ? t("att.downloadCheckInQr") : t("att.downloadCheckOutQr")}
-              >
-                <Download size={14} />
-                <span>{qrDownloading === tile.key ? t("att.loading") : t("att.downloadQr")}</span>
-              </button>
             </div>
           ))}
         </div>
@@ -1646,16 +1611,6 @@ export default function AttendancePage({
               ? t("att.subBoss")
               : t("att.subScan")}
           </p>
-          {isPrivilegedView && (
-            <button
-              type="button"
-              onClick={() => router.push("/dashboard/attendance/qr-display")}
-              className="qr-display-link"
-            >
-              <Monitor size={16} />
-              <span>{t("att.qrDisplayStation")}</span>
-            </button>
-          )}
         </div>
         <div className="att-header-clock">
           <span className="att-clock-top">
