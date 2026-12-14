@@ -2560,20 +2560,141 @@ img.topbar-search-result-avatar {
   animation: faceScanSpin 0.8s linear infinite;
 }
 
-@media (max-width: 480px) {
+/* Bottom-sheet affordances — only shown on phones (see ≤640px block below).
+   Scoped to the nested backdrop > dialog structure so the assign-role modal
+   in userManagementPage (which reuses .logout-dialog as a sibling) is
+   unaffected. */
+.logout-dialog-handle,
+.logout-dialog-close {
+  display: none;
+}
+
+/* ── Sign-out dialog · phone bottom sheet ──
+   The dialog is portalled to <body> (LogoutDialog.tsx), so `fixed`/`inset:0`
+   now cover the real viewport even when opened from the transformed mobile
+   sidebar drawer. On phones it docks to the bottom edge as a sheet with a
+   grab handle, compact icon/type, 48px thumb targets and safe-area padding.
+   The later ≤768px assign-role override (search "User Management · Mobile")
+   already forces this same bottom-sheet geometry with !important, so the
+   rules here only refine spacing/type/targets inside the sheet. */
+@media (max-width: 640px) {
   .logout-dialog-backdrop {
     align-items: flex-end;
     padding: 0;
   }
 
-  .logout-dialog {
+  .logout-dialog-backdrop > .logout-dialog {
     width: 100%;
-    border-radius: 22px 22px 0 0;
+    max-width: none;
+    max-height: 92vh;
+    max-height: 92dvh;
+    overflow-y: auto;
+    border-radius: 24px 24px 0 0;
+    border-bottom: none;
+    box-shadow: 0 -18px 48px rgba(6, 37, 27, 0.35);
     animation: faceScanSheetIn 0.32s var(--face-scan-ease, cubic-bezier(0.16, 1, 0.3, 1));
   }
 
+  .logout-dialog-handle {
+    display: block;
+    width: 42px;
+    height: 4px;
+    margin: 0.55rem auto 0;
+    border-radius: 999px;
+    background: var(--line);
+    flex-shrink: 0;
+  }
+
+  .logout-dialog-close {
+    display: grid;
+    place-items: center;
+    position: absolute;
+    top: 0.7rem;
+    right: 0.7rem;
+    width: 36px;
+    height: 36px;
+    border-radius: 10px;
+    background: var(--surface-2);
+    border: 1px solid var(--line-light);
+    color: var(--muted);
+    cursor: pointer;
+    transition: background var(--transition-fast), color var(--transition-fast);
+  }
+
+  .logout-dialog-close:hover:not(:disabled) {
+    background: var(--surface-3);
+    color: var(--ink);
+  }
+
+  .logout-dialog-close:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+
   .logout-dialog-content {
-    padding: 1.75rem 1.25rem calc(1.25rem + env(safe-area-inset-bottom));
+    gap: 0.6rem;
+    padding: 1.1rem 1.25rem calc(1.25rem + env(safe-area-inset-bottom));
+  }
+
+  .logout-dialog-icon {
+    width: 56px;
+    height: 56px;
+    margin-bottom: 0.15rem;
+    border-radius: 18px;
+    box-shadow: 0 0 0 7px var(--danger-bg), 0 10px 24px rgba(220, 38, 38, 0.16);
+  }
+
+  .logout-dialog-icon svg {
+    width: 22px;
+    height: 22px;
+  }
+
+  .logout-dialog-title {
+    font-size: 1.15rem;
+  }
+
+  .logout-dialog-message {
+    max-width: 300px;
+    font-size: 0.9rem;
+    line-height: 1.5;
+  }
+
+  .logout-dialog-actions {
+    gap: 0.6rem;
+    margin-top: 0.85rem;
+  }
+
+  .logout-dialog-cancel,
+  .logout-dialog-confirm {
+    min-height: 3rem;
+    padding: 0.75rem 1rem;
+    font-size: 0.95rem;
+    border-radius: 14px;
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  .logout-dialog-cancel:active:not(:disabled),
+  .logout-dialog-confirm:active:not(:disabled) {
+    transform: scale(0.98);
+  }
+}
+
+/* Very narrow phones: stack the actions, destructive confirm on top. */
+@media (max-width: 360px) {
+  .logout-dialog-actions {
+    flex-direction: column-reverse;
+  }
+
+  .logout-dialog-cancel,
+  .logout-dialog-confirm {
+    width: 100%;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .logout-dialog-backdrop > .logout-dialog {
+    animation: none;
   }
 }
 
@@ -22293,5 +22414,75 @@ html[data-theme="dark"][data-background] .system-loader-shell {
 }
 @media (max-width: 400px) {
   .corr-page .corr-summary-chip { flex: 1 1 calc(50% - 0.25rem); justify-content: center; }
+}
+
+/* ══════════════════════════════════════════════════════════════════════
+   SIGN-OUT DIALOG · phone sheet polish (loaded last)
+   The assign-role override above forces `padding-bottom: env(safe-area…)`
+   on every .logout-dialog; the sign-out sheet already adds the safe-area
+   inset inside .logout-dialog-content, so drop the duplicate here.
+   ══════════════════════════════════════════════════════════════════════ */
+@media (max-width: 768px) {
+  .logout-dialog-backdrop > .logout-dialog {
+    padding-bottom: 0 !important;
+  }
+}
+
+/* ══════════════════════════════════════════════════════════════════════
+   PROFILE SHEET · dark-mode visibility (loaded last)
+   On phones the topbar profile menu is a bottom sheet whose surface
+   (--surface #141d1a) is almost identical to the dark page background
+   (#0e1512), and its grab handle used --line (#2c3b34) — so the sheet
+   edge, handle and backdrop all blended into the page and the sheet
+   looked like it had no background. Lift the sheet to the --surface-2/3
+   elevation steps, add a bright top border + upward shadow, make the
+   handle/divider/icon chips readable, and darken the backdrop so the
+   page behind it clearly recedes.
+   ══════════════════════════════════════════════════════════════════════ */
+@media (max-width: 768px) {
+  :root[data-theme="dark"] .topbar--mobile .user-dropdown-sheet--mobile {
+    background: linear-gradient(180deg, var(--surface-3) 0%, var(--surface-2) 100%);
+    border-top: 1px solid rgba(255, 255, 255, 0.16);
+    box-shadow:
+      0 -18px 48px rgba(0, 0, 0, 0.55),
+      0 -2px 12px rgba(0, 0, 0, 0.45);
+  }
+
+  :root[data-theme="dark"] .topbar--mobile .user-dropdown-sheet--mobile::before {
+    background: var(--muted);
+  }
+
+  /* The dark-theme block paints .user-dropdown itself opaque
+     (`background: var(--surface) !important`), which covers the page
+     behind the mobile sheet — the backdrop then only darkens a flat
+     color, so its dim/blur ("background opacity") is invisible.
+     Make the container transparent on phones so the backdrop actually
+     overlays and blurs the page content underneath. */
+  :root[data-theme="dark"] .topbar--mobile .user-dropdown {
+    background: transparent !important;
+  }
+
+  :root[data-theme="dark"] .topbar--mobile .user-dropdown-backdrop {
+    background: rgba(2, 6, 5, 0.58);
+    backdrop-filter: blur(10px) saturate(1.3);
+    -webkit-backdrop-filter: blur(10px) saturate(1.3);
+  }
+
+  :root[data-theme="dark"] .topbar--mobile .user-dropdown-header {
+    background: transparent !important;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.09);
+  }
+
+  :root[data-theme="dark"] .topbar--mobile .user-dropdown-divider {
+    background: rgba(255, 255, 255, 0.1);
+  }
+
+  :root[data-theme="dark"] .topbar--mobile .user-dropdown-item svg {
+    background: var(--surface-3);
+  }
+
+  :root[data-theme="dark"] .topbar--mobile .user-dropdown-item-danger svg {
+    background: rgba(220, 38, 38, 0.24);
+  }
 }
 

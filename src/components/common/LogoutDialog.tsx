@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import { LogOut } from "lucide-react";
+import { createPortal } from "react-dom";
+import { LogOut, X } from "lucide-react";
 import { useLanguage } from "@/app/lib/language-context";
 
 export interface LogoutDialogProps {
@@ -33,14 +34,24 @@ export default function LogoutDialog({
     document.addEventListener("keydown", handleKeyDown);
     confirmRef.current?.focus();
 
+    // Lock body scroll while the sheet is open (the sidebar drawer already
+    // locks it on mobile; this covers the topbar entry point too).
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+
     return () => {
       document.removeEventListener("keydown", handleKeyDown);
+      document.body.style.overflow = previousOverflow;
     };
   }, [open, signingOut, onCancel]);
 
   if (!open) return null;
 
-  return (
+  // Rendered through a portal on <body>: the sidebar drawer is transformed
+  // on mobile (translateX), which makes it the containing block for fixed
+  // descendants — without the portal the backdrop/sheet were sized to the
+  // 320px drawer and clipped off-screen instead of covering the viewport.
+  return createPortal(
     <div
       className="logout-dialog-backdrop"
       onClick={signingOut ? undefined : onCancel}
@@ -53,6 +64,16 @@ export default function LogoutDialog({
         className="logout-dialog"
         onClick={(e) => e.stopPropagation()}
       >
+        <span className="logout-dialog-handle" aria-hidden="true" />
+        <button
+          type="button"
+          className="logout-dialog-close"
+          onClick={onCancel}
+          disabled={signingOut}
+          aria-label={t("logout.cancel")}
+        >
+          <X size={18} />
+        </button>
         <div className="logout-dialog-content">
           <div className="logout-dialog-icon">
             <LogOut size={26} />
@@ -91,6 +112,7 @@ export default function LogoutDialog({
           </div>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
