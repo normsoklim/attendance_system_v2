@@ -9,6 +9,7 @@ import {
   getOrCreatePermanentCheckInCheckOutTokens,
   getTokenCategory,
 } from "@/server/modules/attendance/attendance-token.service";
+import { LUNCH_WINDOW_END_MINUTES } from "@/server/modules/attendance/utils/attendanceAction";
 
 function getPhnomPenhMinutes(date: Date = new Date()): number {
   const formatter = new Intl.DateTimeFormat("en-CA", {
@@ -42,7 +43,10 @@ function determineCurrentEvent(
 ): AttendanceEventType | null {
   const morningStart = parseTime(schedule.morningCheckInTime); // 08:00
   const lunchStart = parseTime(schedule.lunchCheckOutTime); // 12:00
-  const afternoonStart = parseTime(schedule.afternoonCheckInTime); // 13:00
+  // The lunch break always ends at 13:00, so the lunch check-out QR stays
+  // available for the whole 12:00-13:00 break regardless of the configured
+  // afternoonCheckInTime.
+  const afternoonStart = LUNCH_WINDOW_END_MINUTES; // 13:00
   const endOfDayStart = parseTime(schedule.endOfDayCheckOutTime); // 17:00
 
   // Morning check-in period: from start of day until lunch. This keeps the

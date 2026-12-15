@@ -29,6 +29,12 @@ const PENDING_CREATED_KEY = "ann-pending-attendance-created";
 const LAST_VERIFIED_LOCATION_KEY = "ann-last-verified-attendance-location";
 const GALLERY_SCAN_ENABLED = false;
 
+// The lunch break always ends at 13:00 (the fixed lunch end used by the
+// working-hour calculator), so a 12:00-13:00 check-out is a normal LUNCH_OUT
+// and 13:00-17:00 is the afternoon window. Mirrors LUNCH_WINDOW_END_MINUTES on
+// the server (src/server/modules/attendance/utils/attendanceAction.ts).
+const LUNCH_WINDOW_END_MINUTES = 13 * 60;
+
 // Server-side location validation returns this exact English message. The client
 // re-renders it through i18n so it follows the active language (see `att.outsideOfficeArea`).
 const OUTSIDE_OFFICE_AREA_MESSAGE =
@@ -385,27 +391,40 @@ export default function AttendancePage({
   // the current time window).
   const checkInComplete   = alreadyCheckedIn && hasAfternoonIn;
 
-  // Early check-out is offered once the employee has checked in, has not yet
-  // checked out, and it is still before the scheduled end-of-day time.
   const nowParts = phnomPenhTime24();
   const nowMinutes = Number(nowParts.hour) * 60 + Number(nowParts.minute);
   const [endHour, endMinute] = WORK_RULES.end.split(":").map(Number);
   const endOfDayStartMinutes = endHour * 60 + endMinute;
-  const canEarlyCheckout =
-    alreadyCheckedIn && !alreadyCheckedOut && nowMinutes < endOfDayStartMinutes;
-  // Early lunch check-out window: the morning block between the work start
-  // (08:00) and the lunch start (12:00). When a check-out is requested during
-  // this window (after check-in, before a lunch check-out is recorded) it means
-  // the employee wants to check out early for lunch.
   const [workStartHour, workStartMinute] = WORK_RULES.start.split(":").map(Number);
   const workStartMinutes = workStartHour * 60 + workStartMinute;
-  const earlyLunchWindowEndMinutes = 12 * 60;
+  const [lunchStartHour, lunchStartMinute] = WORK_RULES.lunch.split(":").map(Number);
+  const lunchStartMinutes = lunchStartHour * 60 + lunchStartMinute;
+
+  // Normal lunch check-out window: 12:00-13:00. A check-out tap here records a
+  // regular LUNCH_OUT (no reason needed) — this is the lunch break itself.
+  const isLunchWindow = nowMinutes >= lunchStartMinutes && nowMinutes < LUNCH_WINDOW_END_MINUTES;
+  const canLunchCheckout =
+    alreadyCheckedIn && !alreadyCheckedOut && !todayRecord?.lunchOut && isLunchWindow;
+
+  // Early lunch check-out: before the lunch break starts (08:00-12:00). The
+  // employee is leaving early for lunch, so a reason is required.
   const canEarlyLunchCheckout =
     alreadyCheckedIn &&
     !alreadyCheckedOut &&
     !todayRecord?.lunchOut &&
     nowMinutes >= workStartMinutes &&
-    nowMinutes < earlyLunchWindowEndMinutes;
+    nowMinutes < lunchStartMinutes;
+
+  // Early end-of-day check-out: after the lunch break and before the scheduled
+  // end time (13:00-17:00). Leaving for the day here requires a reason.
+  // The same applies inside the lunch break once the lunch check-out has
+  // already been recorded — the employee is leaving for the day, not for lunch.
+  const canEarlyCheckout =
+    alreadyCheckedIn &&
+    !alreadyCheckedOut &&
+    nowMinutes < endOfDayStartMinutes &&
+    (nowMinutes >= LUNCH_WINDOW_END_MINUTES ||
+      (isLunchWindow && !!todayRecord?.lunchOut));
 
   const selectedStaff = useMemo(
     () => snapshot.staff.find((s) => s.id === staffId),
@@ -503,13 +522,22 @@ export default function AttendancePage({
     const nowMinutes = Number(parts.hour) * 60 + Number(parts.minute);
     const [endHour, endMinute] = WORK_RULES.end.split(":").map(Number);
     const endOfDayStart = endHour * 60 + endMinute;
+    const [workStartH, workStartM] = WORK_RULES.start.split(":").map(Number);
+    const workStartMin = workStartH * 60 + workStartM;
+    const [lunchStartH, lunchStartM] = WORK_RULES.lunch.split(":").map(Number);
+    const lunchStartMin = lunchStartH * 60 + lunchStartM;
     const effectiveCategory = category ?? scanCategory;
 
     let eventAction: AttendanceAction | null = null;
     if (effectiveCategory === "check-out") {
       if (!alreadyCheckedIn) {
         eventAction = null;
-      } else if (nowMinutes < endOfDayStart && !todayRecord?.lunchOut) {
+      } else if (
+        nowMinutes >= lunchStartMin &&
+        nowMinutes < LUNCH_WINDOW_END_MINUTES &&
+        !todayRecord?.lunchOut
+      ) {
+        // 12:00-13:00 is the lunch break: a normal lunch check-out.
         eventAction = "lunchOut";
       } else if (!alreadyCheckedOut) {
         eventAction = "endOut";
@@ -523,16 +551,26 @@ export default function AttendancePage({
     // Early check-out via QR follows the same flow as the quick check-out: if
     // the employee scans the check-out QR before their scheduled time, ask for
     // a reason through the EarlyCheckoutModal (instead of the generic prompt).
+    // The 12:00-13:00 lunch break is NOT an early check-out — it records a
+    // normal LUNCH_OUT below.
     if (effectiveCategory === "check-out" && alreadyCheckedIn && !alreadyCheckedOut && !reason) {
-      const [workStartH, workStartM] = WORK_RULES.start.split(":").map(Number);
-      const workStartMin = workStartH * 60 + workStartM;
-      const earlyLunchEndMin = 12 * 60;
-      if (!todayRecord?.lunchOut && nowMinutes >= workStartMin && nowMinutes < earlyLunchEndMin) {
+      if (!todayRecord?.lunchOut && nowMinutes >= workStartMin && nowMinutes < lunchStartMin) {
+        // Before the lunch break: early lunch check-out.
         earlyCheckoutSourceRef.current = "qr";
         setEarlyLunchOpen(true);
         return;
       }
-      if (nowMinutes < endOfDayStart) {
+      // After the lunch break, before the end of the day: early check-out.
+      // Inside the lunch break this only applies once the lunch check-out has
+      // already been recorded (otherwise it is a normal LUNCH_OUT above).
+      const lunchAlreadyRecorded =
+        nowMinutes >= lunchStartMin &&
+        nowMinutes < LUNCH_WINDOW_END_MINUTES &&
+        !!todayRecord?.lunchOut;
+      if (
+        (nowMinutes >= LUNCH_WINDOW_END_MINUTES || lunchAlreadyRecorded) &&
+        nowMinutes < endOfDayStart
+      ) {
         earlyCheckoutSourceRef.current = "qr";
         setEarlyCheckoutOpen(true);
         return;
@@ -1500,11 +1538,14 @@ export default function AttendancePage({
             type="button"
             onClick={() => {
               // One button handles every check-out case based on the current time:
-              // - 08:00–11:00 (before lunch): early lunch check-out.
-              // - before the scheduled end time (5:00 PM): early check-out.
-              // - at/after it: a normal quick check-out.
+              // - 12:00–13:00 (lunch break): a normal lunch check-out.
+              // - 08:00–12:00 (before lunch): early lunch check-out (reason).
+              // - 13:00–17:00 (afternoon): early end-of-day check-out (reason).
+              // - at/after 17:00: a normal quick check-out.
               earlyCheckoutSourceRef.current = "quick";
-              if (canEarlyLunchCheckout) {
+              if (canLunchCheckout) {
+                handleQuickAttendance("check-out");
+              } else if (canEarlyLunchCheckout) {
                 setEarlyLunchOpen(true);
               } else if (canEarlyCheckout) {
                 setEarlyCheckoutOpen(true);
@@ -1886,14 +1927,16 @@ export default function AttendancePage({
       onRequestEarlyCheckout={() => {
         // Face check-out before the scheduled time: show the matching early
         // check-out dialog — early LUNCH for 08:00–12:00 (before a lunch
-        // check-out), otherwise the end-of-day early check-out.
+        // check-out), otherwise the end-of-day early check-out. The 12:00-13:00
+        // lunch break records a normal LUNCH_OUT, so it never reaches here.
         const parts = phnomPenhTime24();
         const nowMin = Number(parts.hour) * 60 + Number(parts.minute);
         const [startH, startM] = WORK_RULES.start.split(":").map(Number);
         const workStart = startH * 60 + startM;
-        const earlyLunchEnd = 12 * 60;
+        const [lunchH, lunchM] = WORK_RULES.lunch.split(":").map(Number);
+        const lunchStart = lunchH * 60 + lunchM;
         earlyCheckoutSourceRef.current = "FACE";
-        if (!todayRecord?.lunchOut && nowMin >= workStart && nowMin < earlyLunchEnd) {
+        if (!todayRecord?.lunchOut && nowMin >= workStart && nowMin < lunchStart) {
           setEarlyLunchOpen(true);
         } else {
           setEarlyCheckoutOpen(true);

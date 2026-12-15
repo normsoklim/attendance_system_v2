@@ -22,6 +22,7 @@ import { derivedAttendanceUpdate } from "@/server/modules/attendance/session-sta
 import { sendAttendanceAlert } from "@/server/integrations/notifications";
 import { validateOfficeLocation } from "@/server/modules/attendance/utils/office-location";
 import { getEventLateAfterMinutes } from "@/server/modules/attendance/utils/attendanceData";
+import { LUNCH_WINDOW_END_MINUTES } from "@/server/modules/attendance/utils/attendanceAction";
 import {
   formatPhnomPenhDate,
   formatPhnomPenhTime,
@@ -106,7 +107,7 @@ async function getActiveSchedule() {
       morningCheckInTime: "08:00",
       lateAfter: "08:15",
       lunchCheckOutTime: "12:00",
-      afternoonCheckInTime: "12:30",
+      afternoonCheckInTime: "13:00",
       endOfDayCheckOutTime: "17:00",
       absentDetectionTime: "09:00",
       workingDays: "1,2,3,4,5",
@@ -261,10 +262,15 @@ function isScanError(value: AttendanceEventType | ScanError): value is ScanError
  * Decide which event a scan should record based on real-time windows.
  *
  * Time windows (from company schedule):
- *   - 08:00-12:00  -> MORNING_IN
- *   - 12:00-12:30  -> LUNCH_OUT
- *   - 12:30-17:00  -> AFTERNOON_IN
+ *   - 07:00-12:00  -> MORNING_IN
+ *   - 12:00-13:00  -> LUNCH_OUT   (the whole lunch break)
+ *   - 13:00-17:00  -> AFTERNOON_IN
  *   - 17:00+       -> END_OF_DAY_OUT
+ *
+ * The lunch window always closes at 13:00 (the fixed lunch break end), so a
+ * 12:00-13:00 scan is a lunch check-out and a 13:00-17:00 scan is an afternoon
+ * check-in. Leaving for the day between 13:00 and 17:00 is handled by the
+ * early check-out flow, which requires a reason.
  *
  * Returns the event type to record, or a ScanError if the scan is invalid
  * (duplicate, wrong time, or missing required reason for late/early).
@@ -287,9 +293,10 @@ function determineEventForScan(
   // Morning check-in window opens at earlyCheckInStartTime (e.g. 07:00).
   // morningCheckInTime (08:00) remains the Early / On Time boundary.
   const earlyCheckInStart = timeToMinutes(schedule.earlyCheckInStartTime); // 07:00
-  const morningStart = timeToMinutes(schedule.morningCheckInTime); // 08:00
   const lunchStart = timeToMinutes(schedule.lunchCheckOutTime); // 12:00
-  const afternoonStart = timeToMinutes(schedule.afternoonCheckInTime); // 12:30
+  // The lunch break always ends at 13:00, so LUNCH_OUT closes and AFTERNOON_IN
+  // opens at 13:00 regardless of the configured afternoonCheckInTime.
+  const afternoonStart = LUNCH_WINDOW_END_MINUTES; // 13:00
   const endOfDayStart = timeToMinutes(schedule.endOfDayCheckOutTime); // 17:00
 
   // Determine the event whose time window currently contains the scan time.
@@ -329,6 +336,38 @@ function determineEventForScan(
       };
     }
   } else if (category === "check-out") {
+    // 13:00-17:00 is the afternoon check-in window, but an employee may still
+    // leave for the day early. A check-out QR scanned here records an early
+    // END_OF_DAY_OUT and requires a reason (the "permission" to leave early).
+    if (currentWindowEvent === AttendanceEventType.AFTERNOON_IN) {
+      if (recorded.has(AttendanceEventType.END_OF_DAY_OUT)) {
+        return {
+          success: false,
+          code: ScanErrorCode.DUPLICATE_SCAN,
+          message: `${getEventLabel(AttendanceEventType.END_OF_DAY_OUT)} has already been recorded today.`,
+        };
+      }
+      // An early check-out only makes sense for someone who is actually at
+      // work — a check-out QR cannot open the day on its own.
+      if (
+        !recorded.has(AttendanceEventType.MORNING_IN) &&
+        !recorded.has(AttendanceEventType.AFTERNOON_IN)
+      ) {
+        return {
+          success: false,
+          code: ScanErrorCode.TIME_POLICY_REJECTED,
+          message: "You must check in before you can check out.",
+        };
+      }
+      if (!reason) {
+        return {
+          success: false,
+          code: ScanErrorCode.TIME_POLICY_REJECTED,
+          message: "A reason is required to check out early.",
+        };
+      }
+      return AttendanceEventType.END_OF_DAY_OUT;
+    }
     if (
       currentWindowEvent !== AttendanceEventType.LUNCH_OUT &&
       currentWindowEvent !== AttendanceEventType.END_OF_DAY_OUT
@@ -692,7 +731,7 @@ export async function scanAttendance(
 
       const evaluation = evaluateAttendanceRecord(nextScans, scannedAt, {
         morningCloseMinutes: timeToMinutes(schedule.lunchCheckOutTime),
-        lunchCloseMinutes: timeToMinutes(schedule.afternoonCheckInTime),
+        lunchCloseMinutes: LUNCH_WINDOW_END_MINUTES,
         afternoonCloseMinutes: timeToMinutes(schedule.endOfDayCheckOutTime),
         absentDetectionMinutes: timeToMinutes(schedule.absentDetectionTime),
         lateAfterMinutes: timeToMinutes(schedule.lateAfter),

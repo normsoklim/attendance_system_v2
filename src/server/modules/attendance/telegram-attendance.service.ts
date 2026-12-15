@@ -30,6 +30,7 @@ import { derivedAttendanceUpdate } from "./session-status";
 import {
   ATTENDANCE_ACTION_LABELS,
   DEFAULT_ATTENDANCE_SCHEDULE,
+  LUNCH_WINDOW_END_MINUTES,
   type AttendanceScheduleTimes,
 } from "./utils/attendanceAction";
 import {
@@ -196,10 +197,11 @@ function determineTelegramEvent(
   // Morning check-in window opens at earlyCheckInStartTime (e.g. 07:00).
   // morningCheckInTime (08:00) remains the Early / On Time boundary.
   const earlyCheckInStart = timeToMinutes(schedule.earlyCheckInStartTime); // 07:00
-  const morningStart = timeToMinutes(schedule.morningCheckInTime); // 08:00
-  const lunchStart = timeToMinutes(schedule.lunchCheckOutTime);
-  const afternoonStart = timeToMinutes(schedule.afternoonCheckInTime);
-  const endOfDayStart = timeToMinutes(schedule.endOfDayCheckOutTime);
+  const lunchStart = timeToMinutes(schedule.lunchCheckOutTime); // 12:00
+  // The lunch break always ends at 13:00, so LUNCH_OUT closes and AFTERNOON_IN
+  // opens at 13:00 regardless of the configured afternoonCheckInTime.
+  const afternoonStart = LUNCH_WINDOW_END_MINUTES; // 13:00
+  const endOfDayStart = timeToMinutes(schedule.endOfDayCheckOutTime); // 17:00
 
   let currentWindowEvent: AttendanceEventType | null;
   if (scanMinutes >= earlyCheckInStart && scanMinutes < lunchStart) {
@@ -344,6 +346,20 @@ export async function recordTelegramAttendance(params: {
           );
 
           if (!action) {
+            // 13:00-17:00 is the afternoon check-in window, so a check-out tap
+            // here has no normal event to record. Leaving for the day early is
+            // handled by the early check-out flow (which requires a reason), so
+            // point the caller there instead of claiming they already checked out.
+            const isAfternoonWindow =
+              scanMinutes >= LUNCH_WINDOW_END_MINUTES &&
+              scanMinutes < timeToMinutes(schedule.endOfDayCheckOutTime);
+            if (intent === "check-out" && isAfternoonWindow) {
+              throw new TelegramAttendanceError(
+                TelegramAttendanceErrorCode.NO_ACTION,
+                "It is not the end of the day yet. To leave early, use the early check-out option and provide a reason.",
+              );
+            }
+
             throw new TelegramAttendanceError(
               TelegramAttendanceErrorCode.ALREADY_RECORDED,
               intent === "check-in"
@@ -411,7 +427,7 @@ export async function recordTelegramAttendance(params: {
             scannedAt,
             {
               morningCloseMinutes: timeToMinutes(schedule.lunchCheckOutTime),
-              lunchCloseMinutes: timeToMinutes(schedule.afternoonCheckInTime),
+              lunchCloseMinutes: LUNCH_WINDOW_END_MINUTES,
               afternoonCloseMinutes: timeToMinutes(schedule.endOfDayCheckOutTime),
               absentDetectionMinutes: timeToMinutes(schedule.absentDetectionTime),
               lateAfterMinutes: timeToMinutes(schedule.lateAfter),

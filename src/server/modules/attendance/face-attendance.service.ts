@@ -34,6 +34,7 @@ import {
   ATTENDANCE_ACTION_LABELS,
   DEFAULT_ATTENDANCE_SCHEDULE,
   getAttendanceAction,
+  LUNCH_WINDOW_END_MINUTES,
   type AttendanceScheduleTimes,
 } from "./utils/attendanceAction";
 import { getNextUpcomingEvent } from "./utils/attendanceSchedule";
@@ -600,7 +601,7 @@ export async function recordFaceAttendance(
             scannedAt,
             {
               morningCloseMinutes: timeToMinutes(schedule.lunchCheckOutTime),
-              lunchCloseMinutes: timeToMinutes(schedule.afternoonCheckInTime),
+              lunchCloseMinutes: LUNCH_WINDOW_END_MINUTES,
               afternoonCloseMinutes: timeToMinutes(schedule.endOfDayCheckOutTime),
               absentDetectionMinutes: timeToMinutes(schedule.absentDetectionTime),
               lateAfterMinutes: timeToMinutes(schedule.lateAfter),

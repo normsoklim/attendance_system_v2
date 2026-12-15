@@ -25,6 +25,7 @@ import { sendAttendanceAlert } from "@/server/integrations/notifications";
 import { calculateWorkingHoursFromEvents } from "./attendance-calculator";
 import { evaluateAttendanceRecord } from "./attendance-evaluation";
 import { derivedAttendanceUpdate } from "./session-status";
+import { LUNCH_WINDOW_END_MINUTES } from "./utils/attendanceAction";
 import {
   formatPhnomPenhDate,
   formatPhnomPenhTime,
@@ -129,7 +130,7 @@ async function getSchedule(): Promise<{
     return {
       endOfDayCheckOutTime: "17:00",
       lunchCheckOutTime: "12:00",
-      afternoonCheckInTime: "12:30",
+      afternoonCheckInTime: "13:00",
       absentDetectionTime: "09:00",
       lateAfter: "08:15",
       workingDays: "1,2,3,4,5",
@@ -344,7 +345,7 @@ export async function recordEarlyCheckout(
         };
         const evaluation = evaluateAttendanceRecord(nextScans, scannedAt, {
           morningCloseMinutes: timeToMinutes(schedule.lunchCheckOutTime),
-          lunchCloseMinutes: timeToMinutes(schedule.afternoonCheckInTime),
+          lunchCloseMinutes: LUNCH_WINDOW_END_MINUTES,
           afternoonCloseMinutes: timeToMinutes(schedule.endOfDayCheckOutTime),
           absentDetectionMinutes: timeToMinutes(schedule.absentDetectionTime),
           lateAfterMinutes: timeToMinutes(schedule.lateAfter),
@@ -418,7 +419,7 @@ export async function recordEarlyCheckout(
       };
       const evaluation = evaluateAttendanceRecord(nextScans, scannedAt, {
         morningCloseMinutes: timeToMinutes(schedule.lunchCheckOutTime),
-        lunchCloseMinutes: timeToMinutes(schedule.afternoonCheckInTime),
+        lunchCloseMinutes: LUNCH_WINDOW_END_MINUTES,
         afternoonCloseMinutes: timeToMinutes(schedule.endOfDayCheckOutTime),
         absentDetectionMinutes: timeToMinutes(schedule.absentDetectionTime),
         lateAfterMinutes: timeToMinutes(schedule.lateAfter),

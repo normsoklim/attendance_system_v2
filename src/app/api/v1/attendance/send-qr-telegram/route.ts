@@ -23,6 +23,7 @@ import {
   getOrCreatePermanentCheckInCheckOutTokens,
   getTokenCategory,
 } from "@/server/modules/attendance/attendance-token.service";
+import { LUNCH_WINDOW_END_MINUTES } from "@/server/modules/attendance/utils/attendanceAction";
 import { buildAttendanceScanUrl } from "@/features/attendance/utils/scan-url";
 import { formatPhnomPenhDate } from "@/server/modules/attendance/utils/phnomPenhTime";
 
@@ -90,7 +91,10 @@ function determineCurrentEvent(
 ): AttendanceEventType {
   const morningStart = parseTime(schedule.morningCheckInTime);
   const lunchStart = parseTime(schedule.lunchCheckOutTime);
-  const afternoonStart = parseTime(schedule.afternoonCheckInTime);
+  // The lunch break always ends at 13:00, so the lunch check-out QR stays
+  // available for the whole 12:00-13:00 break regardless of the configured
+  // afternoonCheckInTime.
+  const afternoonStart = LUNCH_WINDOW_END_MINUTES;
   const endOfDayStart = parseTime(schedule.endOfDayCheckOutTime);
 
   if (nowMinutes >= morningStart && nowMinutes < lunchStart) {

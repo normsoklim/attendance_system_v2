@@ -15,7 +15,10 @@
 
 import { AttendanceEventType, WorkSchedule } from "@prisma/client";
 import { getPhnomPenhMinutes, timeToMinutes } from "./phnomPenhTime";
-import type { AttendanceScheduleTimes } from "./attendanceAction";
+import {
+  LUNCH_WINDOW_END_MINUTES,
+  type AttendanceScheduleTimes,
+} from "./attendanceAction";
 
 /** Ordered sequence of all attendance events in a day. */
 export const EVENT_SEQUENCE: AttendanceEventType[] = [
@@ -73,9 +76,10 @@ export function getEventWindow(
   schedule: AttendanceScheduleTimes
 ): { start: number; end: number } {
   const earlyCheckInStart = timeToMinutes(schedule.earlyCheckInStartTime);
-  const morningStart = timeToMinutes(schedule.morningCheckInTime);
   const lunchStart = timeToMinutes(schedule.lunchCheckOutTime);
-  const afternoonStart = timeToMinutes(schedule.afternoonCheckInTime);
+  // The lunch break always ends at 13:00, so LUNCH_OUT closes and AFTERNOON_IN
+  // opens at 13:00 regardless of the configured afternoonCheckInTime.
+  const afternoonStart = LUNCH_WINDOW_END_MINUTES;
   const endOfDayStart = timeToMinutes(schedule.endOfDayCheckOutTime);
 
   switch (eventType) {

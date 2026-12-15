@@ -54,6 +54,7 @@ import { derivedAttendanceUpdate } from "./session-status";
 import {
   ATTENDANCE_ACTION_LABELS,
   DEFAULT_ATTENDANCE_SCHEDULE,
+  LUNCH_WINDOW_END_MINUTES,
   type AttendanceScheduleTimes,
 } from "./utils/attendanceAction";
 import { EVENT_LABELS } from "./utils/attendanceSchedule";
@@ -108,7 +109,7 @@ function evaluateRecord(
   workDate: Date,
 ): AttendanceEvaluation {
   return evaluateAttendanceRecord(record, now, {
-    lunchCloseMinutes: timeToMinutes(schedule.afternoonCheckInTime),
+    lunchCloseMinutes: LUNCH_WINDOW_END_MINUTES,
     afternoonCloseMinutes: timeToMinutes(schedule.endOfDayCheckOutTime),
     autoCheckoutAtMinutes: timeToMinutes(getAutoCheckoutAtTime()),
     autoCheckoutTimeMinutes: timeToMinutes(schedule.endOfDayCheckOutTime),

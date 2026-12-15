@@ -33,6 +33,7 @@ import {
   type AttendanceScheduleTimes,
   DEFAULT_ATTENDANCE_SCHEDULE,
   getAttendanceAction,
+  LUNCH_WINDOW_END_MINUTES,
 } from "./utils/attendanceAction";
 import {
   computeEventStatuses,
@@ -504,7 +505,7 @@ export async function recordMobileAttendance(
             scannedAt,
             {
               morningCloseMinutes: timeToMinutes(schedule.lunchCheckOutTime),
-              lunchCloseMinutes: timeToMinutes(schedule.afternoonCheckInTime),
+              lunchCloseMinutes: LUNCH_WINDOW_END_MINUTES,
               afternoonCloseMinutes: timeToMinutes(schedule.endOfDayCheckOutTime),
               absentDetectionMinutes: timeToMinutes(schedule.absentDetectionTime),
               lateAfterMinutes: timeToMinutes(schedule.lateAfter),

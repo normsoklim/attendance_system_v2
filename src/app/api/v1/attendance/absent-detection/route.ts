@@ -10,6 +10,7 @@ import { sendAttendanceAlert } from "@/server/integrations/notifications";
 import { isKhmerNonWorkingHoliday } from "@/server/modules/attendance/utils/attendanceData";
 import { evaluateAttendanceRecord } from "@/server/modules/attendance/attendance-evaluation";
 import { derivedAttendanceUpdate } from "@/server/modules/attendance/session-status";
+import { LUNCH_WINDOW_END_MINUTES } from "@/server/modules/attendance/utils/attendanceAction";
 
 export const dynamic = "force-dynamic";
 
@@ -170,7 +171,7 @@ export async function GET(request: Request) {
             };
             const evaluation = evaluateAttendanceRecord(scans, new Date(), {
               morningCloseMinutes: timeToMinutes(schedule.lunchCheckOutTime),
-              lunchCloseMinutes: timeToMinutes(schedule.afternoonCheckInTime),
+              lunchCloseMinutes: LUNCH_WINDOW_END_MINUTES,
               afternoonCloseMinutes: timeToMinutes(schedule.endOfDayCheckOutTime),
               absentDetectionMinutes: timeToMinutes(schedule.absentDetectionTime),
               lateAfterMinutes: timeToMinutes(schedule.lateAfter),
@@ -198,7 +199,7 @@ export async function GET(request: Request) {
           };
           const evaluation = evaluateAttendanceRecord(scans, new Date(), {
             morningCloseMinutes: timeToMinutes(schedule.lunchCheckOutTime),
-            lunchCloseMinutes: timeToMinutes(schedule.afternoonCheckInTime),
+            lunchCloseMinutes: LUNCH_WINDOW_END_MINUTES,
             afternoonCloseMinutes: timeToMinutes(schedule.endOfDayCheckOutTime),
             absentDetectionMinutes: timeToMinutes(schedule.absentDetectionTime),
             lateAfterMinutes: timeToMinutes(schedule.lateAfter),
@@ -247,7 +248,7 @@ export async function GET(request: Request) {
       };
       const absentEvaluation = evaluateAttendanceRecord(absentScans, new Date(), {
         morningCloseMinutes: timeToMinutes(schedule.lunchCheckOutTime),
-        lunchCloseMinutes: timeToMinutes(schedule.afternoonCheckInTime),
+        lunchCloseMinutes: LUNCH_WINDOW_END_MINUTES,
         afternoonCloseMinutes: timeToMinutes(schedule.endOfDayCheckOutTime),
         absentDetectionMinutes: timeToMinutes(schedule.absentDetectionTime),
         lateAfterMinutes: timeToMinutes(schedule.lateAfter),

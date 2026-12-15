@@ -6,9 +6,15 @@
 // configured daily schedule:
 //
 //   morningCheckInTime  -> MORNING_IN      (08:00 - before lunch)
-//   lunchCheckOutTime   -> LUNCH_OUT       (12:00 - before afternoon)
-//   afternoonCheckInTime-> AFTERNOON_IN    (12:30 - before end of day)
+//   lunchCheckOutTime   -> LUNCH_OUT       (12:00 - 13:00 lunch break)
+//   LUNCH_WINDOW_END    -> AFTERNOON_IN    (13:00 - before end of day)
 //   endOfDayCheckOutTime-> END_OF_DAY_OUT  (17:00 onwards)
+//
+// The lunch check-out window always closes at 13:00 (the fixed lunch break
+// end used by the working-hour calculator), so a 12:00-13:00 scan records a
+// LUNCH_OUT and a 13:00-17:00 scan records an AFTERNOON_IN. Leaving for the
+// day between 13:00 and 17:00 goes through the early check-out flow, which
+// requires a reason.
 //
 // Before the morning start time no action is available (too early).
 
@@ -30,9 +36,20 @@ export const DEFAULT_ATTENDANCE_SCHEDULE: AttendanceScheduleTimes = {
   earlyCheckInStartTime: "07:00",
   morningCheckInTime: "08:00",
   lunchCheckOutTime: "12:00",
-  afternoonCheckInTime: "12:30",
+  afternoonCheckInTime: "13:00",
   endOfDayCheckOutTime: "17:00",
 };
+
+/**
+ * The lunch check-out window always closes at 13:00.
+ *
+ * This is the fixed lunch break end used by the working-hour calculator
+ * (12:00-13:00 is never counted as worked time), so the LUNCH_OUT window is
+ * [lunchCheckOutTime, 13:00) and the AFTERNOON_IN window is [13:00, endOfDay).
+ * It intentionally does not follow `afternoonCheckInTime`, which is only used
+ * for lateness/display purposes.
+ */
+export const LUNCH_WINDOW_END_MINUTES = 13 * 60;
 
 /** Human-readable labels for each attendance action. */
 export const ATTENDANCE_ACTION_LABELS: Record<AttendanceEventType, string> = {
@@ -59,9 +76,8 @@ export function getAttendanceAction(
   const minutes = getPhnomPenhMinutes(date);
 
   const earlyCheckInStart = timeToMinutes(schedule.earlyCheckInStartTime);
-  const morningStart = timeToMinutes(schedule.morningCheckInTime);
   const lunchStart = timeToMinutes(schedule.lunchCheckOutTime);
-  const afternoonStart = timeToMinutes(schedule.afternoonCheckInTime);
+  const afternoonStart = LUNCH_WINDOW_END_MINUTES;
   const endOfDayStart = timeToMinutes(schedule.endOfDayCheckOutTime);
 
   // Afternoon shift: only afternoon check-in and end-of-day check-out apply.
@@ -75,6 +91,7 @@ export function getAttendanceAction(
   // Check-ins before morningCheckInTime (08:00) are "Early Checking".
   if (minutes < earlyCheckInStart) return null;
   if (minutes < lunchStart) return AttendanceEventType.MORNING_IN;
+  // Lunch check-out is allowed for the whole 12:00-13:00 lunch break.
   if (minutes < afternoonStart) return AttendanceEventType.LUNCH_OUT;
   if (minutes < endOfDayStart) return AttendanceEventType.AFTERNOON_IN;
   return AttendanceEventType.END_OF_DAY_OUT;

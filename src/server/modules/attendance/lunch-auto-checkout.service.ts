@@ -8,7 +8,7 @@
 //     records 12:00 (the scheduled lunch check-out time).
 //
 // Why 14:00 and not 12:00:
-//   The lunch window closes at 12:30 (afternoon check-in opens), but the
+//   The lunch window closes at 13:00 (afternoon check-in opens), but the
 //   employee may still be at lunch. Waiting until 14:00 gives a full hour of
 //   grace after the afternoon session has started, so a late manual lunch scan
 //   is never overwritten by the automatic one.
@@ -37,6 +37,7 @@ import { evaluateAttendanceRecord } from "./attendance-evaluation";
 import { derivedAttendanceUpdate } from "./session-status";
 import {
   DEFAULT_ATTENDANCE_SCHEDULE,
+  LUNCH_WINDOW_END_MINUTES,
   type AttendanceScheduleTimes,
 } from "./utils/attendanceAction";
 import { EVENT_LABELS } from "./utils/attendanceSchedule";
@@ -379,7 +380,7 @@ export async function runLunchAutoCheckout(): Promise<LunchAutoCheckoutSummary> 
           },
           now,
           {
-            lunchCloseMinutes: timeToMinutes(schedule.afternoonCheckInTime),
+            lunchCloseMinutes: LUNCH_WINDOW_END_MINUTES,
             afternoonCloseMinutes: timeToMinutes(schedule.endOfDayCheckOutTime),
             workSchedule: current.workSchedule,
             workDate,
