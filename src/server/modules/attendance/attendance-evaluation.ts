@@ -166,11 +166,15 @@ export function evaluateAttendance(
 
   // Lunch (Rule 2): NOT_ELIGIBLE without a morning check-in — a missing
   // morning scan must never fabricate (or require) a lunch check-out.
+  //
+  // A recorded lunch check-out always wins over eligibility: an early lunch
+  // check-out (with a reason) may legitimately exist without a morning scan,
+  // and the session must then read PRESENT rather than NOT_ELIGIBLE.
   const lunchEligible = afternoonShift ? false : !!morningCheckIn;
-  const lunchStatus: SessionStatus = !lunchEligible
-    ? "NOT_ELIGIBLE"
-    : lunchCheckOut
-      ? "PRESENT"
+  const lunchStatus: SessionStatus = lunchCheckOut
+    ? "PRESENT"
+    : !lunchEligible
+      ? "NOT_ELIGIBLE"
       : nowMinutes >= lunchClose
         ? "MISSED"
         : "PENDING";
@@ -185,11 +189,17 @@ export function evaluateAttendance(
 
   // End of day (Rules 4 & 5): NOT_ELIGIBLE without an afternoon check-in;
   // PENDING between 17:00 and 20:00; AUTO_CHECKOUT_REQUIRED from 20:00.
+  //
+  // As with lunch, a recorded end-of-day check-out always wins: an early
+  // end-of-day check-out (with a reason) may exist without an afternoon scan,
+  // and the session must then read COMPLETED rather than NOT_ELIGIBLE.
+  // `shouldAutoCheckout` below still requires the afternoon check-in, so the
+  // automatic job is unaffected.
   const endOfDayEligible = !!afternoonCheckIn;
-  const endOfDayStatus: SessionStatus = !endOfDayEligible
-    ? "NOT_ELIGIBLE"
-    : endOfDayCheckOut
-      ? "COMPLETED"
+  const endOfDayStatus: SessionStatus = endOfDayCheckOut
+    ? "COMPLETED"
+    : !endOfDayEligible
+      ? "NOT_ELIGIBLE"
       : nowMinutes >= autoCheckoutAt
         ? "AUTO_CHECKOUT_REQUIRED"
         : "PENDING";

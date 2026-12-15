@@ -347,18 +347,10 @@ function determineEventForScan(
           message: `${getEventLabel(AttendanceEventType.END_OF_DAY_OUT)} has already been recorded today.`,
         };
       }
-      // An early check-out only makes sense for someone who is actually at
-      // work — a check-out QR cannot open the day on its own.
-      if (
-        !recorded.has(AttendanceEventType.MORNING_IN) &&
-        !recorded.has(AttendanceEventType.AFTERNOON_IN)
-      ) {
-        return {
-          success: false,
-          code: ScanErrorCode.TIME_POLICY_REJECTED,
-          message: "You must check in before you can check out.",
-        };
-      }
+      // A missing earlier check-in must NOT block an early check-out. The
+      // employee may have started the day on another device, or the record may
+      // simply not exist yet — the reason is what authorizes leaving early, so
+      // only the reason is required here.
       if (!reason) {
         return {
           success: false,

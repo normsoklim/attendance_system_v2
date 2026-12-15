@@ -408,8 +408,15 @@ export default function AttendancePage({
 
   // Early lunch check-out: before the lunch break starts (08:00-12:00). The
   // employee is leaving early for lunch, so a reason is required.
+  //
+  // These early check-out windows are decided by the CLOCK ONLY — they must not
+  // depend on `alreadyCheckedIn`. The dashboard record can be missing or stale
+  // (no snapshot yet, a failed lookup, a record created by another device), and
+  // gating on it silently fell through to the normal quick check-out, which the
+  // server rejects with "It is not the end of the day yet...". Opening the
+  // reason dialog unconditionally lets the server record the check-out (it
+  // creates the attendance row on demand) instead of blocking the employee.
   const canEarlyLunchCheckout =
-    alreadyCheckedIn &&
     !alreadyCheckedOut &&
     !todayRecord?.lunchOut &&
     nowMinutes >= workStartMinutes &&
@@ -420,7 +427,6 @@ export default function AttendancePage({
   // The same applies inside the lunch break once the lunch check-out has
   // already been recorded — the employee is leaving for the day, not for lunch.
   const canEarlyCheckout =
-    alreadyCheckedIn &&
     !alreadyCheckedOut &&
     nowMinutes < endOfDayStartMinutes &&
     (nowMinutes >= LUNCH_WINDOW_END_MINUTES ||
@@ -553,7 +559,12 @@ export default function AttendancePage({
     // a reason through the EarlyCheckoutModal (instead of the generic prompt).
     // The 12:00-13:00 lunch break is NOT an early check-out — it records a
     // normal LUNCH_OUT below.
-    if (effectiveCategory === "check-out" && alreadyCheckedIn && !alreadyCheckedOut && !reason) {
+    //
+    // The window is decided by the CLOCK ONLY (not by `alreadyCheckedIn`): a
+    // missing/stale dashboard record must not silently fall through to the
+    // normal scan, which the server rejects with "It is not the end of the day
+    // yet...". The server still enforces the prior check-in requirement.
+    if (effectiveCategory === "check-out" && !alreadyCheckedOut && !reason) {
       if (!todayRecord?.lunchOut && nowMinutes >= workStartMin && nowMinutes < lunchStartMin) {
         // Before the lunch break: early lunch check-out.
         earlyCheckoutSourceRef.current = "qr";
@@ -1542,12 +1553,18 @@ export default function AttendancePage({
               // - 08:00–12:00 (before lunch): early lunch check-out (reason).
               // - 13:00–17:00 (afternoon): early end-of-day check-out (reason).
               // - at/after 17:00: a normal quick check-out.
+              //
+              // Any remaining pre-17:00 case (e.g. the lunch window without a
+              // prior check-in) still opens the reason dialog instead of being
+              // blocked, so the employee is never stopped from checking out.
               earlyCheckoutSourceRef.current = "quick";
               if (canLunchCheckout) {
                 handleQuickAttendance("check-out");
               } else if (canEarlyLunchCheckout) {
                 setEarlyLunchOpen(true);
               } else if (canEarlyCheckout) {
+                setEarlyCheckoutOpen(true);
+              } else if (nowMinutes < endOfDayStartMinutes) {
                 setEarlyCheckoutOpen(true);
               } else {
                 handleQuickAttendance("check-out");

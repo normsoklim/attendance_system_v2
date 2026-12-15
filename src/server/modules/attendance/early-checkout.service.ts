@@ -4,9 +4,13 @@
 // The normal four-scan flow records LUNCH_OUT only from the configured lunch
 // time (e.g. 12:00) and END_OF_DAY_OUT only from the configured end-of-day time
 // (e.g. 17:00). This service lets an employee record an EARLY check-out before
-// those times, provided they have already checked in and have not yet recorded
-// the corresponding event. A reason is REQUIRED and stored on the attendance
-// record (`Attendance.note`) so managers can review why the employee left early.
+// those times, as long as they have not yet recorded the corresponding event.
+// A reason is REQUIRED and stored on the attendance record (`Attendance.note`)
+// so managers can review why the employee left early.
+//
+// A missing attendance row never blocks the check-out: the record is created on
+// demand, so an employee whose day was started on another device (or whose
+// dashboard snapshot is stale) can still check out with a reason.
 //
 // Two sessions are supported:
 //   - "end-of-day" (default): records an early END_OF_DAY_OUT before end of day.
@@ -176,16 +180,16 @@ function isWorkingDay(workingDays: string, workDate: Date): boolean {
  * Record an early check-out for the employee.
  *
  * Eligibility (end-of-day session):
- *   - the employee has already checked in today (morningIn present),
  *   - they have NOT already checked out (no endOut / END_OF_DAY_OUT event),
  *   - the current Phnom Penh time is BEFORE the end-of-day check-out time.
  *
  * Eligibility (lunch session):
- *   - the employee has already checked in today (morningIn present),
  *   - they have NOT already recorded a lunch check-out (no lunchOut / LUNCH_OUT),
  *   - the current Phnom Penh time is BEFORE the lunch check-out time.
  *
- * A non-empty reason is mandatory and stored on the attendance record.
+ * A non-empty reason is mandatory and stored on the attendance record. The
+ * attendance row is created on demand when it does not exist yet, so a prior
+ * check-in is not required to check out.
  */
 export async function recordEarlyCheckout(
   input: EarlyCheckoutInput,
@@ -297,16 +301,25 @@ export async function recordEarlyCheckout(
       });
 
       if (session === "lunch") {
-        if (!attendance || !attendance.morningIn) {
-          throw new EarlyCheckoutError(
-            EarlyCheckoutErrorCode.NOT_CHECKED_IN,
-            "You must check in before you can check out for lunch.",
-          );
-        }
+        // An early check-out must never be blocked by a missing attendance row.
+        // The dashboard snapshot can be absent (no record yet, a failed lookup,
+        // or a day started on another device), so create the record on demand
+        // instead of rejecting the employee. The reason is still mandatory and
+        // is stored on the record for manager review.
+        const record =
+          attendance ??
+          (await tx.attendance.create({
+            data: {
+              userId: employeeId,
+              workDate,
+              status: AttendanceStatus.INCOMPLETE,
+            },
+            include: { events: true },
+          }));
 
         const alreadyRecorded =
-          !!attendance.lunchOut ||
-          attendance.events.some(
+          !!record.lunchOut ||
+          record.events.some(
             (event) => event.eventType === AttendanceEventType.LUNCH_OUT,
           );
 
@@ -321,7 +334,7 @@ export async function recordEarlyCheckout(
         // face-recognition flow all keep working.
         const event = await tx.attendanceEvent.create({
           data: {
-            attendanceId: attendance.id,
+            attendanceId: record.id,
             eventType: AttendanceEventType.LUNCH_OUT,
             scannedAt,
             method,
@@ -329,7 +342,7 @@ export async function recordEarlyCheckout(
         });
 
         const working = calculateWorkingHoursFromEvents({
-          morningIn: attendance.morningIn,
+          morningIn: record.morningIn,
           lunchOut: scannedAt,
           afternoonIn: null,
           endOut: null,
@@ -338,10 +351,10 @@ export async function recordEarlyCheckout(
         // Keep the derived session statuses and 8-hour columns in sync with the
         // timestamps this early check-out just wrote.
         const nextScans = {
-          morningIn: attendance.morningIn,
+          morningIn: record.morningIn,
           lunchOut: scannedAt,
-          afternoonIn: attendance.afternoonIn,
-          endOut: attendance.endOut,
+          afternoonIn: record.afternoonIn,
+          endOut: record.endOut,
         };
         const evaluation = evaluateAttendanceRecord(nextScans, scannedAt, {
           morningCloseMinutes: timeToMinutes(schedule.lunchCheckOutTime),
@@ -353,7 +366,7 @@ export async function recordEarlyCheckout(
         });
 
         const updated = await tx.attendance.update({
-          where: { id: attendance.id },
+          where: { id: record.id },
           data: {
             lunchOut: scannedAt,
             note: reason,
@@ -370,16 +383,22 @@ export async function recordEarlyCheckout(
       }
 
       // end-of-day session
-      if (!attendance || !attendance.morningIn) {
-        throw new EarlyCheckoutError(
-          EarlyCheckoutErrorCode.NOT_CHECKED_IN,
-          "You must check in before you can check out early.",
-        );
-      }
+      // Same rule as the lunch session: never block the employee because the
+      // attendance row is missing. Create it on demand and record the check-out.
+      const record =
+        attendance ??
+        (await tx.attendance.create({
+          data: {
+            userId: employeeId,
+            workDate,
+            status: AttendanceStatus.INCOMPLETE,
+          },
+          include: { events: true },
+        }));
 
       const alreadyRecorded =
-        !!attendance.endOut ||
-        attendance.events.some(
+        !!record.endOut ||
+        record.events.some(
           (event) => event.eventType === AttendanceEventType.END_OF_DAY_OUT,
         );
 
@@ -395,7 +414,7 @@ export async function recordEarlyCheckout(
       // self-service early check-out, so the method stays at its default (QUICK).
       const event = await tx.attendanceEvent.create({
         data: {
-          attendanceId: attendance.id,
+          attendanceId: record.id,
           eventType: AttendanceEventType.END_OF_DAY_OUT,
           scannedAt,
           method,
@@ -403,18 +422,18 @@ export async function recordEarlyCheckout(
       });
 
       const working = calculateWorkingHoursFromEvents({
-        morningIn: attendance.morningIn,
-        lunchOut: attendance.lunchOut,
-        afternoonIn: attendance.afternoonIn,
+        morningIn: record.morningIn,
+        lunchOut: record.lunchOut,
+        afternoonIn: record.afternoonIn,
         endOut: scannedAt,
       });
 
       // Keep the derived session statuses and 8-hour columns in sync with the
       // timestamps this early check-out just wrote.
       const nextScans = {
-        morningIn: attendance.morningIn,
-        lunchOut: attendance.lunchOut,
-        afternoonIn: attendance.afternoonIn,
+        morningIn: record.morningIn,
+        lunchOut: record.lunchOut,
+        afternoonIn: record.afternoonIn,
         endOut: scannedAt,
       };
       const evaluation = evaluateAttendanceRecord(nextScans, scannedAt, {
@@ -427,7 +446,7 @@ export async function recordEarlyCheckout(
       });
 
       const updated = await tx.attendance.update({
-        where: { id: attendance.id },
+        where: { id: record.id },
         data: {
           endOut: scannedAt,
           status: AttendanceStatus.EARLY_LEAVE,
