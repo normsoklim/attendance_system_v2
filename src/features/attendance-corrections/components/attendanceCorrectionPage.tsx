@@ -43,6 +43,9 @@ function formatRecordedTime(value?: string) {
 //   Afternoon= min(EndOut,   17:00) - max(AfternoonIn, 13:00)
 // Lunch (12:00-13:00) is always excluded. Mirrors calculateWorkingHours so the
 // preview matches the value the server computes on approval.
+//
+// A HALF DAY (exactly one complete session, e.g. 08:00-12:00 or 13:00-17:00)
+// is a legitimate 4-hour day: it is countable and its requirement is 4h.
 function calcCorrectionWorkMinutes(
   morningIn: string,
   lunchOut: string,
@@ -53,6 +56,8 @@ function calcCorrectionWorkMinutes(
   const LUNCH_START = 12 * 60;
   const AFTERNOON_START = 13 * 60;
   const DAY_END = 17 * 60;
+  const REQUIRED_WORK_MINUTES = 8 * 60;
+  const HALF_DAY_WORK_MINUTES = 4 * 60;
   const toMin = (value: string) => {
     if (!value) return null;
     const match = value.match(/(\d{1,2}):(\d{2})/);
@@ -69,12 +74,24 @@ function calcCorrectionWorkMinutes(
   const eo = toMin(endOut);
   // Required scans for a complete day (lunch check-out is auto-filled to 12:00).
   const isComplete = mi !== null && ai !== null && eo !== null;
+  // Half day: exactly one session has a complete in/out pair and the other
+  // session has no times at all. A session that started but never finished is
+  // neither complete nor absent, so it is not a half day.
+  const morningSessionComplete = mi !== null && loRaw !== null;
+  const afternoonSessionComplete = ai !== null && eo !== null;
+  const morningSessionStarted = mi !== null || loRaw !== null;
+  const afternoonSessionStarted = ai !== null || eo !== null;
+  const isHalfDay =
+    (morningSessionComplete && !afternoonSessionStarted) ||
+    (afternoonSessionComplete && !morningSessionStarted);
+  const isCountable = isComplete || isHalfDay;
+  const requiredWorkMinutes = isHalfDay ? HALF_DAY_WORK_MINUTES : REQUIRED_WORK_MINUTES;
   let morning = 0;
   let afternoon = 0;
   if (mi !== null) morning = Math.max(0, Math.min(lo, LUNCH_START) - Math.max(mi, MORNING_START));
   if (ai !== null && eo !== null) afternoon = Math.max(0, Math.min(eo, DAY_END) - Math.max(ai, AFTERNOON_START));
-  const totalMinutes = isComplete ? morning + afternoon : 0;
-  return { totalMinutes, isComplete };
+  const totalMinutes = isCountable ? morning + afternoon : 0;
+  return { totalMinutes, isComplete, isHalfDay, isCountable, requiredWorkMinutes };
 }
 
 function formatMinutesHm(minutes: number) {
@@ -750,7 +767,7 @@ export default function AttendanceCorrectionPage({
             <div className="corr-workhours" aria-live="polite">
               <span className="corr-workhours-icon" aria-hidden="true"><Timer size={16} /></span>
               <span className="corr-workhours-label">{t("corr.workingHours")}</span>
-              {correctionWork.isComplete ? (
+              {correctionWork.isCountable ? (
                 <strong className="corr-workhours-value">
                   {formatMinutesHm(correctionWork.totalMinutes)}
                 </strong>

@@ -12,6 +12,8 @@
 //   - The lunch break is a fixed 12:00-13:00 hour and is never counted
 //   - Morning/afternoon scans are clamped to the 08:00-12:00 / 13:00-17:00 windows
 //   - A full 08:00-12:00 + 13:00-17:00 day equals exactly 8 hours
+//   - A HALF DAY (exactly one complete session, e.g. 08:00-12:00 or 13:00-17:00)
+//     is a legitimate 4-hour day: it is countable and its requirement is 4h
 //   - Detect incomplete attendance (missing scans)
 //   - Avoid negative working hours
 //   - Recalculate when an authorized Admin corrects attendance
@@ -23,6 +25,12 @@ export const WORK_RULES = {
   end: "17:00",
   lateAt: "08:01",
 } as const;
+
+/** The full-day requirement, in minutes. */
+export const REQUIRED_WORK_MINUTES = 8 * 60; // 480
+
+/** The half-day (single session) requirement, in minutes. */
+export const HALF_DAY_WORK_MINUTES = 4 * 60; // 240
 
 // Fixed daily schedule boundaries (minutes from midnight, Asia/Phnom_Penh).
 const MORNING_START = 8 * 60; // 08:00
@@ -61,6 +69,15 @@ export interface WorkingHoursResult {
   lunchBreakMinutes: number;
   /** Whether attendance is complete (all four scans present) */
   isComplete: boolean;
+  /** Whether the day is a legitimate half day (exactly one complete session) */
+  isHalfDay: boolean;
+  /**
+   * Whether the day counts as worked — a full day OR a half day. Use this for
+   * display/aggregation gates so a 4-hour half day is not shown as "—".
+   */
+  isCountable: boolean;
+  /** The requirement applied to this day: 480 for a full day, 240 for a half day. */
+  requiredWorkMinutes: number;
   /** Missing scan fields */
   missingScans: string[];
   /** Whether any calculated value would be negative (invalid) */
@@ -92,6 +109,22 @@ export function calculateWorkingHours(record: AttendanceRecord): WorkingHoursRes
 
   const isComplete = missingScans.length === 0;
 
+  // Half day: exactly one session has a complete in/out pair and the other
+  // session has no scans at all (e.g. 08:00-12:00 only, or 13:00-17:00 only).
+  // A session that started but never finished (checked in, no check-out yet)
+  // is neither complete nor absent, so it must not be mistaken for a half day.
+  const morningSessionComplete = morningIn !== null && lunchOutRaw !== null;
+  const afternoonSessionComplete = afternoonIn !== null && endOut !== null;
+  const morningSessionStarted = morningIn !== null || lunchOutRaw !== null;
+  const afternoonSessionStarted = afternoonIn !== null || endOut !== null;
+  const isHalfDay =
+    (morningSessionComplete && !afternoonSessionStarted) ||
+    (afternoonSessionComplete && !morningSessionStarted);
+  const isCountable = isComplete || isHalfDay;
+  const requiredWorkMinutes = isHalfDay
+    ? HALF_DAY_WORK_MINUTES
+    : REQUIRED_WORK_MINUTES;
+
   let morningHours = 0;
   let afternoonHours = 0;
   let lunchBreakMinutes = 0;
@@ -118,11 +151,12 @@ export function calculateWorkingHours(record: AttendanceRecord): WorkingHoursRes
     lunchBreakMinutes = LUNCH_BREAK_MINUTES;
   }
 
-  // Never count working hours unless the required scans are present. A missing
-  // morning check-in, afternoon check-in, or end-of-day check-out means the day
-  // is incomplete and must not contribute any worked time. (A missing lunch
-  // check-out is auto-filled to 12:00 above, so it does not block counting.)
-  if (!isComplete) {
+  // Never count working hours unless the day is countable. A full day needs all
+  // four scans; a half day needs exactly one complete session. Anything else
+  // (e.g. checked in but never checked out) must not contribute worked time.
+  // A missing lunch check-out is auto-filled to 12:00 above, so it never blocks
+  // counting.
+  if (!isCountable) {
     morningHours = 0;
     afternoonHours = 0;
     lunchBreakMinutes = 0;
@@ -132,7 +166,9 @@ export function calculateWorkingHours(record: AttendanceRecord): WorkingHoursRes
   const totalHours = totalMinutes / 60;
 
   let message = "";
-  if (!isComplete) {
+  if (isHalfDay) {
+    message = `Half day: ${totalHours.toFixed(2)} hours worked (${totalMinutes} minutes).`;
+  } else if (!isComplete) {
     message = `Incomplete attendance: missing ${missingScans.join(", ")}.`;
   } else if (hasNegative) {
     message = "Invalid time sequence detected. Please review attendance records.";
@@ -149,6 +185,9 @@ export function calculateWorkingHours(record: AttendanceRecord): WorkingHoursRes
     afternoonHours,
     lunchBreakMinutes,
     isComplete,
+    isHalfDay,
+    isCountable,
+    requiredWorkMinutes,
     missingScans,
     hasNegative,
     message,

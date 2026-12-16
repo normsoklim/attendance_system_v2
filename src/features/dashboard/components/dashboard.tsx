@@ -417,7 +417,7 @@ function StaffDetailPanel({
                 {formatTime(day.record?.endOut || day.record?.checkOut)}
               </span>
               <span className="dashboard-period-day-hours">
-                {day.workingHours && day.workingHours.isComplete
+                {day.workingHours && day.workingHours.isCountable
                   ? formatWorkingHours(day.workingHours.totalMinutes)
                   : "—"}
               </span>
@@ -456,7 +456,7 @@ function StaffDetailPanel({
         <div className="dashboard-expand-item">
           <span className="dashboard-expand-label">{t("dash.workingHours")}</span>
           <span className="dashboard-expand-value">
-            {workingHours && workingHours.isComplete
+            {workingHours && workingHours.isCountable
               ? formatWorkingHours(workingHours.totalMinutes)
               : "—"}
           </span>
@@ -464,13 +464,13 @@ function StaffDetailPanel({
         <div className="dashboard-expand-item">
           <span className="dashboard-expand-label">{t("dash.lunchBreak")}</span>
           <span className="dashboard-expand-value">
-            {workingHours && workingHours.isComplete
+            {workingHours && workingHours.isCountable
               ? formatWorkingHours(workingHours.lunchBreakMinutes)
               : "—"}
           </span>
         </div>
       </div>
-      {workingHours && !workingHours.isComplete && (
+      {workingHours && !workingHours.isCountable && (
         <p className="dashboard-expand-note">
           {t("dash.incomplete")} {workingHours.missingScans.join(", ")}
         </p>
@@ -514,6 +514,12 @@ type StaffRow = {
   joinedEventDays: number;
   incompleteDays: number;
   completeDays: number;
+  /** Days that count as worked — full days plus legitimate half days. */
+  countableDays: number;
+  /** Days worked as a half day (one complete session, e.g. 08:00-12:00). */
+  halfDayDays: number;
+  /** Summed requirement of the countable days (480 per full day, 240 per half day). */
+  requiredWorkingMinutes: number;
   expectedDays: number;
   totalWorkingMinutes: number;
 };
@@ -880,7 +886,7 @@ export default function Dashboard({ snapshot }: { snapshot: AttendanceSnapshot }
       formatTime(record?.lunchOut),
       formatTime(record?.afternoonIn),
       formatTime(record?.endOut || record?.checkOut),
-      workingHours && workingHours.isComplete
+      workingHours && workingHours.isCountable
         ? formatWorkingHours(workingHours.totalMinutes)
         : "-",
       statusLabel(finalStatus),
@@ -902,7 +908,7 @@ export default function Dashboard({ snapshot }: { snapshot: AttendanceSnapshot }
     }).format(new Date());
 
     const totalWorkingMinutes = visibleStaffRows.reduce(
-      (sum, { workingHours }) => sum + (workingHours?.isComplete ? workingHours.totalMinutes : 0),
+      (sum, { workingHours }) => sum + (workingHours?.isCountable ? workingHours.totalMinutes : 0),
       0
     );
     const countStatus = (statuses: string[]) =>
@@ -966,7 +972,7 @@ export default function Dashboard({ snapshot }: { snapshot: AttendanceSnapshot }
             scan(record?.lunchOut),
             scan(record?.afternoonIn),
             scan(record?.endOut || record?.checkOut),
-            workingHours?.isComplete ? formatWorkingHours(workingHours.totalMinutes) : "",
+            workingHours?.isCountable ? formatWorkingHours(workingHours.totalMinutes) : "",
             statusLabel(finalStatus),
           ]),
       summary: [
@@ -1005,7 +1011,7 @@ export default function Dashboard({ snapshot }: { snapshot: AttendanceSnapshot }
 
     // Totals row: sum the numeric working-hour column, label the rest.
     const totalWorkingMinutes = visibleStaffRows.reduce(
-      (sum, { workingHours }) => sum + (workingHours?.isComplete ? workingHours.totalMinutes : 0),
+      (sum, { workingHours }) => sum + (workingHours?.isCountable ? workingHours.totalMinutes : 0),
       0
     );
     const totalsRow: ExportRow = isPeriodMode
@@ -1207,10 +1213,16 @@ export default function Dashboard({ snapshot }: { snapshot: AttendanceSnapshot }
       const absentDays = countDays((d) => d.finalStatus === "absent");
       const permissionDays = countDays((d) => d.finalStatus === "permission");
       const joinedEventDays = countDays((d) => d.finalStatus === "joined_event");
-      const incompleteDays = countDays((d) => !!d.workingHours && !d.workingHours.isComplete);
+      const incompleteDays = countDays((d) => !!d.workingHours && !d.workingHours.isCountable);
       const completeDays = countDays((d) => !!d.workingHours?.isComplete);
+      const countableDays = countDays((d) => !!d.workingHours?.isCountable);
+      const halfDayDays = countDays((d) => !!d.workingHours?.isHalfDay);
       const totalWorkingMinutes = days.reduce(
-        (sum, d) => sum + (d.workingHours?.isComplete ? d.workingHours.totalMinutes : 0),
+        (sum, d) => sum + (d.workingHours?.isCountable ? d.workingHours.totalMinutes : 0),
+        0
+      );
+      const requiredWorkingMinutes = days.reduce(
+        (sum, d) => sum + (d.workingHours?.isCountable ? d.workingHours.requiredWorkMinutes : 0),
         0
       );
       const expectedDays =
@@ -1239,14 +1251,17 @@ export default function Dashboard({ snapshot }: { snapshot: AttendanceSnapshot }
       const workingHours: WorkingHoursResult | null =
         periodMode === "day"
           ? (anchorDay?.workingHours ?? null)
-          : completeDays > 0
+          : countableDays > 0
             ? {
                 totalHours: totalWorkingMinutes / 60,
                 totalMinutes: totalWorkingMinutes,
-                morningHours: days.reduce((s, d) => s + (d.workingHours?.isComplete ? d.workingHours.morningHours : 0), 0),
-                afternoonHours: days.reduce((s, d) => s + (d.workingHours?.isComplete ? d.workingHours.afternoonHours : 0), 0),
-                lunchBreakMinutes: days.reduce((s, d) => s + (d.workingHours?.isComplete ? d.workingHours.lunchBreakMinutes : 0), 0),
+                morningHours: days.reduce((s, d) => s + (d.workingHours?.isCountable ? d.workingHours.morningHours : 0), 0),
+                afternoonHours: days.reduce((s, d) => s + (d.workingHours?.isCountable ? d.workingHours.afternoonHours : 0), 0),
+                lunchBreakMinutes: days.reduce((s, d) => s + (d.workingHours?.isCountable ? d.workingHours.lunchBreakMinutes : 0), 0),
                 isComplete: true,
+                isHalfDay: halfDayDays > 0 && halfDayDays === countableDays,
+                isCountable: true,
+                requiredWorkMinutes: requiredWorkingMinutes,
                 missingScans: incompleteDays > 0 ? [`${incompleteDays} incomplete day(s)`] : [],
                 hasNegative: false,
                 message: "",
@@ -1268,6 +1283,9 @@ export default function Dashboard({ snapshot }: { snapshot: AttendanceSnapshot }
         joinedEventDays,
         incompleteDays,
         completeDays,
+        countableDays,
+        halfDayDays,
+        requiredWorkingMinutes,
         expectedDays,
         totalWorkingMinutes,
       };
@@ -1473,13 +1491,14 @@ export default function Dashboard({ snapshot }: { snapshot: AttendanceSnapshot }
         }
 
         // Working-hours filter over the period: "full"/"under" compare the
-        // average complete day against 8h; "incomplete" matches any
-        // incomplete day in the period.
+        // summed worked minutes against the summed requirement of the countable
+        // days (480 per full day, 240 per half day); "incomplete" matches any
+        // day that does not count as worked.
         if (workingHoursFilter === "full") {
-          return row.completeDays > 0 && row.totalWorkingMinutes >= 480 * row.completeDays;
+          return row.countableDays > 0 && row.totalWorkingMinutes >= row.requiredWorkingMinutes;
         }
         if (workingHoursFilter === "under") {
-          return row.completeDays > 0 && row.totalWorkingMinutes < 480 * row.completeDays;
+          return row.countableDays > 0 && row.totalWorkingMinutes < row.requiredWorkingMinutes;
         }
         if (workingHoursFilter === "incomplete") {
           return row.incompleteDays > 0;
@@ -1504,16 +1523,18 @@ export default function Dashboard({ snapshot }: { snapshot: AttendanceSnapshot }
         if (finalStatus !== "-") return false;
       }
 
-      // Working-hours filter.
+      // Working-hours filter. A half day is countable and its requirement is
+      // 4h, so a completed 08:00-12:00 day counts as "full" for that day.
       const minutes = workingHours?.totalMinutes ?? 0;
+      const requiredMinutes = workingHours?.requiredWorkMinutes ?? 480;
       if (workingHoursFilter === "full") {
-        return !!workingHours?.isComplete && minutes >= 480;
+        return !!workingHours?.isCountable && minutes >= requiredMinutes;
       }
       if (workingHoursFilter === "under") {
-        return !!workingHours?.isComplete && minutes < 480;
+        return !!workingHours?.isCountable && minutes < requiredMinutes;
       }
       if (workingHoursFilter === "incomplete") {
-        return !!workingHours && !workingHours.isComplete;
+        return !!workingHours && !workingHours.isCountable;
       }
       return true;
     });
@@ -2297,7 +2318,7 @@ export default function Dashboard({ snapshot }: { snapshot: AttendanceSnapshot }
                           ) : (
                             <span>—</span>
                           )
-                        ) : workingHours && workingHours.isComplete ? (
+                        ) : workingHours && workingHours.isCountable ? (
                           <span>{formatWorkingHours(workingHours.totalMinutes)}</span>
                         ) : (
                           <span>—</span>
@@ -2418,7 +2439,7 @@ export default function Dashboard({ snapshot }: { snapshot: AttendanceSnapshot }
                       <div>
                         <span>{t("dash.workingHours")}</span>
                         <strong>
-                          {workingHours && workingHours.isComplete
+                          {workingHours && workingHours.isCountable
                             ? formatWorkingHours(workingHours.totalMinutes)
                             : "—"}
                         </strong>

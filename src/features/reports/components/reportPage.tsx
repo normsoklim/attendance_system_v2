@@ -434,7 +434,11 @@ export default function ReportPage({ snapshot }: { snapshot: AttendanceSnapshot 
     const late = staffRows.filter((r) => r.finalStatus === "late").length;
     const absent = staffRows.filter((r) => r.finalStatus === "absent").length;
     const permission = staffRows.filter((r) => r.finalStatus === "permission").length;
-    const totalWorkingMinutes = staffRows.reduce((sum, r) => sum + (r.workingHours?.totalMinutes || 0), 0);
+    // Count full days and legitimate half days (e.g. 08:00-12:00 or 13:00-17:00).
+    const totalWorkingMinutes = staffRows.reduce(
+      (sum, r) => sum + (r.workingHours?.isCountable ? r.workingHours.totalMinutes : 0),
+      0
+    );
 
     return {
       date: selectedDate,
@@ -563,14 +567,17 @@ export default function ReportPage({ snapshot }: { snapshot: AttendanceSnapshot 
           if (r.status === "late" || r.note?.startsWith("Late") || r.note?.startsWith("in-Late")) {
             lateDays++;
           }
-          // Approved leave (any type) excuses the day — never count working hours.
-          const hadApprovedLeave = approvedPermissions.some(
-            (p) => r.date >= p.fromDate && r.date <= (p.toDate || p.fromDate)
-          );
-          if (!hadApprovedLeave) {
-            const wh = calculateWorkingHours(r as AttendanceRecord);
-            totalWorkingMinutes += wh.totalMinutes;
-          }
+        }
+        // Working hours are counted for any countable day — a full day or a
+        // half day. This must stay OUTSIDE the `checkIn` gate: an afternoon-only
+        // half day (13:00-17:00) has no morning check-in but still counts 4h.
+        // Approved leave (any type) excuses the day — never count working hours.
+        const hadApprovedLeave = approvedPermissions.some(
+          (p) => r.date >= p.fromDate && r.date <= (p.toDate || p.fromDate)
+        );
+        if (!hadApprovedLeave) {
+          const wh = calculateWorkingHours(r as AttendanceRecord);
+          if (wh.isCountable) totalWorkingMinutes += wh.totalMinutes;
         }
       });
       presentDays = presentDates.size;
@@ -653,7 +660,7 @@ export default function ReportPage({ snapshot }: { snapshot: AttendanceSnapshot 
         formatTime(record?.lunchOut),
         formatTime(record?.afternoonIn),
         formatTime(record?.endOut || record?.checkOut),
-        workingHours && workingHours.isComplete ? formatWorkingHours(workingHours.totalMinutes) : "-",
+        workingHours && workingHours.isCountable ? formatWorkingHours(workingHours.totalMinutes) : "-",
         STATUS_META[finalStatus]?.label || finalStatus,
       ]);
 
@@ -1007,7 +1014,7 @@ export default function ReportPage({ snapshot }: { snapshot: AttendanceSnapshot 
                           <td>{formatTime(record?.afternoonIn)}</td>
                           <td>{formatTime(record?.endOut || record?.checkOut)}</td>
                           <td>
-                            {workingHours && workingHours.isComplete ? (
+                            {workingHours && workingHours.isCountable ? (
                               <span>{formatWorkingHours(workingHours.totalMinutes)}</span>
                             ) : (
                               <span>—</span>

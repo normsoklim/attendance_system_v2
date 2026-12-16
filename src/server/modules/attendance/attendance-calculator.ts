@@ -6,7 +6,7 @@
 // 1. calculateWorkingHours()  — the BUSINESS RULE (8-hour requirement).
 //    Unclamped, actual elapsed time:
 //      W = (LunchOut - MorningIn) + (EndOut - AfternoonIn)
-//      ShortHours = max(0, 8h - W)
+//      ShortHours = max(0, required - W)
 //    A late arrival therefore makes up its time: 09:00->12:00 (3h) plus
 //    13:00->18:00 (5h) is a complete 8-hour day. This is the formula the
 //    auto-checkout job and the short-hours report use.
@@ -16,6 +16,12 @@
 //    Afternoon= min(EndOut,   17:00) - max(AfternoonIn, 13:00)
 //    Used by the existing attendance UI/report columns, which show time
 //    inside the contractual 08:00-12:00 / 13:00-17:00 windows.
+//
+// HALF DAYS
+//   A half day is exactly one complete session: the employee worked either the
+//   morning (e.g. 08:00-12:00) or the afternoon (e.g. 13:00-17:00) and has no
+//   scans at all in the other session. Such a day is a legitimate 4-hour day,
+//   so its requirement is 4h (not 8h) and it is NOT reported as short.
 //
 // Rules shared by both:
 //   - Calculate in minutes to avoid floating-point errors
@@ -35,6 +41,12 @@ export const REQUIRED_WORK_MS = 8 * 60 * 60 * 1000;
 /** The 8-hour working requirement, in minutes. */
 export const REQUIRED_WORK_MINUTES = 8 * 60; // 480
 
+/** The half-day (single session) requirement, in milliseconds. */
+export const HALF_DAY_WORK_MS = 4 * 60 * 60 * 1000;
+
+/** The half-day (single session) requirement, in minutes. */
+export const HALF_DAY_WORK_MINUTES = 4 * 60; // 240
+
 export interface WorkingHoursCalculation {
   /** Morning session elapsed time: lunchOut - morningIn (clamped at 0). */
   morningWorkMs: number;
@@ -42,10 +54,14 @@ export interface WorkingHoursCalculation {
   afternoonWorkMs: number;
   /** morningWorkMs + afternoonWorkMs. */
   totalWorkedMs: number;
-  /** max(0, 8h - totalWorkedMs). */
+  /** max(0, requiredWorkMs - totalWorkedMs). */
   shortHoursMs: number;
-  /** True when the employee completed the full 8 hours. */
+  /** True when the employee met the requirement for the day (8h, or 4h on a half day). */
   isComplete: boolean;
+  /** True when the day is a legitimate half day (exactly one complete session). */
+  isHalfDay: boolean;
+  /** The requirement applied to this day: 480 for a full day, 240 for a half day. */
+  requiredWorkMinutes: number;
   /** Same values in whole minutes, ready for the Prisma columns. */
   morningWorkMinutes: number;
   afternoonWorkMinutes: number;
@@ -54,10 +70,10 @@ export interface WorkingHoursCalculation {
 }
 
 /**
- * The 8-hour working requirement, calculated from actual elapsed time.
+ * The working requirement, calculated from actual elapsed time.
  *
  *   W = (L - M) + (E - A)
- *   ShortHours = max(0, 8h - W)
+ *   ShortHours = max(0, required - W)
  *
  * This is deliberately UNCLAMPED: a late arrival is made up by staying later,
  * so 09:00->12:00 + 13:00->18:00 counts as a complete 8-hour day. Each session
@@ -66,6 +82,11 @@ export interface WorkingHoursCalculation {
  *
  * A missing lunch check-out is treated as 12:00 (the automatic lunch
  * check-out rule), so a forgotten lunch scan does not erase the morning.
+ *
+ * HALF DAY: when exactly one session has a complete in/out pair and the other
+ * session has no scans at all (e.g. 08:00-12:00 only, or 13:00-17:00 only),
+ * the day is a legitimate half day. Its requirement drops to 4h, so a 4-hour
+ * half day is `isComplete` and reports 0 short hours instead of 4.
  */
 export function calculateWorkingHours({
   morningCheckIn,
@@ -95,15 +116,33 @@ export function calculateWorkingHours({
     );
   }
 
+  // A session is "complete" only when both of its own scans exist. A session
+  // that has not started at all has no scans; a session that started but has
+  // not finished (e.g. checked in, no check-out yet) is neither complete nor
+  // absent, so it must not turn the day into a half day.
+  const morningSessionComplete = morningCheckIn !== null && lunchCheckOut !== null;
+  const afternoonSessionComplete =
+    afternoonCheckIn !== null && eveningCheckOut !== null;
+  const morningSessionStarted = morningCheckIn !== null || lunchCheckOut !== null;
+  const afternoonSessionStarted =
+    afternoonCheckIn !== null || eveningCheckOut !== null;
+
+  const isHalfDay =
+    (morningSessionComplete && !afternoonSessionStarted) ||
+    (afternoonSessionComplete && !morningSessionStarted);
+
+  const requiredWorkMs = isHalfDay ? HALF_DAY_WORK_MS : REQUIRED_WORK_MS;
   const totalWorkedMs = morningWorkMs + afternoonWorkMs;
-  const shortHoursMs = Math.max(0, REQUIRED_WORK_MS - totalWorkedMs);
+  const shortHoursMs = Math.max(0, requiredWorkMs - totalWorkedMs);
 
   return {
     morningWorkMs,
     afternoonWorkMs,
     totalWorkedMs,
     shortHoursMs,
-    isComplete: totalWorkedMs >= REQUIRED_WORK_MS,
+    isComplete: totalWorkedMs >= requiredWorkMs,
+    isHalfDay,
+    requiredWorkMinutes: requiredWorkMs / 60000,
     morningWorkMinutes: Math.floor(morningWorkMs / 60000),
     afternoonWorkMinutes: Math.floor(afternoonWorkMs / 60000),
     totalWorkedMinutes: Math.floor(totalWorkedMs / 60000),
@@ -124,7 +163,14 @@ export interface WorkingHoursResult {
   morningMinutes: number;
   afternoonMinutes: number;
   lunchBreakMinutes: number;
+  /** True when all four scans are present (a full day). */
   isComplete: boolean;
+  /** True when exactly one session was worked (a legitimate half day). */
+  isHalfDay: boolean;
+  /** True when the day counts as worked: a full day or a half day. */
+  isCountable: boolean;
+  /** The requirement applied to this day: 480 for a full day, 240 for a half day. */
+  requiredWorkMinutes: number;
   missingScans: string[];
   hasNegative: boolean;
   message: string;
@@ -175,6 +221,22 @@ export function calculateWorkingHoursFromEvents({
     afternoonInM !== null &&
     endOutM !== null;
 
+  // Half day: exactly one session has a complete in/out pair and the other
+  // session has no scans at all. A session that started but never finished
+  // (e.g. checked in, no check-out yet) is neither complete nor absent, so it
+  // must not be mistaken for a half day.
+  const morningSessionComplete = morningInM !== null && lunchOutRawM !== null;
+  const afternoonSessionComplete = afternoonInM !== null && endOutM !== null;
+  const morningSessionStarted = morningInM !== null || lunchOutRawM !== null;
+  const afternoonSessionStarted = afternoonInM !== null || endOutM !== null;
+  const isHalfDay =
+    (morningSessionComplete && !afternoonSessionStarted) ||
+    (afternoonSessionComplete && !morningSessionStarted);
+  const isCountable = isComplete || isHalfDay;
+  const requiredWorkMinutes = isHalfDay
+    ? HALF_DAY_WORK_MINUTES
+    : REQUIRED_WORK_MINUTES;
+
   let morningMinutes = 0;
   let afternoonMinutes = 0;
   let lunchBreakMinutes = 0;
@@ -211,7 +273,11 @@ export function calculateWorkingHoursFromEvents({
   const totalHours = totalMinutes / 60;
 
   let message = "";
-  if (!isComplete) {
+  if (isHalfDay) {
+    const h = Math.floor(totalMinutes / 60);
+    const m = totalMinutes % 60;
+    message = `Half day: ${h}h ${m}m worked (${totalMinutes} minutes).`;
+  } else if (!isComplete) {
     const h = Math.floor(totalMinutes / 60);
     const m = totalMinutes % 60;
     message = `Partial attendance: missing ${missingScans.join(", ")}. ${h}h ${m}m worked in completed sessions.`;
@@ -232,6 +298,9 @@ export function calculateWorkingHoursFromEvents({
     afternoonMinutes,
     lunchBreakMinutes,
     isComplete,
+    isHalfDay,
+    isCountable,
+    requiredWorkMinutes,
     missingScans,
     hasNegative,
     message,

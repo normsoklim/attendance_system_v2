@@ -116,7 +116,7 @@ test("Morning still PENDING before noon when no scan yet", () => {
   assert.equal(r.dailyStatus, "PENDING");
 });
 
-test("Working hours are per-session: afternoon-only minutes are counted", () => {
+test("Working hours are per-session: afternoon-only day is a 4h half day", () => {
   const r = calculateWorkingHoursFromEvents({
     morningIn: null,
     lunchOut: null,
@@ -126,10 +126,15 @@ test("Working hours are per-session: afternoon-only minutes are counted", () => 
   assert.equal(r.morningMinutes, 0);
   assert.equal(r.afternoonMinutes, 240);
   assert.equal(r.totalMinutes, 240);
+  // All four scans are still missing, so the day is not "complete"...
   assert.equal(r.isComplete, false);
+  // ...but it is a legitimate half day, so it counts and needs only 4h.
+  assert.equal(r.isHalfDay, true);
+  assert.equal(r.isCountable, true);
+  assert.equal(r.requiredWorkMinutes, 240);
 });
 
-test("Working hours are per-session: morning-only minutes are counted", () => {
+test("Working hours are per-session: morning-only day is a 4h half day", () => {
   const r = calculateWorkingHoursFromEvents({
     morningIn: at("08:00"),
     lunchOut: at("12:00"),
@@ -139,6 +144,21 @@ test("Working hours are per-session: morning-only minutes are counted", () => {
   assert.equal(r.morningMinutes, 240);
   assert.equal(r.afternoonMinutes, 0);
   assert.equal(r.totalMinutes, 240);
+  assert.equal(r.isHalfDay, true);
+  assert.equal(r.isCountable, true);
+  assert.equal(r.requiredWorkMinutes, 240);
+});
+
+test("Working hours: a session that started but never finished is not a half day", () => {
+  const r = calculateWorkingHoursFromEvents({
+    morningIn: at("08:00"),
+    lunchOut: null,
+    afternoonIn: null,
+    endOut: null,
+  });
+  assert.equal(r.isHalfDay, false);
+  assert.equal(r.isCountable, false);
+  assert.equal(r.requiredWorkMinutes, 480);
 });
 
 test("Working hours: full day still equals 8 hours", () => {
@@ -150,6 +170,9 @@ test("Working hours: full day still equals 8 hours", () => {
   });
   assert.equal(r.totalMinutes, 480);
   assert.equal(r.isComplete, true);
+  assert.equal(r.isHalfDay, false);
+  assert.equal(r.isCountable, true);
+  assert.equal(r.requiredWorkMinutes, 480);
 });
 
 test("Daily status calculators: afternoon-only scan flips ABSENT -> PRESENT", () => {

@@ -787,7 +787,7 @@ export default function AttendanceHistoryPage({
           // Approved leave (any type) excuses the day — never count working hours.
           if (record && !staffPermission) {
             const hours = calculateWorkingHours(record);
-            if (hours.isComplete) workingMinutes += hours.totalMinutes;
+            if (hours.isCountable) workingMinutes += hours.totalMinutes;
           }
         });
 
@@ -1258,7 +1258,7 @@ export default function AttendanceHistoryPage({
                     <td>{row.record?.afternoonIn || "-"}</td>
                     <td>{row.record?.endOut || row.record?.checkOut || "-"}</td>
                     <td>
-                      {row.workingHours && row.workingHours.isComplete ? (
+                      {row.workingHours && row.workingHours.isCountable ? (
                         <span>{formatWorkingHours(row.workingHours.totalMinutes)}</span>
                       ) : (
                         <span className="muted">—</span>
@@ -1345,7 +1345,7 @@ export default function AttendanceHistoryPage({
                   <span>{t("hist.lunchOut")}: {row.record?.lunchOut || "-"}</span>
                   <span>{t("hist.afternoonIn")}: {row.record?.afternoonIn || "-"}</span>
                   <span>{t("hist.endOut")}: {row.record?.endOut || row.record?.checkOut || "-"}</span>
-                  <span><Clock size={13} /> {t("hist.workingHours")}: {row.workingHours && row.workingHours.isComplete ? formatWorkingHours(row.workingHours.totalMinutes) : "—"}</span>
+                  <span><Clock size={13} /> {t("hist.workingHours")}: {row.workingHours && row.workingHours.isCountable ? formatWorkingHours(row.workingHours.totalMinutes) : "—"}</span>
                 </div>
                 <p className="history-note">{row.note || "-"}</p>
                 {canRequestRowCorrection(row) && (
