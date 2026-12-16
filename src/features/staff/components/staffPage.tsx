@@ -10,7 +10,7 @@ import { getStaffInitials, getAbsenceCountingStartDate, computeAbsentDates, comp
 import { useSession } from "@/app/lib/session-context";
 import { useLanguage } from "@/app/lib/language-context";
 import type { TranslationKey } from "@/app/lib/i18n/translations";
-import type { AttendanceSnapshot, EmployeeType, EmploymentStatus, SessionUser, StaffMember } from "@/shared/types";
+import type { AttendanceSnapshot, EmployeeType, EmploymentStatus, StaffMember } from "@/shared/types";
 import { staffKeys } from "../staff.keys";
 import { useStaff } from "../hooks/use-staff";
 import { dialog } from "@/components/common/dialog-manager";
@@ -342,6 +342,10 @@ function ProfileEditModal({
   const fileRef = useRef<HTMLInputElement>(null);
   const [photoPreview, setPhotoPreview] = useState(staff.photoUrl || "");
   const [photoFile, setPhotoFile] = useState<File | null>(null);
+  // True when the user clicked "Remove" on an existing photo. Without this
+  // flag the save sent no photo field at all and the server kept the old
+  // photoUrl, so the removed photo silently came back after saving.
+  const [photoRemoved, setPhotoRemoved] = useState(false);
   const [saving, setSaving] = useState(false);
   const [departments, setDepartments] = useState<{ id: string; name: string }[]>([]);
   const [departmentsLoading, setDepartmentsLoading] = useState(true);
@@ -398,6 +402,7 @@ function ProfileEditModal({
     const file = e.target.files?.[0];
     if (!file) return;
     setPhotoFile(file);
+    setPhotoRemoved(false);
     const reader = new FileReader();
     reader.onload = () => setPhotoPreview(reader.result as string);
     reader.readAsDataURL(file);
@@ -426,6 +431,7 @@ function ProfileEditModal({
         fd.append("departmentId", form.departmentId);
       } else {
         if (photoFile) fd.append("photo", photoFile);
+        else if (photoRemoved) fd.append("removePhoto", "1");
         fd.append("email", form.email);
         fd.append("phone", form.phone);
         fd.append("gender", form.gender);
@@ -494,7 +500,7 @@ function ProfileEditModal({
                 <button
                   type="button"
                   className="staff-photo-remove"
-                  onClick={() => { setPhotoPreview(""); setPhotoFile(null); }}
+                  onClick={() => { setPhotoPreview(""); setPhotoFile(null); setPhotoRemoved(true); }}
                 >
                   {t("staff.remove")}
                 </button>
@@ -880,7 +886,6 @@ export default function StaffPage() {
   const searchParams = useSearchParams();
   const searchParam = searchParams.get("search") || "";
   const [selectedMonth, setSelectedMonth] = useState(currentMonth());
-  const currentYear = String(new Date().getFullYear());
   const [editingStaff, setEditingStaff] = useState<StaffMember | null>(null);
   const [detailStaff, setDetailStaff] = useState<StaffMember | null>(null);
   const [activeTab, setActiveTab] = useState<StaffTab>("all");
@@ -901,7 +906,11 @@ export default function StaffPage() {
       sessionStorage.getItem("staff-loaded") === "true"
   );
   const canSeeStaffLoader = ["super_admin", "admin", "boss", "hr"].includes(currentUser?.role ?? "");
-  const [showLoader, setShowLoader] = useState(!hasInitialLoaded.current && canSeeStaffLoader);
+  // NOTE: do not gate the initial value on canSeeStaffLoader — currentUser is
+  // still null on the first render (session is restored from localStorage in
+  // an effect), so the loader would never show on the first visit. The
+  // loader UI itself only renders inside the canViewAllStaff section below.
+  const [showLoader, setShowLoader] = useState(!hasInitialLoaded.current);
 
   useEffect(() => {
     if (!canSeeStaffLoader) return;
@@ -978,10 +987,6 @@ export default function StaffPage() {
     () => systemDaysForPeriod(snapshot.records, selectedMonth),
     [snapshot, selectedMonth],
   );
-  const yearSystemDays = useMemo(
-    () => systemDaysForPeriod(snapshot.records, currentYear),
-    [snapshot, currentYear],
-  );
   const monthStatsById = useMemo(() => {
     const map = new Map<string, StaffStats>();
     for (const staff of staffList) {
@@ -989,13 +994,6 @@ export default function StaffPage() {
     }
     return map;
   }, [staffList, snapshot, selectedMonth, todayStr, isPastCutoffToday, t, statsContext, monthSystemDays]);
-  const yearStatsById = useMemo(() => {
-    const map = new Map<string, StaffStats>();
-    for (const staff of staffList) {
-      map.set(staff.id, computeStaffMonthStats(staff, snapshot, currentYear, todayStr, isPastCutoffToday, t, statsContext, yearSystemDays));
-    }
-    return map;
-  }, [staffList, snapshot, currentYear, todayStr, isPastCutoffToday, t, statsContext, yearSystemDays]);
 
   const otherStaffRows = otherStaff.map((staff) => ({
     staff,
@@ -1071,8 +1069,12 @@ export default function StaffPage() {
     if (!result.isConfirmed) return;
 
     try {
-      const res = await fetch(`/api/v1/staff-profile?staffId=${staff.id}`, { method: "DELETE" });
-      if (!res.ok) throw new Error("Failed to remove");
+      // The DELETE handler requires actorUserId to authorize the caller;
+      // omitting it made every Remove attempt fail with 400.
+      const actorId = encodeURIComponent(currentUser?.id ?? "");
+      const res = await fetch(`/api/v1/staff-profile?staffId=${staff.id}&actorUserId=${actorId}`, { method: "DELETE" });
+      const data = await res.json().catch(() => ({}) as { error?: string });
+      if (!res.ok) throw new Error(data.error || "Failed to remove");
       queryClient.setQueryData(staffKeys.list(), (prev: StaffMember[] | undefined) =>
         prev ? prev.filter((s) => s.id !== staff.id) : prev
       );
@@ -1087,7 +1089,7 @@ export default function StaffPage() {
       void dialog.show({
         icon: "error",
         title: t("staff.removeFailed"),
-        text: t("staff.removeFailedText"),
+        text: err instanceof Error && err.message ? err.message : t("staff.removeFailedText"),
         confirmButtonColor: "#086444",
       });
     }
@@ -1404,7 +1406,7 @@ export default function StaffPage() {
                 <GlobalLoading loading message={t("staff.loading")} />
               </div>
             ) : (
-              <DataTable header={staffTableHeader} minWidth="1200px" wrapClassName="staff-table-wrap" className="staff-table">
+              <DataTable header={staffTableHeader} minWidth="960px" wrapClassName="staff-table-wrap" className="staff-table">
                 <tr>
                   <td colSpan={14}>
                     <div className="staff-table-loader">
@@ -1572,7 +1574,7 @@ export default function StaffPage() {
           ) : (
             <>
             <div className="staff-desktop-table">
-              <DataTable header={staffTableHeader} minWidth="1200px" wrapClassName="staff-table-wrap" className="staff-table">
+              <DataTable header={staffTableHeader} minWidth="960px" wrapClassName="staff-table-wrap" className="staff-table">
                     {paginatedStaffRows.map(({ staff, stats }) => {
                       return (
                         <tr key={staff.id}>
@@ -1767,7 +1769,14 @@ export default function StaffPage() {
           staff={editingStaff}
           actorUserId={currentUser?.id}
           canChangeStatus={canChangeStatus}
-          restrictToCore={currentUser?.role === "super_admin" || currentUser?.role === "admin" || currentUser?.role === "boss" || currentUser?.role === "hr"}
+          // Match the server rule: privileged roles are restricted to core
+          // fields only when editing *another* user; editing their own
+          // profile keeps the full form (the server allows it, the old
+          // client check hid email/phone/photo/address for self-edits too).
+          restrictToCore={
+            (currentUser?.role === "super_admin" || currentUser?.role === "admin" || currentUser?.role === "boss" || currentUser?.role === "hr") &&
+            editingStaff.id !== currentUser?.id
+          }
           onClose={() => setEditingStaff(null)}
           onSaved={handleProfileSaved}
         />

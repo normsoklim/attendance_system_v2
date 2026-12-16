@@ -35,10 +35,6 @@ function isCloudinaryConfigured(): boolean {
   );
 }
 
-function defaultRoleForEmployeeType(employeeType: EmployeeType, fallback: string) {
-  return employeeType === "intern" ? "Internship" : fallback;
-}
-
 function getUserRoleName(user: { userRoles: { role: { name: RoleName } }[] } | null): RoleName | null {
   return user?.userRoles?.[0]?.role?.name ?? null;
 }
@@ -111,23 +107,33 @@ export async function PATCH(request: NextRequest) {
   let startDate: string | undefined;
   let endDate: string | undefined;
   let departmentId: string | undefined;
-  let photoUrl: string | undefined;
+  // `null` = explicitly clear the photo (removePhoto), `undefined` = leave unchanged.
+  let photoUrl: string | null | undefined;
 
   if (contentType.includes("multipart/form-data")) {
     const formData = await request.formData();
+    // Absent field -> undefined (preserve stored value); present-but-empty
+    // string stays "" so date fields can be deliberately cleared. Collapsing
+    // both to undefined (the old `|| undefined`) made a status-only PATCH
+    // wipe startDate/endDate — see profileUpdateData below.
+    const getStr = (key: string): string | undefined => {
+      const value = formData.get(key);
+      return typeof value === "string" ? value : undefined;
+    };
     staffId      = formData.get("staffId") as string | null;
-    actorUserId  = (formData.get("actorUserId") as string) || undefined;
-    email        = (formData.get("email") as string) || undefined;
-    phone        = (formData.get("phone") as string) || undefined;
-    gender       = (formData.get("gender") as string) || undefined;
-    dateOfBirth  = (formData.get("dateOfBirth") as string) || undefined;
-    address      = (formData.get("address") as string) || undefined;
-    role         = (formData.get("role") as string) || undefined;
-    employeeType = (formData.get("employeeType") as string) || undefined;
-    employmentStatus = (formData.get("employmentStatus") as string) || undefined;
-    startDate    = (formData.get("startDate") as string) || undefined;
-    endDate      = (formData.get("endDate") as string) || undefined;
-    departmentId = (formData.get("departmentId") as string) || undefined;
+    actorUserId  = getStr("actorUserId") || undefined;
+    email        = getStr("email") || undefined;
+    phone        = getStr("phone") || undefined;
+    gender       = getStr("gender") || undefined;
+    dateOfBirth  = getStr("dateOfBirth") || undefined;
+    address      = getStr("address") || undefined;
+    role         = getStr("role") || undefined;
+    employeeType = getStr("employeeType") || undefined;
+    employmentStatus = getStr("employmentStatus") || undefined;
+    startDate    = getStr("startDate");
+    endDate      = getStr("endDate");
+    departmentId = getStr("departmentId") || undefined;
+    const removePhoto = getStr("removePhoto") === "1" || getStr("removePhoto") === "true";
 
     const photoFile = formData.get("photo") as File | null;
     if (photoFile && photoFile.size > 0) {
@@ -160,6 +166,10 @@ export async function PATCH(request: NextRequest) {
         }
         }
       }
+    // No new photo uploaded but the user removed the existing one: clear it.
+    if (photoUrl === undefined && removePhoto) {
+      photoUrl = null;
+    }
   } else {
     const body   = await request.json();
     staffId      = body.staffId;
@@ -176,6 +186,9 @@ export async function PATCH(request: NextRequest) {
     endDate      = body.endDate;
     departmentId = body.departmentId;
     photoUrl     = body.photoUrl;
+    if (photoUrl === undefined && body.removePhoto) {
+      photoUrl = null;
+    }
   }
 
   if (!staffId) {
@@ -250,41 +263,37 @@ export async function PATCH(request: NextRequest) {
       actorRoleName === RoleName.BOSS ||
       actorRoleName === RoleName.HR) &&
     actorUserId !== staffId;
-  const profileUpdateData = restrictToCore
-    ? {
-        startDate: startDate || null,
-        endDate: endDate || null,
-      }
-    : {
-        email,
-        phone,
-        gender,
-        dateOfBirth,
-        address,
-        position: role,
-        employeeType: normalizeEmployeeType(employeeType),
-        startDate: startDate || null,
-        endDate: endDate || null,
-        ...(photoUrl !== undefined && { photoUrl }),
-      };
+  // Only fields actually sent by the caller are written. A partial PATCH
+  // (e.g. the staff list's employment-status dropdown, which sends only
+  // staffId/actorUserId/employmentStatus) must not clear startDate/endDate
+  // or reset employeeType to "regular" — the previous unconditional
+  // `startDate: startDate || null` did exactly that on every status change.
+  // A field sent as "" (edit form with the date cleared) still clears it.
+  const coreDateData = {
+    ...(startDate !== undefined && { startDate: startDate || null }),
+    ...(endDate !== undefined && { endDate: endDate || null }),
+  };
+  const fullProfileData = {
+    ...(email !== undefined && { email }),
+    ...(phone !== undefined && { phone }),
+    ...(gender !== undefined && { gender }),
+    ...(dateOfBirth !== undefined && { dateOfBirth }),
+    ...(address !== undefined && { address }),
+    ...(role !== undefined && { position: role }),
+    ...(employeeType !== undefined && { employeeType: normalizeEmployeeType(employeeType) }),
+    ...coreDateData,
+    ...(photoUrl !== undefined && { photoUrl }),
+  };
+  const profileUpdateData = restrictToCore ? coreDateData : fullProfileData;
 
   // Upsert profile in Neon
   const updatedProfile = await prisma.profile.upsert({
     where: { userId: staffId },
     update: profileUpdateData,
     create: {
-      userId:     staffId,
-      name:       user.name,
-      email,
-      phone,
-      gender,
-      dateOfBirth,
-      address,
-      position:   role,
-      employeeType: normalizeEmployeeType(employeeType),
-      startDate:  startDate || null,
-      endDate:    endDate || null,
-      photoUrl,
+      userId: staffId,
+      name:   user.name,
+      ...(restrictToCore ? coreDateData : fullProfileData),
     },
   });
 

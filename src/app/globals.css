@@ -11921,14 +11921,17 @@ body,
 
 
 /* ───────────── Staff list · responsive card layout ─────────────
-   On desktop the list view shows the wide 1200px table. On phones
-   (<= 768px) that table is replaced by a stacked card per staff
-   member so nothing has to scroll horizontally. */
+   On wide desktop the list view shows the wide table. Below 1280px
+   (phones, tablets and laptops — where the sidebar leaves the content
+   panel narrower than the table) that table is replaced by a stacked
+   card per staff member so nothing has to scroll horizontally.
+   The breakpoint used to be 768px, which left every width between
+   769px and ~1400px with a sideways-scrolling/clipped table. */
 .staff-mobile-list {
   display: none;
 }
 
-@media (max-width: 768px) {
+@media (max-width: 1280px) {
   /* Hide the wide desktop table, show the mobile cards instead. */
   .staff-desktop-table {
     display: none !important;
@@ -20670,8 +20673,18 @@ html[data-theme="dark"][data-background] .system-loader-shell {
    icon actions, soft table/mobile cards, and header/body/footer dialogs. */
 .staff-page {
   display: grid;
+  /* Single capped column: without minmax(0, 1fr) the implicit auto column
+     sizes to the widest item's max-content — the 1200px list table — so the
+     whole page blew out horizontally and the right-hand columns (Permission,
+     Actions) were clipped off-screen instead of scrolling inside the table
+     wrapper. */
+  grid-template-columns: minmax(0, 1fr);
   gap: 1.15rem;
   animation: fadeInUp 0.4s var(--face-scan-ease, cubic-bezier(0.16, 1, 0.3, 1));
+}
+
+.staff-page > * {
+  min-width: 0;
 }
 
 .staff-month-filter {
@@ -20764,6 +20777,9 @@ html[data-theme="dark"][data-background] .system-loader-shell {
 
 /* Records card + head */
 .staff-page .staff-records-card {
+  /* Let the card shrink to the page width so the table wrapper inside it
+     (overflow-x: auto) is what scrolls — not the whole page. */
+  min-width: 0;
   border: 1px solid var(--line-light);
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow-card);
@@ -20938,9 +20954,24 @@ html[data-theme="dark"][data-background] .system-loader-shell {
 
 /* Table */
 .staff-page .staff-table-wrap {
+  /* Contain the wide table: it scrolls inside this wrapper (overflow-x is
+     set by .list-table-wrap) instead of stretching the card/page. */
+  max-width: 100%;
   border: 1px solid var(--line-light);
   border-radius: var(--radius-md);
   box-shadow: none;
+}
+
+/* Fit the 14-column staff table on laptop widths: let headers wrap to two
+   lines and tighten cell padding instead of forcing a 1200px min-width
+   that only fits very wide monitors. */
+.staff-page .staff-table th {
+  white-space: normal;
+}
+
+.staff-page .staff-table th,
+.staff-page .staff-table td {
+  padding: 0.65rem 0.6rem;
 }
 
 .staff-page .staff-table thead {
