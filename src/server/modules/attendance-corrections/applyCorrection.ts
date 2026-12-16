@@ -74,7 +74,7 @@ export async function applyCorrection(body: {
   }
 
   // Half-day event correction where the employee returns in the afternoon
-  // (1:00 PM session): they only worked the morning, so the day must NOT get an
+  // (1:30 PM session): they only worked the morning, so the day must NOT get an
   // auto-assigned 5:00 PM end-of-day check-out — only the 08:00 check-in and the
   // 12:00 lunch break apply.
   const halfDayAfternoonReturn =

@@ -62,7 +62,11 @@ export type DailyStatus = "PRESENT" | "LATE" | "ABSENT" | "PENDING";
 export interface EvaluateAttendanceOptions {
   /** Minutes since midnight (Phnom Penh) when the morning session closes. Default 12:00. */
   morningCloseMinutes?: number;
-  /** Minutes when the lunch window closes. Default 13:00 (schedule may pass its afternoon start, e.g. 12:30). */
+  /**
+   * Minutes when the lunch window closes. Default 13:00 — the fixed end of the
+   * 12:00–13:00 lunch break. This is intentionally independent of the
+   * configurable afternoon check-in time (13:30), which only affects lateness.
+   */
   lunchCloseMinutes?: number;
   /** Minutes when the afternoon session closes. Default 17:00. */
   afternoonCloseMinutes?: number;

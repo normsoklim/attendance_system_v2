@@ -497,7 +497,7 @@ export async function recordFaceAttendance(
   // 7b. A late morning OR afternoon check-in must include a reason. The client
   //     prompts the employee to choose/type one and resubmits; reject if missing.
   //     The afternoon Late threshold comes from the shared Afternoon Session rule
-  //     (Late after 13:00) so every check-in feature classifies it identically.
+  //     (Late after 13:30) so every check-in feature classifies it identically.
   const scanMinutes = getPhnomPenhMinutes(scannedAt);
   const lateAfterMinutes = timeToMinutes(schedule.lateAfter);
   const afternoonLateAfterMinutes =

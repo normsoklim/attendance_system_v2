@@ -134,7 +134,7 @@ async function getSchedule(): Promise<{
     return {
       endOfDayCheckOutTime: "17:00",
       lunchCheckOutTime: "12:00",
-      afternoonCheckInTime: "13:00",
+      afternoonCheckInTime: "13:30",
       absentDetectionTime: "09:00",
       lateAfter: "08:15",
       workingDays: "1,2,3,4,5",

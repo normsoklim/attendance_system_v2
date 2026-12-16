@@ -93,8 +93,8 @@ const CORRECTION_DRAFT_KEY = "ann-attendance-correction-draft";
 const SCHEDULE_DEFAULTS = {
   morningIn: "08:00",
   lunchOut: "12:00",
-  // Afternoon check-in standard is 1:00 PM; 12:30 is only the early band.
-  afternoonIn: "13:00",
+  // Afternoon check-in standard is 1:30 PM; anything earlier is the early band.
+  afternoonIn: "13:30",
   endOut: "17:00",
 } as const;
 

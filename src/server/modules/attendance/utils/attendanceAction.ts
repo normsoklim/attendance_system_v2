@@ -36,7 +36,7 @@ export const DEFAULT_ATTENDANCE_SCHEDULE: AttendanceScheduleTimes = {
   earlyCheckInStartTime: "07:00",
   morningCheckInTime: "08:00",
   lunchCheckOutTime: "12:00",
-  afternoonCheckInTime: "13:00",
+  afternoonCheckInTime: "13:30",
   endOfDayCheckOutTime: "17:00",
 };
 

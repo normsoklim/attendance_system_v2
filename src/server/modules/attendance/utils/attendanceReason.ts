@@ -4,10 +4,11 @@ import type { AttendanceAction } from "@/shared/types";
 
 export const MAX_ATTENDANCE_REASON_LENGTH = 500;
 
-// Afternoon check-in window opens at 13:00. Mirroring the morning's 15-minute
-// grace period, an afternoon check-in after 13:15 is considered late and must
-// include a reason.
-const AFTERNOON_LATE_AFTER = "13:15";
+// The scheduled afternoon check-in is 13:30. There is no tolerance around the
+// scheduled minute (same as the morning rule), so an afternoon check-in after
+// 13:30 is considered late and must include a reason. This matches the shared
+// `getEventLateAfterMinutes("AFTERNOON_IN")` threshold the server enforces.
+const AFTERNOON_LATE_AFTER = "13:30";
 
 export const ATTENDANCE_REASON_SUGGESTIONS: Record<AttendanceAction, string[]> = {
   morningIn: [

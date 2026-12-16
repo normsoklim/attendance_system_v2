@@ -277,8 +277,10 @@ This is the heart of the system. Instead of one check-in and one check-out, each
 |---|---|---|---|
 | 1 | Morning check-in | `morningIn` | 08:00 |
 | 2 | Lunch out | `lunchOut` | 12:00 |
-| 3 | Afternoon check-in | `afternoonIn` | 13:00 |
+| 3 | Afternoon check-in | `afternoonIn` | 13:30 |
 | 4 | End-of-day check-out | `endOut` | 17:00 |
+
+> The afternoon **window** still opens at `13:00` (the lunch break is fixed at `12:00`–`13:00`), but the **scheduled** afternoon check-in — the minute that decides Early / Normal / Late — is `13:30`. A `13:00`–`13:29` scan is therefore **Early**, `13:30` is **Normal**, and anything after `13:30` is **Late** and requires a reason.
 
 Each event is evaluated **independently**. There is **no tolerance band**: a scan **before** the scheduled minute is flagged **Early**, a scan **after** it is flagged **Late**, and only a scan at the exact scheduled minute is **Normal**. The bands live in `EVENT_TIMING_NORMAL_BANDS` in [`attendanceData.ts`](src/server/modules/attendance/utils/attendanceData.ts:172), where `normalStart === normalEnd` for every event.
 
@@ -423,7 +425,7 @@ A late arrival still counts honestly: `09:30 → 12:00` + `13:00 → 17:00` = `2
 A display-only weighted metric counts **0.5 per flagged session** (`computeLateEarlyDays`, thresholds in `LATE_EARLY_THRESHOLDS`):
 
 - **Morning session** flagged if `morningIn > 08:00` or `lunchOut < 12:00`
-- **Afternoon session** flagged if `afternoonIn > 13:00` or `endOut < 17:00`
+- **Afternoon session** flagged if `afternoonIn > 13:30` or `endOut < 17:00`
 
 These thresholds carry **no tolerance** either, so the score agrees with the timeline badge and the daily status.
 
@@ -507,7 +509,7 @@ All six methods feed the same four-scan model and use the same timing evaluation
 - If the window event is already recorded, the request fails with `ALREADY_RECORDED` ("You have already checked in today.").
 - **A GPS location is mandatory** — quick attendance is validated against the office geofence, so it cannot be recorded from home.
 - Records the scan with method `QUICK` and the current server time.
-- A **late** check-in (morning after the schedule's `lateAfter`, or afternoon after **13:00**) is rejected unless a reason is supplied; the reason is persisted on the record's `note`.
+- A **late** check-in (morning after the schedule's `lateAfter`, or afternoon after **13:30**) is rejected unless a reason is supplied; the reason is persisted on the record's `note`.
 
 ### 7.4.1 Early check-out (two distinct flows)
 
@@ -539,7 +541,7 @@ Server-side attendance creation (method `AUTO`) for scheduled or trusted flows. 
 | **Method** | `AUTO`, with the note "Auto lunch check-out - forgot to check out (recorded 12:00)." |
 | **Skipped when** | Not a working day, Khmer holiday, approved leave, a non-working status (`ON_LEAVE` / `HOLIDAY` / `DAY_OFF` / `JOINED_EVENT`), no attendance record, or a lunch scan already exists. |
 
-Why `14:00` and not `12:00`: the lunch window closes at `12:30`, but the employee may still be at lunch. Waiting until `14:00` gives a full hour of grace after the afternoon session opens, so a late **manual** lunch scan is never overwritten by the automatic one. Why the stamp is `12:00`: the employee did work the morning — the missing scan is an administrative gap, not an absence. Stamping the scheduled `12:00` keeps the morning's worked minutes correct and prevents a phantom 2-hour lunch from inflating the day.
+Why `14:00` and not `12:00`: the lunch window closes at `13:00`, but the employee may still be at lunch. Waiting until `14:00` gives a full hour of grace after the afternoon session opens, so a late **manual** lunch scan is never overwritten by the automatic one. Why the stamp is `12:00`: the employee did work the morning — the missing scan is an administrative gap, not an absence. Stamping the scheduled `12:00` keeps the morning's worked minutes correct and prevents a phantom 2-hour lunch from inflating the day.
 
 #### 7.5.2 Evening auto check-out — `20:00`
 
@@ -1506,7 +1508,7 @@ Each notification type is delivered by its **own bot and chat**:
 |---|---|---|
 | Morning check-in | **`08:15`** | `08:00`–`08:14` is still on time, so nobody is told they forgot. `08:15` is also the `lateAfter` threshold, so the reminder and the late rule fire together. |
 | Lunch check-out | `12:00` | The lunch window opens at noon. |
-| Afternoon check-in | `13:00` | One hour after the afternoon window opens at `12:30`. |
+| Afternoon check-in | `13:30` | The scheduled afternoon check-in is `13:30`, so the reminder fires at the same minute the scan becomes late. |
 | End-of-day check-out | `17:00` | The end-of-day window opens at `17:00`. |
 
 **The full cron schedule** ([`vercel.json`](vercel.json)) — 10 reminder ticks plus the two auto-check-out jobs, all Mon–Fri:
@@ -1517,8 +1519,8 @@ Each notification type is delivered by its **own bot and chat**:
 | `0 2` | `09:00` | Reminder |
 | `15 2` | `09:15` | Reminder |
 | `15 5` | `12:15` | Reminder — lunch check-out |
-| `0 6` | `13:00` | Reminder — afternoon check-in |
-| `30 6` | `13:30` | Reminder |
+| `0 6` | `13:00` | Reminder |
+| `30 6` | `13:30` | Reminder — afternoon check-in |
 | `15 10` | `17:15` | Reminder — end-of-day check-out |
 | `30 10` | `17:30` | Reminder |
 | `0 11` | `18:00` | Reminder |

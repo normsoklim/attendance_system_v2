@@ -424,7 +424,7 @@ export async function recordQuickAttendance(
           // prompts the employee to choose/type one; reject the request if it is
           // missing so a late arrival is always explained. The afternoon Late
           // threshold comes from the shared Afternoon Session rule (Late after
-          // 13:00) so every check-in feature classifies it identically.
+          // 13:30) so every check-in feature classifies it identically.
           const lateAfterMinutes = timeToMinutes(schedule.lateAfter);
           const afternoonLateAfterMinutes =
             getEventLateAfterMinutes(AttendanceEventType.AFTERNOON_IN) ??

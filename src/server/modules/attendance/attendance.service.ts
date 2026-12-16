@@ -107,7 +107,7 @@ async function getActiveSchedule() {
       morningCheckInTime: "08:00",
       lateAfter: "08:15",
       lunchCheckOutTime: "12:00",
-      afternoonCheckInTime: "13:00",
+      afternoonCheckInTime: "13:30",
       endOfDayCheckOutTime: "17:00",
       absentDetectionTime: "09:00",
       workingDays: "1,2,3,4,5",
@@ -401,7 +401,7 @@ function determineEventForScan(
   //
   // A late check-in (morning OR afternoon) needs an explanation. The afternoon
   // Late threshold comes from the shared Afternoon Session rule (Late after
-  // 13:00) so every check-in feature classifies it identically.
+  // 13:30) so every check-in feature classifies it identically.
   const lateAfter = timeToMinutes(schedule.lateAfter);
   const afternoonLateAfter =
     getEventLateAfterMinutes(AttendanceEventType.AFTERNOON_IN) ??
