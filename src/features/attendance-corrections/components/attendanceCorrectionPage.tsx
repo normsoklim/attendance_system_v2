@@ -146,6 +146,10 @@ export default function AttendanceCorrectionPage({
   // Synchronous lock so a rapid double-click / Enter cannot fire two POSTs
   // (setBusy is async, so the disabled button alone is not enough).
   const submittingRef = useRef(false);
+  // The correction currently being approved/rejected, so its button can show
+  // a spinner while the PATCH is in flight.
+  const [reviewingCorrection, setReviewingCorrection] = useState<{ id: string; status: "approved" | "rejected" } | null>(null);
+  const reviewingRef = useRef(false);
   // Set when an in-progress draft is restored on mount so the date-driven
   // pre-fill below does not overwrite the draft values.
   const draftRestoredRef = useRef(false);
@@ -444,7 +448,19 @@ export default function AttendanceCorrectionPage({
   }
 
   async function reviewCorrection(id: string, status: "approved" | "rejected") {
+    // Synchronous lock so a rapid double-click cannot fire two PATCHes.
+    if (reviewingRef.current) return;
+    reviewingRef.current = true;
     setBusy(true);
+    setReviewingCorrection({ id, status });
+    // Show a loading dialog while the approve/reject request is in flight.
+    // It is replaced by the success or error dialog once the server responds.
+    void dialog.show({
+      icon: "loading",
+      title: t("corr.updating"),
+      showCloseButton: false,
+      allowOutsideClick: false,
+    });
     try {
       const response = await fetch("/api/v1/attendance-corrections", {
         method: "PATCH",
@@ -457,13 +473,17 @@ export default function AttendanceCorrectionPage({
           managerComment: reviewNotes[id] || undefined,
         }),
       });
-      const payload = await response.json();
+      const payload = await response.json().catch(() => ({}));
       if (!response.ok) {
         await dialog.show({ icon: "error", title: t("corr.reviewFailed"), text: payload.message || t("corr.couldNotUpdate"), confirmButtonColor: "var(--academy)" });
         return;
       }
       setReviewNotes((prev) => ({ ...prev, [id]: "" }));
-      await onRefresh();
+      try {
+        await onRefresh();
+      } catch {
+        // A refresh failure must not hide the success confirmation.
+      }
       await dialog.show({
         icon: "success",
         title: status === "approved" ? t("corr.approvedTitle") : t("corr.rejectedTitle"),
@@ -472,8 +492,17 @@ export default function AttendanceCorrectionPage({
         timer: 2400,
         timerProgressBar: true,
       });
+    } catch (err) {
+      await dialog.show({
+        icon: "error",
+        title: t("corr.reviewFailed"),
+        text: err instanceof Error ? err.message : t("corr.couldNotUpdate"),
+        confirmButtonColor: "var(--academy)",
+      });
     } finally {
       setBusy(false);
+      reviewingRef.current = false;
+      setReviewingCorrection(null);
     }
   }
 
@@ -929,21 +958,23 @@ export default function AttendanceCorrectionPage({
                         className="btn correction-icon-btn corr-approve-btn"
                         type="button"
                         disabled={busy}
+                        aria-busy={reviewingCorrection?.id === request.id && reviewingCorrection?.status === "approved"}
                         onClick={() => reviewCorrection(request.id, "approved")}
                         aria-label={`${t("corr.approve")} ${staff?.name || t("corr.staff")}`}
                         title={t("corr.approve")}
                       >
-                        <Check size={18} />
+                        {reviewingCorrection?.id === request.id && reviewingCorrection?.status === "approved" ? <span className="dept-btn-spinner" aria-hidden="true" /> : <Check size={18} />}
                       </button>
                       <button
                         className="btn danger correction-icon-btn corr-reject-btn"
                         type="button"
                         disabled={busy}
+                        aria-busy={reviewingCorrection?.id === request.id && reviewingCorrection?.status === "rejected"}
                         onClick={() => reviewCorrection(request.id, "rejected")}
                         aria-label={`${t("corr.reject")} ${staff?.name || t("corr.staff")}`}
                         title={t("corr.reject")}
                       >
-                        <XCircle size={18} />
+                        {reviewingCorrection?.id === request.id && reviewingCorrection?.status === "rejected" ? <span className="dept-btn-spinner" aria-hidden="true" /> : <XCircle size={18} />}
                       </button>
                     </div>
                   </article>

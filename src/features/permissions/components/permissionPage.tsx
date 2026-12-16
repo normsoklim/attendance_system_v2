@@ -65,6 +65,11 @@ export default function PermissionPage({
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [sickDocument, setSickDocument] = useState<File | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  // The request currently being approved/rejected (after the confirm dialog),
+  // so its row button can show a spinner and all review buttons are disabled
+  // while the PATCH is in flight.
+  const [reviewingPermission, setReviewingPermission] = useState<{ id: string; status: PermissionStatus } | null>(null);
+  const reviewingRef = useRef(false);
   const [requestPage, setRequestPage] = useState(1);
   const [requestQuery, setRequestQuery] = useState("");
   const sickDocRef = useRef<HTMLInputElement>(null);
@@ -403,6 +408,13 @@ export default function PermissionPage({
   ) {
     if (!request.requesterEmail) {
       setMessage(t("perm.updatedNoEmail"));
+      // Replace the loading dialog with the success confirmation.
+      await dialog.show({
+        icon: "success",
+        title: t("perm.permissionUpdated"),
+        text: t("perm.updatedNoEmail"),
+        confirmButtonColor: "#086444",
+      });
       return;
     }
 
@@ -422,6 +434,9 @@ export default function PermissionPage({
   }
 
   async function updatePermission(id: string, status: PermissionStatus) {
+    // Synchronous lock so a rapid double-click cannot open two review dialogs.
+    if (reviewingRef.current) return;
+    reviewingRef.current = true;
     const targetRequest = visibleRequests.find((request) => request.id === id);
     const existingComment = targetRequest?.managerComment || "";
 
@@ -472,36 +487,78 @@ export default function PermissionPage({
         })
       ),
     });
-    if (!commentResult.isConfirmed) return;
+    if (!commentResult.isConfirmed) {
+      reviewingRef.current = false;
+      return;
+    }
     const managerComment = commentValue;
 
-    const response = await fetch("/api/v1/permissions", {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        id,
-        status,
-        actorRole: currentUser?.role,
-        actorName: currentUser?.name,
-        managerComment,
-      }),
+    setReviewingPermission({ id, status });
+    // Show a loading dialog while the approve/reject request is in flight.
+    // It is replaced by the success confirmation (askToOpenEmail) or the
+    // error dialog below once the server responds.
+    void dialog.show({
+      icon: "loading",
+      title: t("perm.updating"),
+      showCloseButton: false,
+      allowOutsideClick: false,
     });
-    const payload = await readApiPayload(response);
-    if (!response.ok) {
+
+    try {
+      const response = await fetch("/api/v1/permissions", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          id,
+          status,
+          actorRole: currentUser?.role,
+          actorName: currentUser?.name,
+          managerComment,
+        }),
+      });
+      const payload = await readApiPayload(response);
+      if (!response.ok) {
+        playSound("permission-rejected");
+        setMessage(payload.message || t("perm.updateFailed"));
+        void dialog.show({
+          icon: "error",
+          title: t("perm.updateFailed"),
+          text: payload.message || t("perm.updateFailed"),
+          confirmButtonColor: "#086444",
+        });
+        return;
+      }
+      playSound(status === "approved" ? "permission-approved" : "permission-rejected");
+      setExpandedId(null);
+      try {
+        await onRefresh();
+      } catch {
+        // A refresh failure must not hide the success confirmation.
+      }
+      if (targetRequest) {
+        await askToOpenEmail(targetRequest, status, managerComment);
+      } else {
+        // Replace the loading dialog with the success confirmation.
+        await dialog.show({
+          icon: "success",
+          title: t("perm.permissionUpdated"),
+          confirmButtonColor: "#086444",
+        });
+      }
+    } catch (err) {
       playSound("permission-rejected");
-      setMessage(payload.message || t("perm.updateFailed"));
+      const errorMessage = err instanceof Error ? err.message : t("perm.updateFailed");
+      setMessage(errorMessage);
       void dialog.show({
         icon: "error",
         title: t("perm.updateFailed"),
-        text: payload.message || t("perm.updateFailed"),
+        text: errorMessage,
         confirmButtonColor: "#086444",
       });
-      return;
+    } finally {
+      reviewingRef.current = false;
+      setReviewingPermission(null);
     }
-    playSound(status === "approved" ? "permission-approved" : "permission-rejected");
-    setExpandedId(null);
-    await onRefresh();
-    if (targetRequest) await askToOpenEmail(targetRequest, status, managerComment);
   }
 
   function leaveTypeLabel(lt?: LeaveType) {
@@ -985,8 +1042,8 @@ export default function PermissionPage({
                             <td><div className="toolbar perm-row-actions" onClick={(e) => e.stopPropagation()}>
                               {request.status === "pending" && (
                                 <>
-                                  <button type="button" className="btn perm-approve-btn" title={t("perm.approve")} aria-label={`${t("perm.approve")}: ${staff?.name || t("perm.unknown")}`} onClick={() => updatePermission(request.id, "approved")}><Check size={16} aria-hidden="true" /></button>
-                                  <button type="button" className="btn perm-reject-btn" title={t("perm.reject")} aria-label={`${t("perm.reject")}: ${staff?.name || t("perm.unknown")}`} onClick={() => updatePermission(request.id, "rejected")}><X size={16} aria-hidden="true" /></button>
+                                  <button type="button" className="btn perm-approve-btn" title={t("perm.approve")} aria-label={`${t("perm.approve")}: ${staff?.name || t("perm.unknown")}`} disabled={reviewingPermission !== null} aria-busy={reviewingPermission?.id === request.id && reviewingPermission?.status === "approved"} onClick={() => updatePermission(request.id, "approved")}>{reviewingPermission?.id === request.id && reviewingPermission?.status === "approved" ? <span className="dept-btn-spinner" aria-hidden="true" /> : <Check size={16} aria-hidden="true" />}</button>
+                                  <button type="button" className="btn perm-reject-btn" title={t("perm.reject")} aria-label={`${t("perm.reject")}: ${staff?.name || t("perm.unknown")}`} disabled={reviewingPermission !== null} aria-busy={reviewingPermission?.id === request.id && reviewingPermission?.status === "rejected"} onClick={() => updatePermission(request.id, "rejected")}>{reviewingPermission?.id === request.id && reviewingPermission?.status === "rejected" ? <span className="dept-btn-spinner" aria-hidden="true" /> : <X size={16} aria-hidden="true" />}</button>
                                 </>
                               )}
                             </div></td>
@@ -1017,8 +1074,8 @@ export default function PermissionPage({
                       <div className="toolbar perm-mobile-actions" onClick={(e) => e.stopPropagation()}>
                         {request.status === "pending" && (
                           <>
-                            <button type="button" className="btn perm-approve-btn perm-mobile-action-btn" aria-label={`${t("perm.approve")}: ${staff?.name || t("perm.unknown")}`} onClick={() => updatePermission(request.id, "approved")}><Check size={16} aria-hidden="true" /> {t("perm.approve")}</button>
-                            <button type="button" className="btn perm-reject-btn perm-mobile-action-btn" aria-label={`${t("perm.reject")}: ${staff?.name || t("perm.unknown")}`} onClick={() => updatePermission(request.id, "rejected")}><X size={16} aria-hidden="true" /> {t("perm.reject")}</button>
+                            <button type="button" className="btn perm-approve-btn perm-mobile-action-btn" aria-label={`${t("perm.approve")}: ${staff?.name || t("perm.unknown")}`} disabled={reviewingPermission !== null} aria-busy={reviewingPermission?.id === request.id && reviewingPermission?.status === "approved"} onClick={() => updatePermission(request.id, "approved")}>{reviewingPermission?.id === request.id && reviewingPermission?.status === "approved" ? <span className="dept-btn-spinner" aria-hidden="true" /> : <Check size={16} aria-hidden="true" />} {reviewingPermission?.id === request.id && reviewingPermission?.status === "approved" ? t("perm.updating") : t("perm.approve")}</button>
+                            <button type="button" className="btn perm-reject-btn perm-mobile-action-btn" aria-label={`${t("perm.reject")}: ${staff?.name || t("perm.unknown")}`} disabled={reviewingPermission !== null} aria-busy={reviewingPermission?.id === request.id && reviewingPermission?.status === "rejected"} onClick={() => updatePermission(request.id, "rejected")}>{reviewingPermission?.id === request.id && reviewingPermission?.status === "rejected" ? <span className="dept-btn-spinner" aria-hidden="true" /> : <X size={16} aria-hidden="true" />} {reviewingPermission?.id === request.id && reviewingPermission?.status === "rejected" ? t("perm.updating") : t("perm.reject")}</button>
                           </>
                         )}
                       </div>
