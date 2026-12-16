@@ -6,6 +6,46 @@ const SMTP_USER = process.env.SMTP_USER;
 const SMTP_PASS = process.env.SMTP_PASS;
 const SMTP_FROM = process.env.SMTP_FROM;
 
+/**
+ * Brand palette, mirrored from the app's design tokens in `src/app/globals.css`
+ * so transactional email matches the product UI:
+ *
+ *   --company:        #086444
+ *   --company-dark:   #054d34
+ *   --company-light:  #0a7d55
+ *   --company-glow:   rgba(8, 100, 68, 0.15)
+ *   --company-subtle: rgba(8, 100, 68, 0.06)
+ *   --law:            #228822
+ *   --law-light:      #2a9e2a
+ *
+ * Email clients do not support CSS custom properties, so the values are inlined
+ * here. Keep them in sync with globals.css.
+ */
+const BRAND = {
+  /** Plain-text brand name, used in the `From` header. */
+  name: "ANN & ASSOCIATE ATTENDANCE SYSTEM",
+  /** HTML-escaped brand name, used inside the email body. */
+  nameHtml: "ANN \u0026amp; ASSOCIATE ATTENDANCE SYSTEM",
+
+  company: "#086444",
+  companyDark: "#054d34",
+  companyLight: "#0a7d55",
+  glow: "rgba(8, 100, 68, 0.15)",
+  subtle: "rgba(8, 100, 68, 0.06)",
+
+  law: "#228822",
+  lawLight: "#2a9e2a",
+
+  // Solid hex equivalents of the translucent tokens, for clients that drop rgba.
+  surface: "#f4f9f6",
+  page: "#eef4f0",
+  line: "#dcebe3",
+  heading: "#0b3d2b",
+  body: "#4a5f56",
+  muted: "#7d8f88",
+  onBrand: "#d7ece2",
+} as const;
+
 let transporter: Transporter | null = null;
 
 function getTransporter(): Transporter {
@@ -38,6 +78,100 @@ function getTransporter(): Transporter {
   return transporter;
 }
 
+/** Escape user-supplied values before interpolating them into the HTML body. */
+function escapeHtml(value: string): string {
+  return value
+    .replace(/&/g, "\u0026amp;")
+    .replace(/</g, "\u0026lt;")
+    .replace(/>/g, "\u0026gt;")
+    .replace(/"/g, "\u0026quot;")
+    .replace(/'/g, "\u0026#39;");
+}
+
+function resolveAppUrl(appUrl?: string): string {
+  return appUrl || process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000";
+}
+
+function fromHeader(): string {
+  return `"${BRAND.name}" <${SMTP_FROM || "noreply@example.com"}>`;
+}
+
+/**
+ * Shared 600px email shell: brand-green gradient header, soft green card, muted
+ * footer. Every transactional email in this file is rendered through it so the
+ * three templates can never drift apart again.
+ */
+function renderEmailLayout(params: {
+  documentTitle: string;
+  subtitle: string;
+  preheader: string;
+  content: string;
+  appUrl: string;
+}): string {
+  const { documentTitle, subtitle, preheader, content, appUrl } = params;
+
+  return `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="color-scheme" content="light">
+  <title>${escapeHtml(documentTitle)}</title>
+</head>
+<body style="margin: 0; padding: 20px; background-color: ${BRAND.page}; font-family: Arial, Helvetica, sans-serif; line-height: 1.6; color: ${BRAND.body};">
+  <div style="display: none; max-height: 0; overflow: hidden; opacity: 0;">${escapeHtml(preheader)}</div>
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width: 600px; margin: 0 auto; border-collapse: collapse;">
+    <tr>
+      <td style="background-color: ${BRAND.companyDark}; background-image: linear-gradient(135deg, ${BRAND.companyDark} 0%, ${BRAND.company} 55%, ${BRAND.companyLight} 100%); padding: 30px; border-radius: 8px 8px 0 0; text-align: center;">
+        <h1 style="margin: 0; color: #ffffff; font-size: 20px; letter-spacing: 0.02em;">${BRAND.nameHtml}</h1>
+        <p style="margin: 10px 0 0; color: ${BRAND.onBrand}; font-size: 14px;">${escapeHtml(subtitle)}</p>
+      </td>
+    </tr>
+    <tr>
+      <td style="background-color: ${BRAND.surface}; border: 1px solid ${BRAND.line}; border-top: none; border-radius: 0 0 8px 8px; padding: 30px;">
+        ${content}
+        <hr style="border: none; border-top: 1px solid ${BRAND.line}; margin: 24px 0 16px;">
+        <p style="margin: 0; color: ${BRAND.muted}; font-size: 12px;">
+          ${BRAND.nameHtml}<br>
+          <a href="${escapeHtml(appUrl)}" style="color: ${BRAND.companyLight}; text-decoration: none;">${escapeHtml(appUrl)}</a>
+        </p>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>`;
+}
+
+/** The dashed one-time-code box, in brand green. */
+function renderOtpBlock(otp: string): string {
+  return `<div style="background-color: #ffffff; border: 2px dashed ${BRAND.company}; border-radius: 8px; padding: 20px; margin: 20px 0; text-align: center;">
+            <span style="font-size: 32px; font-weight: bold; color: ${BRAND.company}; letter-spacing: 8px;">${escapeHtml(otp)}</span>
+          </div>`;
+}
+
+/**
+ * Call-to-action button. `company` is the default brand green; `law` uses the
+ * secondary green so an action-required reminder reads differently from a
+ * neutral informational email.
+ */
+function renderButton(
+  href: string,
+  label: string,
+  variant: "company" | "law" = "company",
+): string {
+  const from = variant === "law" ? BRAND.law : BRAND.company;
+  const to = variant === "law" ? BRAND.lawLight : BRAND.companyLight;
+
+  return `<div style="text-align: center; margin: 24px 0;">
+            <a href="${escapeHtml(href)}" style="display: inline-block; background-color: ${from}; background-image: linear-gradient(135deg, ${from} 0%, ${to} 100%); color: #ffffff; text-decoration: none; padding: 12px 28px; border-radius: 6px; font-size: 16px; font-weight: 600;">${escapeHtml(label)}</a>
+          </div>`;
+}
+
+/** Small uppercase pill, used to flag a reminder as action-required. */
+function renderStatusPill(label: string): string {
+  return `<span style="display: inline-block; background-color: rgba(34, 136, 34, 0.12); color: ${BRAND.law}; font-size: 11px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; padding: 4px 10px; border-radius: 999px;">${escapeHtml(label)}</span>`;
+}
+
 export interface SendOtpEmailParams {
   to: string;
   otp: string;
@@ -54,39 +188,26 @@ export interface SendOtpEmailResult {
 
 export async function sendOtpEmail(params: SendOtpEmailParams): Promise<SendOtpEmailResult> {
   const transport = getTransporter();
-  const appUrl = params.appUrl || process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000";
+  const appUrl = resolveAppUrl(params.appUrl);
+
+  const content = `
+          <h2 style="margin: 0 0 12px; color: ${BRAND.heading}; font-size: 20px;">Your OTP Code</h2>
+          <p style="margin: 0; color: ${BRAND.body}; font-size: 16px;">You requested a password reset. Use the following one-time code to reset your password:</p>
+          ${renderOtpBlock(params.otp)}
+          <p style="margin: 0 0 8px; color: ${BRAND.body}; font-size: 14px;">This code will expire in <strong style="color: ${BRAND.heading};">${params.expiresInMinutes} minutes</strong>.</p>
+          <p style="margin: 0; color: ${BRAND.body}; font-size: 14px;">If you didn't request this password reset, please ignore this email.</p>`;
 
   const mailOptions: SendMailOptions = {
-    from: `"Attendance System" <${SMTP_FROM || "noreply@example.com"}>`,
+    from: fromHeader(),
     to: params.to,
     subject: "Password Reset OTP Code",
-    html: `
-      <!DOCTYPE html>
-      <html>
-      <head>
-        <meta charset="utf-8">
-        <meta name="viewport" content="width=device-width, initial-scale=1.0">
-        <title>Password Reset OTP</title>
-      </head>
-      <body style="font-family: Arial, sans-serif; line-height: 1.6; color: #333; max-width: 600px; margin: 0 auto; padding: 20px;">
-        <div style="background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); padding: 30px; border-radius: 8px 8px 0 0; text-align: center;">
-          <h1 style="color: #fff; margin: 0; font-size: 24px;">Attendance System</h1>
-          <p style="color: #fff; margin: 10px 0 0; opacity: 0.9;">Password Reset</p>
-        </div>
-        <div style="background: #f8f9fa; padding: 30px; border-radius: 0 0 8px 8px; border: 1px solid #e9ecef;">
-          <h2 style="color: #495057; margin-top: 0; font-size: 20px;">Your OTP Code</h2>
-          <p style="color: #6c757d; font-size: 16px;">You requested a password reset. Use the following one-time code to reset your password:</p>
-          <div style="background: #fff; border: 2px dashed #667eea; padding: 20px; border-radius: 8px; text-align: center; margin: 20px 0;">
-            <span style="font-size: 32px; font-weight: bold; color: #667eea; letter-spacing: 8px;">${params.otp}</span>
-          </div>
-          <p style="color: #6c757d; font-size: 14px;">This code will expire in <strong>${params.expiresInMinutes} minutes</strong>.</p>
-          <p style="color: #6c757d; font-size: 14px;">If you didn't request this password reset, please ignore this email.</p>
-          <hr style="border: none; border-top: 1px solid #e9ecef; margin: 20px 0;">
-          <p style="color: #adb5bd; font-size: 12px;">Attendance System<br>${appUrl}</p>
-        </div>
-      </body>
-      </html>
-    `,
+    html: renderEmailLayout({
+      documentTitle: "Password Reset OTP",
+      subtitle: "Password Reset",
+      preheader: `Your password reset code expires in ${params.expiresInMinutes} minutes.`,
+      content,
+      appUrl,
+    }),
   };
 
   try {
@@ -120,39 +241,26 @@ export async function sendVerificationEmail(
   params: SendVerificationEmailParams
 ): Promise<SendOtpEmailResult> {
   const transport = getTransporter();
-  const appUrl = params.appUrl || process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000";
+  const appUrl = resolveAppUrl(params.appUrl);
+
+  const content = `
+          <h2 style="margin: 0 0 12px; color: ${BRAND.heading}; font-size: 20px;">Confirm Your Email</h2>
+          <p style="margin: 0; color: ${BRAND.body}; font-size: 16px;">Thanks for registering. Use the following one-time code to verify your email address and activate your account:</p>
+          ${renderOtpBlock(params.otp)}
+          <p style="margin: 0 0 8px; color: ${BRAND.body}; font-size: 14px;">This code will expire in <strong style="color: ${BRAND.heading};">${params.expiresInMinutes} minutes</strong>.</p>
+          <p style="margin: 0; color: ${BRAND.body}; font-size: 14px;">If you didn't create an account, please ignore this email.</p>`;
 
   const mailOptions: SendMailOptions = {
-    from: `"Attendance System" <${SMTP_FROM || "noreply@example.com"}>`,
+    from: fromHeader(),
     to: params.to,
     subject: "Verify Your Email Address",
-    html: `
-      <!DOCTYPE html>
-      <html>
-      <head>
-        <meta charset="utf-8">
-        <meta name="viewport" content="width=device-width, initial-scale=1.0">
-        <title>Email Verification</title>
-      </head>
-      <body style="font-family: Arial, sans-serif; line-height: 1.6; color: #333; max-width: 600px; margin: 0 auto; padding: 20px;">
-        <div style="background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); padding: 30px; border-radius: 8px 8px 0 0; text-align: center;">
-          <h1 style="color: #fff; margin: 0; font-size: 24px;">Attendance System</h1>
-          <p style="color: #fff; margin: 10px 0 0; opacity: 0.9;">Email Verification</p>
-        </div>
-        <div style="background: #f8f9fa; padding: 30px; border-radius: 0 0 8px 8px; border: 1px solid #e9ecef;">
-          <h2 style="color: #495057; margin-top: 0; font-size: 20px;">Confirm Your Email</h2>
-          <p style="color: #6c757d; font-size: 16px;">Thanks for registering. Use the following one-time code to verify your email address and activate your account:</p>
-          <div style="background: #fff; border: 2px dashed #667eea; padding: 20px; border-radius: 8px; text-align: center; margin: 20px 0;">
-            <span style="font-size: 32px; font-weight: bold; color: #667eea; letter-spacing: 8px;">${params.otp}</span>
-          </div>
-          <p style="color: #6c757d; font-size: 14px;">This code will expire in <strong>${params.expiresInMinutes} minutes</strong>.</p>
-          <p style="color: #6c757d; font-size: 14px;">If you didn't create an account, please ignore this email.</p>
-          <hr style="border: none; border-top: 1px solid #e9ecef; margin: 20px 0;">
-          <p style="color: #adb5bd; font-size: 12px;">Attendance System<br>${appUrl}</p>
-        </div>
-      </body>
-      </html>
-    `,
+    html: renderEmailLayout({
+      documentTitle: "Email Verification",
+      subtitle: "Email Verification",
+      preheader: `Your email verification code expires in ${params.expiresInMinutes} minutes.`,
+      content,
+      appUrl,
+    }),
   };
 
   try {
@@ -195,48 +303,36 @@ export async function sendAttendanceReminderEmail(
   params: SendAttendanceReminderEmailParams
 ): Promise<SendOtpEmailResult> {
   const transport = getTransporter();
-  const appUrl = params.appUrl || process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000";
+  const appUrl = resolveAppUrl(params.appUrl);
 
   // Inline QR block (only when an image was generated for the missed event).
   const qrBlock = params.qrPng
     ? `
           <div style="text-align: center; margin: 24px 0;">
-            <img src="cid:attendance-qr" alt="Attendance QR Code" width="240" style="width: 240px; height: 240px; border: 1px solid #e9ecef; border-radius: 8px; background: #fff;" />
-            <p style="color: #6c757d; font-size: 13px; margin: 8px 0 0;">Scan this QR code to record your ${params.eventTypeLabel}.</p>
+            <img src="cid:attendance-qr" alt="Attendance QR Code" width="240" style="width: 240px; height: 240px; border: 1px solid ${BRAND.line}; border-radius: 8px; background-color: #ffffff;" />
+            <p style="margin: 8px 0 0; color: ${BRAND.muted}; font-size: 13px;">Scan this QR code to record your ${escapeHtml(params.eventTypeLabel)}.</p>
           </div>`
     : "";
 
+  const content = `
+          <div style="margin: 0 0 12px;">${renderStatusPill("Action required")}</div>
+          <h2 style="margin: 0 0 12px; color: ${BRAND.heading}; font-size: 20px;">Hi ${escapeHtml(params.staffName)},</h2>
+          <p style="margin: 0 0 8px; color: ${BRAND.body}; font-size: 16px;">Our records show you have not recorded your <strong style="color: ${BRAND.heading};">${escapeHtml(params.eventTypeLabel)}</strong> for <strong style="color: ${BRAND.heading};">${escapeHtml(params.date)}</strong>.</p>
+          <p style="margin: 0; color: ${BRAND.body}; font-size: 16px;">Please check in / out as soon as possible to keep your attendance accurate.</p>${qrBlock}
+          ${renderButton(appUrl, "Open Attendance App", "law")}
+          <p style="margin: 0; color: ${BRAND.body}; font-size: 14px;">If you already recorded it, please ignore this reminder.</p>`;
+
   const mailOptions: SendMailOptions = {
-    from: `"Attendance System" <${SMTP_FROM || "noreply@example.com"}>`,
+    from: fromHeader(),
     to: params.to,
     subject: `Reminder: You missed your ${params.eventTypeLabel}`,
-    html: `
-      <!DOCTYPE html>
-      <html>
-      <head>
-        <meta charset="utf-8">
-        <meta name="viewport" content="width=device-width, initial-scale=1.0">
-        <title>Attendance Reminder</title>
-      </head>
-      <body style="font-family: Arial, sans-serif; line-height: 1.6; color: #333; max-width: 600px; margin: 0 auto; padding: 20px;">
-        <div style="background: linear-gradient(135deg, #f59e0b 0%, #d97706 100%); padding: 30px; border-radius: 8px 8px 0 0; text-align: center;">
-          <h1 style="color: #fff; margin: 0; font-size: 24px;">Attendance System</h1>
-          <p style="color: #fff; margin: 10px 0 0; opacity: 0.9;">Attendance Reminder</p>
-        </div>
-        <div style="background: #f8f9fa; padding: 30px; border-radius: 0 0 8px 8px; border: 1px solid #e9ecef;">
-          <h2 style="color: #495057; margin-top: 0; font-size: 20px;">Hi ${params.staffName},</h2>
-          <p style="color: #6c757d; font-size: 16px;">Our records show you have not recorded your <strong>${params.eventTypeLabel}</strong> for <strong>${params.date}</strong>.</p>
-          <p style="color: #6c757d; font-size: 16px;">Please check in / out as soon as possible to keep your attendance accurate.</p>${qrBlock}
-          <div style="text-align: center; margin: 24px 0;">
-            <a href="${appUrl}" style="background: #d97706; color: #fff; text-decoration: none; padding: 12px 28px; border-radius: 6px; font-size: 16px; display: inline-block;">Open Attendance App</a>
-          </div>
-          <p style="color: #6c757d; font-size: 14px;">If you already recorded it, please ignore this reminder.</p>
-          <hr style="border: none; border-top: 1px solid #e9ecef; margin: 20px 0;">
-          <p style="color: #adb5bd; font-size: 12px;">Attendance System<br>${appUrl}</p>
-        </div>
-      </body>
-      </html>
-    `,
+    html: renderEmailLayout({
+      documentTitle: "Attendance Reminder",
+      subtitle: "Attendance Reminder",
+      preheader: `You have not recorded your ${params.eventTypeLabel} for ${params.date}.`,
+      content,
+      appUrl,
+    }),
     // Attach the QR as an inline image referenced by the cid above.
     attachments: params.qrPng
       ? [
