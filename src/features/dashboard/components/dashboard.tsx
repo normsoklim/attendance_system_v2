@@ -600,7 +600,6 @@ function UserDetailDialog({
     { label: t("staff.joined"), value: formatInfoDate(staff.joinDate) },
     { label: t("staff.startDate"), value: formatInfoDate(staff.startDate) },
     { label: t("staff.endDate"), value: formatInfoDate(staff.endDate) },
-    { label: t("dash.cardId"), value: staff.cardId },
     {
       label: t("dash.telegram"),
       value: staff.telegramConnected ? t("dash.telegramConnected") : t("dash.telegramNotConnected"),
