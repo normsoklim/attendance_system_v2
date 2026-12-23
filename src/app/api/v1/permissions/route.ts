@@ -249,9 +249,10 @@ export async function POST(request: Request) {
       staffRoleName !== RoleName.STAFF &&
       staffRoleName !== RoleName.HR &&
       staffRoleName !== RoleName.ADMIN &&
-      staffRoleName !== RoleName.SUPER_ADMIN
+      staffRoleName !== RoleName.SUPER_ADMIN &&
+      staffRoleName !== RoleName.INTERNSHIP
     ) {
-      return jsonError("Only staff, HR, admin and super admin can request permission.", 403);
+      return jsonError("Only staff, HR, admin, super admin and intern can request permission.", 403);
     }
 
     const finalToDate = toDate || returnDate || addDaysIso(fromDate!, Math.ceil(days) - 1);
