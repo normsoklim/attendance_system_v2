@@ -57,6 +57,7 @@ function StaffActionsMenu({
   staff,
   t,
   sendingQr,
+  deleting,
   onEdit,
   onSendQr,
   onRemove,
@@ -64,6 +65,7 @@ function StaffActionsMenu({
   staff: StaffMember;
   t: Translate;
   sendingQr: boolean;
+  deleting: boolean;
   onEdit: () => void;
   onSendQr: () => void;
   onRemove: () => void;
@@ -179,9 +181,19 @@ function StaffActionsMenu({
         role="menuitem"
         className="staff-actions-item staff-actions-item--danger"
         onClick={runAction(onRemove)}
+        disabled={deleting}
       >
-        <Trash2 size={15} aria-hidden="true" />
-        <span>{t("staff.thRemove")}</span>
+        {deleting ? (
+          <>
+            <span className="staff-btn-spinner" aria-hidden="true" />
+            <span>{t("staff.removing")}</span>
+          </>
+        ) : (
+          <>
+            <Trash2 size={15} aria-hidden="true" />
+            <span>{t("staff.thRemove")}</span>
+          </>
+        )}
       </button>
     </div>
   ) : null;
@@ -972,6 +984,7 @@ export default function StaffPage() {
   const [staffSearch, setStaffSearch] = useState(searchParam);
   const [savingStatusId, setSavingStatusId] = useState<string | null>(null);
   const [sendingQrId, setSendingQrId] = useState<string | null>(null);
+  const [deletingStaffId, setDeletingStaffId] = useState<string | null>(null);
   const [staffPage, setStaffPage] = useState(1);
 
   const queryClient = useQueryClient();
@@ -1147,6 +1160,18 @@ export default function StaffPage() {
 
     if (!result.isConfirmed) return;
 
+    // Show a loading dialog while the remove request is in flight (the
+    // actions menu has already closed, so the button spinner is not visible).
+    dialog.show({
+      title: t("staff.removing"),
+      text: t("staff.removingText"),
+      icon: "loading",
+      showCancelButton: false,
+      showCloseButton: false,
+      allowOutsideClick: false,
+    });
+
+    setDeletingStaffId(staff.id);
     try {
       // The DELETE handler requires actorUserId to authorize the caller;
       // omitting it made every Remove attempt fail with 400.
@@ -1157,6 +1182,7 @@ export default function StaffPage() {
       queryClient.setQueryData(staffKeys.list(), (prev: StaffMember[] | undefined) =>
         prev ? prev.filter((s) => s.id !== staff.id) : prev
       );
+      dialog.close();
       void dialog.show({
         icon: "success",
         title: t("staff.removed"),
@@ -1164,6 +1190,7 @@ export default function StaffPage() {
         confirmButtonColor: "#086444",
       });
     } catch (err) {
+      dialog.close();
       console.error(err);
       void dialog.show({
         icon: "error",
@@ -1171,6 +1198,8 @@ export default function StaffPage() {
         text: err instanceof Error && err.message ? err.message : t("staff.removeFailedText"),
         confirmButtonColor: "#086444",
       });
+    } finally {
+      setDeletingStaffId(null);
     }
   }
 
@@ -1543,6 +1572,7 @@ export default function StaffPage() {
                       staff={staff}
                       t={t}
                       sendingQr={sendingQrId === staff.id}
+                      deleting={deletingStaffId === staff.id}
                       onEdit={() => setEditingStaff(staff)}
                       onSendQr={() => void sendQrToTelegram(staff)}
                       onRemove={() => void handleDeleteStaff(staff)}
@@ -1728,6 +1758,7 @@ export default function StaffPage() {
                               staff={staff}
                               t={t}
                               sendingQr={sendingQrId === staff.id}
+                              deleting={deletingStaffId === staff.id}
                               onEdit={() => setEditingStaff(staff)}
                               onSendQr={() => void sendQrToTelegram(staff)}
                               onRemove={() => void handleDeleteStaff(staff)}
@@ -1800,6 +1831,7 @@ export default function StaffPage() {
                       staff={staff}
                       t={t}
                       sendingQr={sendingQrId === staff.id}
+                      deleting={deletingStaffId === staff.id}
                       onEdit={() => setEditingStaff(staff)}
                       onSendQr={() => void sendQrToTelegram(staff)}
                       onRemove={() => void handleDeleteStaff(staff)}

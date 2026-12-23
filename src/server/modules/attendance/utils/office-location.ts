@@ -3,16 +3,18 @@
 // All check-in / check-out logic (mobile GPS, QR scan, face recognition,
 // quick button, early check-out) must be recorded at this location only.
 
+import type { AttendanceLocation } from "@/shared/types";
 import { calculateDistance } from "./distance";
 
 /**
  * The only office location where attendance can be recorded.
- * Coordinates are the Ann & Associates Law Firm place marker on Google Maps:
- * https://www.google.com/maps/place/11.595944,104.9278666
+ * Coordinates are the Connexion office location on Google Maps:
+ * https://www.google.com/maps?q=11.552204525270751,104.94369984712988
  */
 export const OFFICE_LOCATION = {
-  latitude: 11.595944,
-  longitude: 104.9278666,
+  name: "Connexion",
+  latitude: 11.552204525270751,
+  longitude: 104.94369984712988,
   /**
    * Allowed radius in meters. Indoor phone GPS is imprecise (often ±100–150m),
    * so this is a building-level geofence rather than a few meters — large enough
@@ -83,4 +85,31 @@ export function validateOfficeLocation(
   }
 
   return { ok: true, distanceMeters };
+}
+
+/** Build the notification location payload for an accepted GPS fix. */
+export function buildVerifiedAttendanceLocation(
+  location: { latitude: number; longitude: number; accuracy?: number },
+  distanceMeters?: number
+): AttendanceLocation {
+  const distance =
+    distanceMeters ??
+    calculateDistance(
+      { latitude: location.latitude, longitude: location.longitude },
+      { latitude: OFFICE_LOCATION.latitude, longitude: OFFICE_LOCATION.longitude }
+    );
+
+  return {
+    latitude: location.latitude,
+    longitude: location.longitude,
+    accuracyM:
+      location.accuracy !== undefined && Number.isFinite(location.accuracy)
+        ? Math.round(location.accuracy)
+        : undefined,
+    nearestName: OFFICE_LOCATION.name,
+    distanceM: Math.round(distance),
+    insideApprovedArea: true,
+    source: "gps",
+    verifiedAt: new Date().toISOString(),
+  };
 }

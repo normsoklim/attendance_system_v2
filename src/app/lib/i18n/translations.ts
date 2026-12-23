@@ -993,6 +993,8 @@ const en = {
   "staff.thEdit": "Edit",
   "staff.thDetails": "Details",
   "staff.thRemove": "Remove",
+  "staff.removing": "Removing…",
+  "staff.removingText": "Please wait while the staff member is being removed.",
   "staff.actions": "Actions",
   "staff.moreActions": "More actions",
   "staff.viewDetails": "View details",
@@ -1142,6 +1144,7 @@ const en = {
   "sroles.deleteSuccess": "User deleted.",
   "sroles.deleteFailed": "Failed to delete user.",
   "sroles.deleting": "Deleting…",
+  "sroles.deletingText": "Please wait while the user is being deleted.",
 
   // ── Schedules ──
   "sched.eyebrow": "Work schedule",
@@ -2516,6 +2519,8 @@ const km: Record<keyof typeof en, string> = {
   "staff.thEdit": "កែ",
   "staff.thDetails": "ព័ត៌មានលម្អិត",
   "staff.thRemove": "លុប",
+  "staff.removing": "កំពុងលុប…",
+  "staff.removingText": "សូមរង់ចាំក្នុងការលុបបុគ្គលិកនេះ។",
   "staff.actions": "សកម្មភាព",
   "staff.moreActions": "សកម្មភាពបន្ថែម",
   "staff.viewDetails": "មើលព័ត៌មានលម្អិត",
@@ -2664,6 +2669,7 @@ const km: Record<keyof typeof en, string> = {
   "sroles.deleteSuccess": "បានលុបអ្នកប្រើ។",
   "sroles.deleteFailed": "លុបអ្នកប្រើមិនបានទេ។",
   "sroles.deleting": "កំពុងលុប…",
+  "sroles.deletingText": "សូមរង់ចាំក្នុងការលុបអ្នកប្រើនេះ។",
 
   "sched.eyebrow": "កាលវិភាគការងារ",
   "sched.title": "កាលវិភាគការិយាល័យ",

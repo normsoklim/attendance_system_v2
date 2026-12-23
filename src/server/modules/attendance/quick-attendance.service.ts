@@ -33,8 +33,8 @@ import {
   LUNCH_WINDOW_END_MINUTES,
 } from "./utils/attendanceAction";
 import {
-  formatPhnomPenhDate,
   formatPhnomPenhTime,
+  getPhnomPenhDateString,
   getPhnomPenhMinutes,
   getPhnomPenhWorkDate,
   timeToMinutes,
@@ -567,7 +567,7 @@ export async function recordQuickAttendance(
         action: mapEventTypeToTelegramAction(result.event.eventType),
         staffName: user.name,
         time: formatPhnomPenhTime(result.event.scannedAt),
-        date: formatPhnomPenhDate(result.event.scannedAt),
+        date: getPhnomPenhDateString(result.event.scannedAt),
         status: result.status.toLowerCase(),
         note: `${label} recorded (quick check-in/out).`,
         source: "quick",

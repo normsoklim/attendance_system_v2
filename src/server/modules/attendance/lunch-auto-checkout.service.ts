@@ -42,7 +42,6 @@ import {
 } from "./utils/attendanceAction";
 import { EVENT_LABELS } from "./utils/attendanceSchedule";
 import {
-  formatPhnomPenhDate,
   formatPhnomPenhTime,
   getPhnomPenhDateString,
   getPhnomPenhMinutes,
@@ -249,7 +248,7 @@ export async function runLunchAutoCheckout(): Promise<LunchAutoCheckoutSummary> 
 
   const scannedAt = buildLunchCheckoutTimestamp(workDate, lunchTime);
   const prettyTime = formatPhnomPenhTime(scannedAt);
-  const prettyDate = formatPhnomPenhDate(scannedAt);
+  const prettyDate = getPhnomPenhDateString(scannedAt);
 
   for (const user of users) {
     processed++;

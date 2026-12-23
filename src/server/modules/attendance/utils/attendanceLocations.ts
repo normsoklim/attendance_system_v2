@@ -2,7 +2,7 @@
 // The only office where attendance can be recorded. Mirrors OFFICE_LOCATION in
 // ./office-location.ts (the server-side source of truth used for validation).
 export const ATTENDANCE_LOCATIONS = [
-  { name: "Ann & Associates Law Firm", lat: 11.595944, lng: 104.9278666, radiusM: 150 },
+  { name: "Connexion", lat: 11.552204525270751, lng: 104.94369984712988, radiusM: 150 },
 ] as const;
 
 export function getDistanceMeters(lat1: number, lng1: number, lat2: number, lng2: number) {

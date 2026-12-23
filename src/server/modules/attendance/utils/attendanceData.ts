@@ -279,6 +279,31 @@ export function formatLateLabel(minutes: number): string {
   return m > 0 ? `Late ${h}h ${m}m` : `Late ${h}h`;
 }
 
+/**
+ * Compact timing note for an attendance notification, e.g. "Late 20 min",
+ * "On Time", "Early check in" or "Early check out".
+ */
+export function formatAttendanceTimingNote(
+  action: string,
+  time?: string | null
+): string {
+  const key = normalizeAttendanceAction(action);
+  const minutes = toMinutesFlexible(time ?? undefined);
+  if (!key || minutes == null) return "";
+
+  const status = getEventTimingStatus(key, time ?? undefined);
+  if (!status) return "";
+  if (status === "normal") return "On Time";
+  if (status === "early") {
+    return key === "morningIn" || key === "afternoonIn"
+      ? "Early check in"
+      : "Early check out";
+  }
+
+  const lateAfter = getEventLateAfterMinutes(key);
+  return lateAfter == null ? "Late" : formatLateLabel(minutes - lateAfter);
+}
+
 export function getStaffInitials(name: string) {
   return name
     .split(" ")

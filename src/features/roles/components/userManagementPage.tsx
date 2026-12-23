@@ -13,6 +13,7 @@ import {
   Trash2,
   X,
   RefreshCw,
+  Loader2,
 } from "lucide-react";
 import { dialog } from "@/components/common/dialog-manager";
 import { DataTable } from "@/components/common/DataTable";
@@ -100,6 +101,7 @@ export default function UserManagementPage({
   const [modalUserId, setModalUserId] = useState("");
   const [modalRole, setModalRole] = useState<UserRole>("staff");
   const [modalBusy, setModalBusy] = useState(false);
+  const [deletingUserId, setDeletingUserId] = useState<string | null>(null);
 
   // Auto-refresh the user list on a timer.
   const [autoRefresh, setAutoRefresh] = useState(true);
@@ -268,6 +270,17 @@ export default function UserManagementPage({
     });
     if (!result.isConfirmed) return;
 
+    // Show a loading dialog while the remove request is in flight.
+    dialog.show({
+      title: t("sroles.deleting"),
+      text: t("sroles.deletingText"),
+      icon: "loading",
+      showCancelButton: false,
+      showCloseButton: false,
+      allowOutsideClick: false,
+    });
+
+    setDeletingUserId(user.id);
     try {
       const res = await fetch(
         `/api/v1/super-admin/roles?actorId=${currentUser!.id}&targetUserId=${user.id}`,
@@ -279,9 +292,14 @@ export default function UserManagementPage({
       }
       await loadUsers();
       await onRefresh();
+      dialog.close();
+      closeModal();
       setToast({ type: "success", message: payload.message || t("sroles.deleteSuccess") });
     } catch (err) {
+      dialog.close();
       setToast({ type: "error", message: err instanceof Error ? err.message : t("sroles.deleteFailed") });
+    } finally {
+      setDeletingUserId(null);
     }
   }
 
@@ -898,37 +916,43 @@ export default function UserManagementPage({
               )}
 
               <div style={{ display: "flex", gap: "0.75rem", marginTop: "0.5rem" }}>
-                {modalUser &&
-                  DELETABLE_ROLES.includes(modalUser.role) &&
-                  modalUser.id !== currentUser!.id && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const target = modalUser;
-                        closeModal();
-                        if (target) handleDeleteUser(target);
-                      }}
-                      disabled={modalBusy}
-                      style={{
-                        display: "inline-flex",
-                        alignItems: "center",
-                        justifyContent: "center",
-                        gap: "0.4rem",
-                        padding: "0.7rem 1rem",
-                        borderRadius: "10px",
-                        background: "transparent",
-                        color: "var(--danger)",
-                        border: "1px solid var(--danger)",
-                        fontSize: "0.85rem",
-                        fontWeight: "600",
-                        cursor: "pointer",
-                        marginRight: "auto",
-                      }}
-                    >
-                      <Trash2 size={15} />
-                      {t("sroles.delete")}
-                    </button>
-                  )}
+                  {modalUser &&
+                    DELETABLE_ROLES.includes(modalUser.role) &&
+                    modalUser.id !== currentUser!.id && (
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteUser(modalUser!)}
+                        disabled={modalBusy || deletingUserId === modalUser.id}
+                        style={{
+                          display: "inline-flex",
+                          alignItems: "center",
+                          justifyContent: "center",
+                          gap: "0.4rem",
+                          padding: "0.7rem 1rem",
+                          borderRadius: "10px",
+                          background: "transparent",
+                          color: "var(--danger)",
+                          border: "1px solid var(--danger)",
+                          fontSize: "0.85rem",
+                          fontWeight: "600",
+                          cursor: "pointer",
+                          marginRight: "auto",
+                          opacity: deletingUserId === modalUser.id ? 0.9 : 1,
+                        }}
+                      >
+                        {deletingUserId === modalUser.id ? (
+                          <>
+                            <span className="staff-btn-spinner" aria-hidden="true" />
+                            {t("sroles.deleting")}
+                          </>
+                        ) : (
+                          <>
+                            <Trash2 size={15} />
+                            {t("sroles.delete")}
+                          </>
+                        )}
+                      </button>
+                    )}
                 <button
                   type="button"
                   onClick={closeModal}
@@ -957,13 +981,18 @@ export default function UserManagementPage({
                     !assignableRoles.some((r) => r.value === modalRole) ||
                     modalRole === modalUser.role
                   }
-                  style={{ flex: 1 }}
+                  style={{ flex: 1, display: "inline-flex", alignItems: "center", justifyContent: "center", gap: "0.5rem" }}
                 >
-                  {modalBusy
-                    ? t("sroles.saving")
-                    : modalUser && modalRole === modalUser.role
-                      ? t("sroles.roleUnchanged")
-                      : t("sroles.updateRole")}
+                  {modalBusy ? (
+                    <>
+                      <Loader2 size={14} className="um-btn-spinner" aria-hidden="true" />
+                      {t("sroles.saving")}
+                    </>
+                  ) : modalUser && modalRole === modalUser.role ? (
+                    t("sroles.roleUnchanged")
+                  ) : (
+                    t("sroles.updateRole")
+                  )}
                 </button>
               </div>
             </div>
@@ -993,6 +1022,9 @@ export default function UserManagementPage({
         }
         .spinning {
           animation: spin 0.8s linear infinite;
+        }
+        .um-btn-spinner {
+          animation: spin 0.9s linear infinite;
         }
         @keyframes dialogIn {
           from { opacity: 0; transform: translate(-50%, -48%) scale(0.96); }

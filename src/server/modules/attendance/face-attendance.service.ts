@@ -40,8 +40,8 @@ import {
 } from "./utils/attendanceAction";
 import { getNextUpcomingEvent } from "./utils/attendanceSchedule";
 import {
-  formatPhnomPenhDate,
   formatPhnomPenhTime,
+  getPhnomPenhDateString,
   getPhnomPenhMinutes,
   getPhnomPenhWorkDate,
   timeToMinutes,
@@ -661,7 +661,7 @@ export async function recordFaceAttendance(
         action: mapEventTypeToTelegramAction(result.event.eventType),
         staffName: user.name,
         time: formatPhnomPenhTime(result.event.scannedAt),
-        date: formatPhnomPenhDate(result.event.scannedAt),
+        date: getPhnomPenhDateString(result.event.scannedAt),
         status: result.status.toLowerCase(),
         note: `${label} recorded (face recognition).`,
         source: "face",

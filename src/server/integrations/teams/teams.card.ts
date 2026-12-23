@@ -254,29 +254,25 @@ export function buildAttendanceCard(message: AttendanceTeamsMessage): TeamsAdapt
   const status = message.status ? statusMeta(message.status) : null;
   const source = message.source ? SOURCE_META[message.source] : null;
 
-  const facts = [fact("Staff", message.staffName)];
+  const facts = [fact("Name", message.staffName)];
 
-  const when = [
-    message.time ? message.time : "",
-    formatDate(message.date),
-  ]
-    .filter(Boolean)
-    .join(" · ");
-  if (when) facts.push(fact("When", when));
+  if (message.time) {
+    facts.push(fact(action.label, message.time));
+  }
+
+  if (message.date) {
+    facts.push(fact("Date", message.date));
+  }
+
+  if (status) {
+    facts.push(fact("Status", status.label));
+  }
 
   let note = truncate(noteLabel(message.note), 60);
   if (status && note.toLowerCase().startsWith(status.label.toLowerCase())) {
     note = note.slice(status.label.length).replace(/^[\s:·—-]+/, "").trim();
   }
-
-  if (status) {
-    facts.push(
-      fact(
-        "Status",
-        note ? `${status.label} · ${note}` : status.label,
-      ),
-    );
-  } else if (note) {
+  if (note) {
     facts.push(fact("Note", note));
   }
 

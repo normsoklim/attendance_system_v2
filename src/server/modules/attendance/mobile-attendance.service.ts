@@ -44,12 +44,12 @@ import {
   WORK_SCHEDULE_LABELS,
 } from "./utils/attendanceSchedule";
 import {
-  formatPhnomPenhDate,
   formatPhnomPenhTime,
+  getPhnomPenhDateString,
   getPhnomPenhWorkDate,
   timeToMinutes,
 } from "./utils/phnomPenhTime";
-import { validateOfficeLocation } from "./utils/office-location";
+import { buildVerifiedAttendanceLocation, validateOfficeLocation } from "./utils/office-location";
 import type { LocationPayload } from "./utils/validateLocation";
 import { getEffectiveWorkSchedule } from "./effectiveWorkSchedule";
 
@@ -520,20 +520,11 @@ export async function recordMobileAttendance(
         action: mapEventTypeToTelegramAction(result.event.eventType),
         staffName: user.name,
         time: formatPhnomPenhTime(result.event.scannedAt),
-        date: formatPhnomPenhDate(result.event.scannedAt),
+        date: getPhnomPenhDateString(result.event.scannedAt),
         status: result.status.toLowerCase(),
         note: `${label} recorded (mobile GPS).`,
         source: "gps",
-        location: {
-          latitude: location.latitude,
-          longitude: location.longitude,
-          accuracyM: Math.round(location.accuracy),
-          nearestName: "Office (Main)",
-          distanceM: Math.round(distanceMeters),
-          insideApprovedArea: true,
-          source: "gps",
-          verifiedAt: scannedAt.toISOString(),
-        },
+        location: buildVerifiedAttendanceLocation(location, distanceMeters),
       }).catch((error) => {
         console.error("[mobile-attendance] Telegram notification failed:", error);
       });

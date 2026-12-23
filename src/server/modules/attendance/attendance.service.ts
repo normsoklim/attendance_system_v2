@@ -26,7 +26,6 @@ import { getEventLateAfterMinutes } from "@/server/modules/attendance/utils/atte
 import { LUNCH_WINDOW_END_MINUTES } from "@/server/modules/attendance/utils/attendanceAction";
 import { getEffectiveWorkSchedule } from "@/server/modules/attendance/effectiveWorkSchedule";
 import {
-  formatPhnomPenhDate,
   formatPhnomPenhTime,
 } from "@/server/modules/attendance/utils/phnomPenhTime";
 
@@ -809,7 +808,7 @@ export async function scanAttendance(
       action: actionMap[result.eventType],
       staffName: user.name,
       time: formatPhnomPenhTime(scannedAt),
-      date: formatPhnomPenhDate(scannedAt),
+      date: getPhnomPenhDateString(scannedAt),
       status: result.status,
       note: qrNote,
       source: "qr",
