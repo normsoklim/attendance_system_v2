@@ -83,7 +83,11 @@ export interface EvaluateAttendanceOptions {
   absentDetectionMinutes?: number;
   /** Morning check-in after this many minutes counts as LATE for the daily status. */
   lateAfterMinutes?: number;
-  /** AFTERNOON_SHIFT employees have no morning/lunch sessions at all. */
+  /**
+   * AFTERNOON_SHIFT employees have no morning/lunch sessions at all.
+   * MORNING_SHIFT employees (half-day morning) have no afternoon/end-of-day
+   * sessions at all.
+   */
   workSchedule?: string;
   /** Work date the AUTO check-out belongs to. Defaults to `now`'s Phnom Penh date. */
   workDate?: Date;
@@ -148,6 +152,7 @@ export function evaluateAttendance(
     options.autoCheckoutTimeMinutes ?? DEFAULT_AUTO_CHECKOUT_TIME_MINUTES;
   const absentDetection = options.absentDetectionMinutes ?? afternoonClose;
   const afternoonShift = options.workSchedule === "AFTERNOON_SHIFT";
+  const morningShift = options.workSchedule === "MORNING_SHIFT";
 
   const nowMinutes = getPhnomPenhMinutes(now);
 
@@ -184,12 +189,15 @@ export function evaluateAttendance(
         : "PENDING";
 
   // Afternoon (Rule 3): evaluated purely on its own scan, regardless of what
-  // happened in the morning or at lunch.
+  // happened in the morning or at lunch. A MORNING_SHIFT (half-day morning)
+  // employee is not expected in the afternoon at all.
   const afternoonStatus: SessionStatus = afternoonCheckIn
     ? "PRESENT"
-    : nowMinutes >= afternoonClose
-      ? "ABSENT"
-      : "PENDING";
+    : morningShift
+      ? "NOT_ELIGIBLE"
+      : nowMinutes >= afternoonClose
+        ? "ABSENT"
+        : "PENDING";
 
   // End of day (Rules 4 & 5): NOT_ELIGIBLE without an afternoon check-in;
   // PENDING between 17:00 and 20:00; AUTO_CHECKOUT_REQUIRED from 20:00.
@@ -198,8 +206,9 @@ export function evaluateAttendance(
   // end-of-day check-out (with a reason) may exist without an afternoon scan,
   // and the session must then read COMPLETED rather than NOT_ELIGIBLE.
   // `shouldAutoCheckout` below still requires the afternoon check-in, so the
-  // automatic job is unaffected.
-  const endOfDayEligible = !!afternoonCheckIn;
+  // automatic job is unaffected. A morning-only half-day is never eligible for
+  // an auto check-out.
+  const endOfDayEligible = morningShift ? false : !!afternoonCheckIn;
   const endOfDayStatus: SessionStatus = endOfDayCheckOut
     ? "COMPLETED"
     : !endOfDayEligible

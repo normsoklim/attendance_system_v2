@@ -9,6 +9,7 @@ import {
   AttendanceEventType,
   LeaveStatus,
   Prisma,
+  WorkSchedule,
 } from "@prisma/client";
 import {
   determineNextEvent,
@@ -23,6 +24,7 @@ import { sendAttendanceAlert } from "@/server/integrations/notifications";
 import { validateOfficeLocation } from "@/server/modules/attendance/utils/office-location";
 import { getEventLateAfterMinutes } from "@/server/modules/attendance/utils/attendanceData";
 import { LUNCH_WINDOW_END_MINUTES } from "@/server/modules/attendance/utils/attendanceAction";
+import { getEffectiveWorkSchedule } from "@/server/modules/attendance/effectiveWorkSchedule";
 import {
   formatPhnomPenhDate,
   formatPhnomPenhTime,
@@ -287,6 +289,7 @@ function determineEventForScan(
     endOfDayCheckOutTime: string;
     absentDetectionTime: string;
   },
+  workSchedule: WorkSchedule = WorkSchedule.NORMAL,
   category?: "check-in" | "check-out",
   reason?: string
 ): AttendanceEventType | ScanError {
@@ -299,12 +302,45 @@ function determineEventForScan(
   const afternoonStart = LUNCH_WINDOW_END_MINUTES; // 13:00
   const endOfDayStart = timeToMinutes(schedule.endOfDayCheckOutTime); // 17:00
 
-  // Determine the event whose time window currently contains the scan time.
-  // Only this single event may be recorded right now — this is what prevents a
-  // second "on time" check-in during the morning window (e.g. a 10:00 scan
-  // cannot record AFTERNOON_IN just because MORNING_IN is done).
+  // Determine the event whose time window currently contains the scan time,
+  // constrained by the employee's work schedule. Only this single event may be
+  // recorded right now — this is what prevents a second "on time" check-in
+  // during the morning window (e.g. a 10:00 scan cannot record AFTERNOON_IN
+  // just because MORNING_IN is done).
   let currentWindowEvent: AttendanceEventType;
-  if (scanMinutes >= earlyCheckInStart && scanMinutes < lunchStart) {
+  if (workSchedule === WorkSchedule.AFTERNOON_SHIFT) {
+    if (scanMinutes < afternoonStart) {
+      return {
+        success: false,
+        code: ScanErrorCode.TIME_POLICY_REJECTED,
+        message: "Your afternoon shift has not started yet.",
+      };
+    }
+    currentWindowEvent =
+      scanMinutes < endOfDayStart
+        ? AttendanceEventType.AFTERNOON_IN
+        : AttendanceEventType.END_OF_DAY_OUT;
+  } else if (workSchedule === WorkSchedule.MORNING_SHIFT) {
+    // Half-day morning shift: morning check-in then lunch check-out only.
+    if (scanMinutes < earlyCheckInStart) {
+      return {
+        success: false,
+        code: ScanErrorCode.TIME_POLICY_REJECTED,
+        message: "No attendance event is active at this time.",
+      };
+    }
+    if (scanMinutes >= afternoonStart) {
+      return {
+        success: false,
+        code: ScanErrorCode.TIME_POLICY_REJECTED,
+        message: "Your morning shift is complete for today.",
+      };
+    }
+    currentWindowEvent =
+      scanMinutes < lunchStart
+        ? AttendanceEventType.MORNING_IN
+        : AttendanceEventType.LUNCH_OUT;
+  } else if (scanMinutes >= earlyCheckInStart && scanMinutes < lunchStart) {
     currentWindowEvent = AttendanceEventType.MORNING_IN;
   } else if (scanMinutes >= lunchStart && scanMinutes < afternoonStart) {
     currentWindowEvent = AttendanceEventType.LUNCH_OUT;
@@ -544,6 +580,7 @@ export async function scanAttendance(
 
   // 5. Current time in Phnom Penh (minutes since midnight)
   const scanMinutes = getPhnomPenhMinutes();
+  const workSchedule = await getEffectiveWorkSchedule(employeeId, workDate);
 
   // 6. Load or create today's attendance record
   let attendance = await prisma.attendance.findUnique({
@@ -562,6 +599,7 @@ export async function scanAttendance(
         userId: employeeId,
         workDate,
         status: AttendanceStatus.INCOMPLETE,
+        workSchedule,
       },
       include: { events: true },
     })) as NonNullable<typeof attendance>;
@@ -573,6 +611,7 @@ export async function scanAttendance(
     recordedEvents,
     scanMinutes,
     schedule,
+    workSchedule,
     category,
     reason
   );
@@ -625,6 +664,7 @@ export async function scanAttendance(
         currentRecorded,
         scanMinutes,
         schedule,
+        workSchedule,
         category,
         reason
       );
@@ -693,6 +733,7 @@ export async function scanAttendance(
         lateAfterMinutes: timeToMinutes(schedule.lateAfter),
         absentDetectionMinutes: timeToMinutes(schedule.absentDetectionTime),
         currentTime: scannedAt,
+        workSchedule,
       });
 
       // Store the attendance reason if provided
@@ -727,6 +768,7 @@ export async function scanAttendance(
         afternoonCloseMinutes: timeToMinutes(schedule.endOfDayCheckOutTime),
         absentDetectionMinutes: timeToMinutes(schedule.absentDetectionTime),
         lateAfterMinutes: timeToMinutes(schedule.lateAfter),
+        workSchedule,
         workDate,
       });
 
@@ -734,6 +776,7 @@ export async function scanAttendance(
         where: { id: currentAttendance.id },
         data: {
           ...updateData,
+          workSchedule,
           ...derivedAttendanceUpdate(evaluation, nextScans),
         },
       });

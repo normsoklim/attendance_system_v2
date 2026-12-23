@@ -57,6 +57,7 @@ import {
   getPhnomPenhMinutes,
 } from "@/server/modules/attendance/utils/phnomPenhTime";
 import type { AttendanceScheduleTimes } from "@/server/modules/attendance/utils/attendanceAction";
+import { resolveEffectiveWorkSchedule } from "@/server/modules/attendance/effectiveWorkSchedule";
 
 export const dynamic = "force-dynamic";
 
@@ -189,6 +190,9 @@ async function runReminders() {
       attendanceReminders: {
         where: { workDate },
       },
+      profile: {
+        select: { workSchedule: true },
+      },
     },
   });
 
@@ -223,11 +227,13 @@ async function runReminders() {
     }
 
     // Effective work schedule: an approved WorkScheduleRequest for today wins,
-    // otherwise fall back to the schedule stored on the attendance record.
-    const effectiveSchedule: WorkSchedule =
-      user.workScheduleRequests[0]?.schedule ??
-      attendance?.workSchedule ??
-      WorkSchedule.NORMAL;
+    // then a non-NORMAL per-day attendance schedule, then the profile default
+    // (e.g. an intern's half-day morning/afternoon schedule).
+    const effectiveSchedule: WorkSchedule = resolveEffectiveWorkSchedule({
+      approvedRequest: user.workScheduleRequests[0]?.schedule,
+      attendanceSchedule: attendance?.workSchedule,
+      profileSchedule: user.profile?.workSchedule,
+    });
     const recordedEventTypes = (attendance?.events ?? []).map((e) => e.eventType);
 
     // Which required events should be reminded right now.

@@ -51,6 +51,9 @@ import {
 } from "./utils/phnomPenhTime";
 import { validateOfficeLocation } from "./utils/office-location";
 import type { LocationPayload } from "./utils/validateLocation";
+import { getEffectiveWorkSchedule } from "./effectiveWorkSchedule";
+
+export { getEffectiveWorkSchedule };
 
 /** Error codes returned by the mobile attendance endpoint. */
 export enum MobileAttendanceErrorCode {
@@ -189,40 +192,6 @@ function isWorkingDay(workingDays: string, workDate: Date): boolean {
     .map((value) => Number(value.trim()))
     .filter((value) => Number.isFinite(value))
     .includes(dayNumber);
-}
-
-/**
- * Resolve the effective work schedule for an employee on a given day.
- *
- * Priority:
- *   1. An APPROVED WorkScheduleRequest for that day (employee request approved
- *      by an administrator) — this is how an afternoon-only shift is granted.
- *   2. The workSchedule stored on an existing Attendance record for that day.
- *   3. NORMAL (the company default).
- */
-export async function getEffectiveWorkSchedule(
-  employeeId: string,
-  workDate: Date
-): Promise<WorkSchedule> {
-  const approvedRequest = await prisma.workScheduleRequest.findFirst({
-    where: {
-      userId: employeeId,
-      workDate,
-      status: "APPROVED",
-    },
-    orderBy: { reviewedAt: "desc" },
-  });
-
-  if (approvedRequest) {
-    return approvedRequest.schedule;
-  }
-
-  const attendance = await prisma.attendance.findUnique({
-    where: { userId_workDate: { userId: employeeId, workDate } },
-    select: { workSchedule: true },
-  });
-
-  return attendance?.workSchedule ?? WorkSchedule.NORMAL;
 }
 
 function mapEventTypeToTelegramAction(
@@ -522,6 +491,7 @@ export async function recordMobileAttendance(
               afternoonIn,
               endOut,
               status,
+              workSchedule,
               totalWorkingMinutes: working.totalMinutes,
               ...derivedAttendanceUpdate(evaluation, {
                 morningIn,

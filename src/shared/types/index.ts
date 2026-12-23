@@ -66,6 +66,11 @@ export type PermissionStatus = "pending" | "approved" | "rejected";
 export type CorrectionStatus = "pending" | "approved" | "rejected";
 export type UserRole = "staff" | "boss" | "admin" | "hr" | "intern" | "super_admin" | "not_yet_role";
 export type EmployeeType = "regular" | "probation" | "intern";
+export type WorkSchedule =
+  | "NORMAL"
+  | "AFTERNOON_SHIFT"
+  | "EARLY"
+  | "MORNING_SHIFT";
 export type EmploymentStatus =
   | "active"
   | "on_leave"
@@ -82,6 +87,8 @@ export type StaffMember = {
   department: string;
   cardId: string;
   employeeType: EmployeeType;
+  /** Default work schedule for this profile (intern half-day morning/afternoon shifts). */
+  workSchedule?: WorkSchedule;
   employmentStatus?: EmploymentStatus; // active | on_leave | suspended | resigned | terminated | retired
   permissionUsedDays?: number; // permission days consumed this year (approved + rejected-after-24h + absent; exempt roles = 0)
   permissionBreakdown?: { approved: number; rejected: number; absent: number }; // how the used total is composed
@@ -127,6 +134,7 @@ export type UserProfile = {
   address?: string;
   position?: string;
   employeeType?: EmployeeType;
+  workSchedule?: WorkSchedule;
   employmentStatus?: EmploymentStatus;
   bio?: string;
 };

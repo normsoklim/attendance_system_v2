@@ -38,6 +38,7 @@ export interface AttendanceStatusInput {
   lateAfterMinutes: number;
   absentDetectionMinutes: number;
   currentTime?: Date;
+  workSchedule?: WorkSchedule;
 }
 
 /** Map the evaluator's daily status onto the Prisma daily-status enum. */
@@ -92,6 +93,7 @@ export function calculateAttendanceStatus(
     {
       lateAfterMinutes: input.lateAfterMinutes,
       absentDetectionMinutes: input.absentDetectionMinutes,
+      workSchedule: input.workSchedule,
     },
   );
 

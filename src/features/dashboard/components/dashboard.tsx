@@ -757,6 +757,8 @@ export default function Dashboard({ snapshot }: { snapshot: AttendanceSnapshot }
   const [filterStatus, setFilterStatus] = useState<string | null>(null);
   const [departmentFilter, setDepartmentFilter] = useState<string | null>(null);
   const [departments, setDepartments] = useState<string[]>([]);
+  const [roleFilter, setRoleFilter] = useState<string | null>(null);
+  const [roles, setRoles] = useState<string[]>([]);
   const [searchQuery, setSearchQuery] = useState("");
   // Filter the table by the user's computed working hours for the selected day.
   // "all" = no filter, "full" = a complete 8h+ day, "under" = complete but < 8h,
@@ -769,6 +771,7 @@ export default function Dashboard({ snapshot }: { snapshot: AttendanceSnapshot }
   const [refreshing, setRefreshing] = useState(false);
   const [exportMenuOpen, setExportMenuOpen] = useState(false);
   const [departmentDropdownOpen, setDepartmentDropdownOpen] = useState(false);
+  const [roleDropdownOpen, setRoleDropdownOpen] = useState(false);
   const [workingHoursDropdownOpen, setWorkingHoursDropdownOpen] = useState(false);
   const [selectedStat, setSelectedStat] = useState<"present" | "late" | "absent" | "rate" | null>(null);
   // Chart interactions: toggle trend series from the legend, highlight donut slices on hover.
@@ -847,22 +850,22 @@ export default function Dashboard({ snapshot }: { snapshot: AttendanceSnapshot }
     ? [
         t("dash.employee"),
         t("dash.department"),
+        t("dash.role"),
         t("dash.present"),
         t("dash.late"),
         t("dash.absent"),
         t("dash.permission"),
         t("dash.workingHours"),
-        t("dash.status"),
       ]
     : [
         t("dash.employee"),
         t("dash.department"),
+        t("dash.role"),
         t("dash.checkIn"),
         t("dash.lunchOut"),
         t("dash.afternoonIn"),
         t("dash.checkOut"),
         t("dash.workingHours"),
-        t("dash.status"),
       ];
 
   function buildExportRows(): ExportRow[] {
@@ -870,17 +873,18 @@ export default function Dashboard({ snapshot }: { snapshot: AttendanceSnapshot }
       return visibleStaffRows.map((row) => [
         row.staff.name,
         row.staff.department || "-",
+        row.staff.role || "-",
         row.presentDays,
         row.lateDays,
         row.absentDays,
         row.permissionDays,
         row.totalWorkingMinutes > 0 ? formatWorkingHours(row.totalWorkingMinutes) : "-",
-        statusLabel(row.finalStatus),
       ]);
     }
-    return visibleStaffRows.map(({ staff, record, finalStatus, workingHours }) => [
+    return visibleStaffRows.map(({ staff, record, workingHours }) => [
       staff.name,
       staff.department || "-",
+      staff.role || "-",
       formatTime(record?.morningIn || record?.checkIn),
       formatTime(record?.lunchOut),
       formatTime(record?.afternoonIn),
@@ -888,7 +892,6 @@ export default function Dashboard({ snapshot }: { snapshot: AttendanceSnapshot }
       workingHours && workingHours.isCountable
         ? formatWorkingHours(workingHours.totalMinutes)
         : "-",
-      statusLabel(finalStatus),
     ]);
   }
 
@@ -938,7 +941,6 @@ export default function Dashboard({ snapshot }: { snapshot: AttendanceSnapshot }
             t("dash.absent"),
             t("dash.permission"),
             t("dash.workingHours"),
-            t("dash.status"),
           ]
         : [
             "No.",
@@ -949,7 +951,6 @@ export default function Dashboard({ snapshot }: { snapshot: AttendanceSnapshot }
             t("dash.afternoonIn"),
             t("dash.checkOut"),
             t("dash.workingHours"),
-            t("dash.status"),
           ],
       rows: isPeriodMode
         ? visibleStaffRows.map((row, index) => [
@@ -961,9 +962,8 @@ export default function Dashboard({ snapshot }: { snapshot: AttendanceSnapshot }
             row.absentDays,
             row.permissionDays,
             row.totalWorkingMinutes > 0 ? formatWorkingHours(row.totalWorkingMinutes) : "",
-            statusLabel(row.finalStatus),
           ])
-        : visibleStaffRows.map(({ staff, record, finalStatus, workingHours }, index) => [
+        : visibleStaffRows.map(({ staff, record, workingHours }, index) => [
             index + 1,
             staff.name,
             staff.department || "",
@@ -972,7 +972,6 @@ export default function Dashboard({ snapshot }: { snapshot: AttendanceSnapshot }
             scan(record?.afternoonIn),
             scan(record?.endOut || record?.checkOut),
             workingHours?.isCountable ? formatWorkingHours(workingHours.totalMinutes) : "",
-            statusLabel(finalStatus),
           ]),
       summary: [
         { label: `Total ${t("dash.staff")}`, value: visibleStaffRows.length },
@@ -1022,7 +1021,6 @@ export default function Dashboard({ snapshot }: { snapshot: AttendanceSnapshot }
           counts.absent,
           counts.permission,
           formatWorkingHours(totalWorkingMinutes),
-          `${visibleStaffRows.length} ${t("dash.staff")}`,
         ]
       : [
           "TOTAL",
@@ -1032,7 +1030,6 @@ export default function Dashboard({ snapshot }: { snapshot: AttendanceSnapshot }
           "",
           "",
           formatWorkingHours(totalWorkingMinutes),
-          `${visibleStaffRows.length} ${t("dash.staff")}`,
         ];
 
     printStyledTablePdf({
@@ -1084,7 +1081,7 @@ export default function Dashboard({ snapshot }: { snapshot: AttendanceSnapshot }
   // filter) and show an empty body.
   useEffect(() => {
     setCurrentPage(1);
-  }, [selectedDate, periodMode, departmentFilter, workingHoursFilter]);
+  }, [selectedDate, periodMode, departmentFilter, roleFilter, workingHoursFilter]);
 
   // Close custom dropdowns when clicking outside
   useEffect(() => {
@@ -1096,12 +1093,13 @@ export default function Dashboard({ snapshot }: { snapshot: AttendanceSnapshot }
         ?.contains(target);
       if (!isInsideFilterBar) {
         setDepartmentDropdownOpen(false);
+        setRoleDropdownOpen(false);
         setWorkingHoursDropdownOpen(false);
       }
     }
     document.addEventListener("mousedown", handleDocumentClick);
     return () => document.removeEventListener("mousedown", handleDocumentClick);
-  }, [departmentDropdownOpen, workingHoursDropdownOpen]);
+  }, [departmentDropdownOpen, roleDropdownOpen, workingHoursDropdownOpen]);
 
   // Close the user-detail dialog with Escape and lock body scroll while open.
   useEffect(() => {
@@ -1148,14 +1146,26 @@ export default function Dashboard({ snapshot }: { snapshot: AttendanceSnapshot }
     };
   }, [snapshot.staff]);
 
-  // Filter staff by department and search
+  // Load roles live from staff snapshot so the role filter reflects current roles
+  useEffect(() => {
+    let active = true;
+    const roleSet = new Set(snapshot.staff.map((s) => s.role).filter(Boolean));
+    if (!active) return;
+    setRoles(Array.from(roleSet).sort());
+    return () => {
+      active = false;
+    };
+  }, [snapshot.staff]);
+
+  // Filter staff by department, role, and search
   const filteredStaff = useMemo(() => {
     return snapshot.staff.filter((staff) => {
       if (departmentFilter && staff.department !== departmentFilter) return false;
+      if (roleFilter && staff.role !== roleFilter) return false;
       if (searchQuery && !staff.name.toLowerCase().includes(searchQuery.toLowerCase())) return false;
       return true;
     });
-  }, [snapshot.staff, departmentFilter, searchQuery]);
+  }, [snapshot.staff, departmentFilter, roleFilter, searchQuery]);
 
   // Build calculated rows for the selected period. Each staff member gets one
   // calculated entry per working day (`days`); the row aggregates those days
@@ -2000,6 +2010,59 @@ export default function Dashboard({ snapshot }: { snapshot: AttendanceSnapshot }
               </div>
             )}
           </div>
+          <div className="filter-select filter-select-custom">
+            <button
+              type="button"
+              className="filter-select-trigger"
+              onClick={(e) => {
+                e.stopPropagation();
+                setRoleDropdownOpen(!roleDropdownOpen);
+                setDepartmentDropdownOpen(false);
+              }}
+              aria-expanded={roleDropdownOpen}
+              aria-label="Select role"
+            >
+              <UserCheck size={16} />
+              <span className="filter-select-value">
+                {roleFilter ? roleFilter : t("dash.allRoles")}
+              </span>
+              <ChevronDown
+                size={14}
+                className={`filter-select-chevron ${roleDropdownOpen ? "is-open" : ""}`}
+              />
+            </button>
+            {roleDropdownOpen && (
+              <div className="filter-select-options">
+                <button
+                  type="button"
+                  className={`filter-select-option ${!roleFilter ? "is-active" : ""}`}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setRoleFilter(null);
+                    setRoleDropdownOpen(false);
+                    setCurrentPage(1);
+                  }}
+                >
+                  {t("dash.allRoles")}
+                </button>
+                {roles.map((role) => (
+                  <button
+                    key={role}
+                    type="button"
+                    className={`filter-select-option ${roleFilter === role ? "is-active" : ""}`}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setRoleFilter(role);
+                      setRoleDropdownOpen(false);
+                      setCurrentPage(1);
+                    }}
+                  >
+                    {role}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
           <div className="dashboard-period-controls">
             <div className="history-mode-toggle dashboard-period-toggle" role="group" aria-label={t("dash.period")}>
               <button
@@ -2226,7 +2289,6 @@ export default function Dashboard({ snapshot }: { snapshot: AttendanceSnapshot }
                   </>
                 )}
                 <th>{t("dash.workingHours")}</th>
-                <th>{t("dash.status")}</th>
               </tr>
           )}
         >
@@ -2323,17 +2385,12 @@ export default function Dashboard({ snapshot }: { snapshot: AttendanceSnapshot }
                           <span>—</span>
                         )}
                       </td>
-                      <td>
-                        <span className={`pill ${finalStatus !== "-" ? statusClass(finalStatus) : "pending"}`}>
-                          {statusLabel(finalStatus)}
-                        </span>
-                      </td>
                     </tr>
                 );
               })}
               {paginatedRows.length === 0 && (
                 <tr>
-                  <td colSpan={8}>
+                  <td colSpan={7}>
                     <DashboardEmptyState message={t("dash.noData")} />
                   </td>
                 </tr>
@@ -2381,9 +2438,6 @@ export default function Dashboard({ snapshot }: { snapshot: AttendanceSnapshot }
                     </div>
                   </div>
                   <div className="dashboard-attendance-mobile-side">
-                    <span className={`pill ${finalStatus !== "-" ? statusClass(finalStatus) : "pending"}`}>
-                      {statusLabel(finalStatus)}
-                    </span>
                     <span className="dashboard-mobile-chevron" aria-hidden="true">
                       <ChevronDown size={16} />
                     </span>

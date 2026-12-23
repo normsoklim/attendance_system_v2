@@ -1,7 +1,7 @@
 // src/app/api/v1/staff-profile/route.ts
 
 import { NextRequest, NextResponse } from "next/server";
-import { RoleName } from "@prisma/client";
+import { RoleName, WorkSchedule } from "@prisma/client";
 import { prisma } from "@/server/database/prisma";
 import { v2 as cloudinary } from "cloudinary";
 import type { EmployeeType, EmploymentStatus } from "@/shared/types";
@@ -18,6 +18,15 @@ cloudinary.config({
 
 function normalizeEmployeeType(value?: string | null): EmployeeType {
   return value === "intern" || value === "probation" || value === "regular" ? value : "regular";
+}
+
+function normalizeWorkSchedule(value?: string | null): WorkSchedule {
+  return value === "MORNING_SHIFT" ||
+    value === "AFTERNOON_SHIFT" ||
+    value === "EARLY" ||
+    value === "NORMAL"
+    ? (value as WorkSchedule)
+    : WorkSchedule.NORMAL;
 }
 
 const EMPLOYMENT_STATUSES = ["active", "on_leave", "suspended", "resigned", "terminated", "retired"] as const;
@@ -72,6 +81,7 @@ const staff = {
   department:   user.department?.name || "General",
     cardId:       user.id.slice(-8).toUpperCase(),
     employeeType,
+    workSchedule: normalizeWorkSchedule(user.profile?.workSchedule),
     employmentStatus,
     joinDate:     user.createdAt.toISOString().slice(0, 10),
     startDate:    user.profile?.startDate || undefined,
@@ -103,6 +113,7 @@ export async function PATCH(request: NextRequest) {
   let address: string | undefined;
   let role: string | undefined;
   let employeeType: string | undefined;
+  let workScheduleInput: string | undefined;
   let employmentStatus: string | undefined;
   let startDate: string | undefined;
   let endDate: string | undefined;
@@ -129,10 +140,13 @@ export async function PATCH(request: NextRequest) {
     address      = getStr("address") || undefined;
     role         = getStr("role") || undefined;
     employeeType = getStr("employeeType") || undefined;
+    workScheduleInput = getStr("workSchedule") || undefined;
     employmentStatus = getStr("employmentStatus") || undefined;
     startDate    = getStr("startDate");
     endDate      = getStr("endDate");
-    departmentId = getStr("departmentId") || undefined;
+    // Keep present-but-empty as "" so choosing "No department" can clear the
+    // assignment; only an absent field means "leave unchanged".
+    departmentId = getStr("departmentId");
     const removePhoto = getStr("removePhoto") === "1" || getStr("removePhoto") === "true";
 
     const photoFile = formData.get("photo") as File | null;
@@ -181,6 +195,7 @@ export async function PATCH(request: NextRequest) {
     address      = body.address;
     role         = body.role;
     employeeType = body.employeeType;
+    workScheduleInput = body.workSchedule;
     employmentStatus = body.employmentStatus;
     startDate    = body.startDate;
     endDate      = body.endDate;
@@ -229,7 +244,8 @@ export async function PATCH(request: NextRequest) {
   // Resolve department change (empty string clears the department).
   let nextDepartmentId: string | null | undefined;
   if (departmentId !== undefined) {
-    nextDepartmentId = departmentId ? departmentId : null;
+    const trimmedDepartmentId = typeof departmentId === "string" ? departmentId.trim() : "";
+    nextDepartmentId = trimmedDepartmentId ? trimmedDepartmentId : null;
     if (nextDepartmentId) {
       const dept = await prisma.department.findUnique({ where: { id: nextDepartmentId }, select: { id: true } });
       if (!dept) {
@@ -255,8 +271,8 @@ export async function PATCH(request: NextRequest) {
   });
 
   // HR, admin, boss and super admin editing another user may only change start
-  // date, end date, department and status — every other profile field is left
-  // untouched.
+  // date, end date, department, status, employee type and the intern schedule —
+  // every other profile field is left untouched.
   const restrictToCore =
     (actorRoleName === RoleName.SUPER_ADMIN ||
       actorRoleName === RoleName.ADMIN ||
@@ -269,9 +285,29 @@ export async function PATCH(request: NextRequest) {
   // or reset employeeType to "regular" — the previous unconditional
   // `startDate: startDate || null` did exactly that on every status change.
   // A field sent as "" (edit form with the date cleared) still clears it.
+  const currentEmployeeType = normalizeEmployeeType(user.profile?.employeeType);
+  const nextEmployeeType =
+    employeeType !== undefined ? normalizeEmployeeType(employeeType) : currentEmployeeType;
+  const requestedSchedule =
+    workScheduleInput !== undefined
+      ? normalizeWorkSchedule(workScheduleInput)
+      : normalizeWorkSchedule(user.profile?.workSchedule);
+  // The half-day schedule only applies to interns; switching back to regular
+  // or probation clears it to NORMAL so it cannot silently linger.
+  const nextWorkSchedule =
+    nextEmployeeType === "intern"
+      ? requestedSchedule
+      : WorkSchedule.NORMAL;
+  const typeScheduleData = {
+    ...(employeeType !== undefined && { employeeType: nextEmployeeType }),
+    ...((employeeType !== undefined || workScheduleInput !== undefined) && {
+      workSchedule: nextWorkSchedule,
+    }),
+  };
   const coreDateData = {
     ...(startDate !== undefined && { startDate: startDate || null }),
     ...(endDate !== undefined && { endDate: endDate || null }),
+    ...typeScheduleData,
   };
   const fullProfileData = {
     ...(email !== undefined && { email }),
@@ -280,9 +316,8 @@ export async function PATCH(request: NextRequest) {
     ...(dateOfBirth !== undefined && { dateOfBirth }),
     ...(address !== undefined && { address }),
     ...(role !== undefined && { position: role }),
-    ...(employeeType !== undefined && { employeeType: normalizeEmployeeType(employeeType) }),
-    ...coreDateData,
     ...(photoUrl !== undefined && { photoUrl }),
+    ...coreDateData,
   };
   const profileUpdateData = restrictToCore ? coreDateData : fullProfileData;
 
@@ -325,6 +360,7 @@ export async function PATCH(request: NextRequest) {
     departmentId: effectiveDepartmentId,
     cardId:       user.id.slice(-8).toUpperCase(),
     employeeType: savedEmployeeType,
+    workSchedule: normalizeWorkSchedule(updatedProfile.workSchedule),
     employmentStatus: savedEmploymentStatus,
     joinDate:     user.createdAt.toISOString().slice(0, 10),
     startDate:    updatedProfile.startDate || undefined,

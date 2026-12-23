@@ -38,6 +38,7 @@ import {
   timeToMinutes,
 } from "./utils/phnomPenhTime";
 import { validateOfficeLocation } from "./utils/office-location";
+import { getEffectiveWorkSchedule } from "./effectiveWorkSchedule";
 
 /** Maximum length of an early check-out reason. */
 export const MAX_EARLY_CHECKOUT_REASON_LENGTH = 500;
@@ -291,6 +292,7 @@ export async function recordEarlyCheckout(
   }
 
   // 6. Persist the early check-out transactionally.
+  const workSchedule = await getEffectiveWorkSchedule(employeeId, workDate);
   const scannedAt = now;
 
   try {
@@ -313,6 +315,7 @@ export async function recordEarlyCheckout(
               userId: employeeId,
               workDate,
               status: AttendanceStatus.INCOMPLETE,
+              workSchedule,
             },
             include: { events: true },
           }));
@@ -362,6 +365,7 @@ export async function recordEarlyCheckout(
           afternoonCloseMinutes: timeToMinutes(schedule.endOfDayCheckOutTime),
           absentDetectionMinutes: timeToMinutes(schedule.absentDetectionTime),
           lateAfterMinutes: timeToMinutes(schedule.lateAfter),
+          workSchedule,
           workDate,
         });
 
@@ -370,6 +374,7 @@ export async function recordEarlyCheckout(
           data: {
             lunchOut: scannedAt,
             note: reason,
+            workSchedule,
             totalWorkingMinutes: working.totalMinutes,
             ...derivedAttendanceUpdate(evaluation, nextScans),
           },
@@ -392,6 +397,7 @@ export async function recordEarlyCheckout(
             userId: employeeId,
             workDate,
             status: AttendanceStatus.INCOMPLETE,
+            workSchedule,
           },
           include: { events: true },
         }));
@@ -442,6 +448,7 @@ export async function recordEarlyCheckout(
         afternoonCloseMinutes: timeToMinutes(schedule.endOfDayCheckOutTime),
         absentDetectionMinutes: timeToMinutes(schedule.absentDetectionTime),
         lateAfterMinutes: timeToMinutes(schedule.lateAfter),
+        workSchedule,
         workDate,
       });
 
@@ -451,6 +458,7 @@ export async function recordEarlyCheckout(
           endOut: scannedAt,
           status: AttendanceStatus.EARLY_LEAVE,
           note: reason,
+          workSchedule,
           totalWorkingMinutes: working.totalMinutes,
           ...derivedAttendanceUpdate(evaluation, nextScans),
         },

@@ -205,6 +205,10 @@ model Profile {
   createdAt        DateTime @default(now()) @db.Timestamp(6)
   updatedAt        DateTime @default(now()) @updatedAt @db.Timestamp(6)
   employeeType     String?  @default("regular")
+  /// Default work schedule (e.g. an intern's half-day morning/afternoon shift).
+  /// Resolved per day as: approved WorkScheduleRequest > Attendance.workSchedule
+  /// (when not NORMAL) > this value > NORMAL.
+  workSchedule     WorkSchedule @default(NORMAL)
   startDate        String?
   endDate          String?
   employmentStatus String?  @default("active")
@@ -601,6 +605,7 @@ enum WorkSchedule {
   NORMAL
   AFTERNOON_SHIFT
   EARLY
+  MORNING_SHIFT
 }
 
 enum AttendanceExceptionType {

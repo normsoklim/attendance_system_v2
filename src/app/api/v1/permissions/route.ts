@@ -110,6 +110,7 @@ async function publicSnapshot() {
         address: user.profile?.address || undefined,
         position: user.profile?.position || undefined,
         employeeType: normalizeEmployeeType(user.profile?.employeeType),
+        workSchedule: user.profile?.workSchedule || "NORMAL",
         bio: user.profile?.bio || undefined,
       });
     }),
@@ -132,6 +133,7 @@ async function publicSnapshot() {
           department: user.department?.name || (userRoleName === RoleName.HR ? "Administration" : "General"),
           cardId: user.id.slice(-8).toUpperCase(),
           employeeType: normalizeEmployeeType(user.profile?.employeeType),
+          workSchedule: user.profile?.workSchedule || "NORMAL",
           joinDate: user.createdAt.toISOString().slice(0, 10),
           photoUrl: user.profile?.photoUrl || undefined,
           email: user.profile?.email || undefined,

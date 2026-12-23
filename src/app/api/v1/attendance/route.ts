@@ -3,7 +3,7 @@
 import { getStatusForCheckIn, formatCheckInLabel, minutesFromTime, shouldCountAbsenceForDate, WORK_RULES, isDayOff, isKhmerPublicHoliday } from "@/server/modules/attendance/utils/attendanceData";
 import { prisma } from "@/server/database/prisma";
 import { createAttendanceToken, verifyAttendanceToken } from "@/server/modules/attendance-token/qrToken";
-import { AttendanceStatus, LeaveStatus, RoleName } from "@prisma/client";
+import { AttendanceStatus, LeaveStatus, RoleName, WorkSchedule } from "@prisma/client";
 import type { AttendanceAction, AttendanceLocation, AttendanceRecord, StaffMember } from "@/shared/types";
 import { publicPermission } from "@/server/modules/permissions/permissionData";
 import { loadPermissionUsageByYear } from "@/server/modules/permissions/permissionBalance";
@@ -13,6 +13,7 @@ import { MAX_ATTENDANCE_REASON_LENGTH, requiresAttendanceReason } from "@/server
 import { validateOfficeLocation } from "@/server/modules/attendance/utils/office-location";
 import { evaluateAttendanceRecord } from "@/server/modules/attendance/attendance-evaluation";
 import { derivedAttendanceUpdate } from "@/server/modules/attendance/session-status";
+import { resolveEffectiveWorkSchedule } from "@/server/modules/attendance/effectiveWorkSchedule";
 import { cookies } from "next/headers";
 import { SESSION_COOKIE_KEY } from "@/app/lib/session";
 import {
@@ -203,6 +204,7 @@ async function publicSnapshot(scope: "startup" | "full" = "full") {
             address: true,
             position: true,
             employeeType: true,
+            workSchedule: true,
             photoUrl: true,
           },
         },
@@ -284,6 +286,7 @@ async function publicSnapshot(scope: "startup" | "full" = "full") {
         department:   user.department?.name || (userRoleName === RoleName.HR ? "Administration" : "General"),
         cardId:       user.id.slice(-8).toUpperCase(),
         employeeType,
+        workSchedule: savedProfile?.workSchedule || "NORMAL",
         permissionUsedDays: usageByUser.get(user.id)?.used ?? 0,
         permissionBreakdown: usageByUser.get(user.id)?.breakdown,
         permissionExempt: usageByUser.get(user.id)?.exempt ?? false,
@@ -587,6 +590,7 @@ async function submitAttendanceRequest(request: Request) {
   }
   const todayStart = new Date(`${current.date}T00:00:00+07:00`);
   const todayEnd   = new Date(`${current.date}T23:59:59+07:00`);
+  const workDate = new Date(`${current.date}T00:00:00+07:00`);
 
   const existing = await prisma.attendance.findFirst({
     where: {
@@ -594,6 +598,33 @@ async function submitAttendanceRequest(request: Request) {
       createdAt: { gte: todayStart, lte: todayEnd },
     },
   });
+
+  const approvedScheduleRequest = await prisma.workScheduleRequest.findFirst({
+    where: { userId: user.id, workDate, status: "APPROVED" },
+    orderBy: { reviewedAt: "desc" },
+  });
+  const workSchedule: WorkSchedule = resolveEffectiveWorkSchedule({
+    approvedRequest: approvedScheduleRequest?.schedule,
+    attendanceSchedule: existing?.workSchedule,
+    profileSchedule: user.profile?.workSchedule,
+  });
+
+  // Half-day shifts only allow their required scan events.
+  if (workSchedule === WorkSchedule.MORNING_SHIFT) {
+    if (body.action === "afternoonIn" || body.action === "endOut") {
+      return Response.json(
+        { message: "Your morning shift is complete for today." },
+        { status: 409 }
+      );
+    }
+  } else if (workSchedule === WorkSchedule.AFTERNOON_SHIFT) {
+    if (body.action === "morningIn" || body.action === "lunchOut") {
+      return Response.json(
+        { message: "Your afternoon shift has not started yet." },
+        { status: 409 }
+      );
+    }
+  }
 
   const actionFieldMap: Record<AttendanceAction, { field: string; label: string }> = {
     morningIn:   { field: "morningIn",   label: "Morning In" },
@@ -642,13 +673,15 @@ async function submitAttendanceRequest(request: Request) {
     afternoonCloseMinutes: minutesFromTime(WORK_RULES.end),
     absentDetectionMinutes: minutesFromTime(WORK_RULES.start),
     lateAfterMinutes: minutesFromTime(WORK_RULES.onTimeUntil),
-    workDate: new Date(`${current.date}T00:00:00+07:00`),
+    workSchedule,
+    workDate,
   });
 
   const updateData: any = {
     [fieldInfo.field]: scanTime,
     status: status === "late" ? AttendanceStatus.LATE : AttendanceStatus.PRESENT,
     note,
+    workSchedule,
     ...derivedAttendanceUpdate(evaluation, nextScans),
   };
 
@@ -660,7 +693,7 @@ async function submitAttendanceRequest(request: Request) {
     : await prisma.attendance.create({
         data: {
           userId: user.id,
-          workDate: new Date(`${current.date}T00:00:00+07:00`),
+          workDate,
           ...updateData,
         },
       });

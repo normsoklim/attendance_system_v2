@@ -10,7 +10,7 @@ import { getStaffInitials, getAbsenceCountingStartDate, computeAbsentDates, comp
 import { useSession } from "@/app/lib/session-context";
 import { useLanguage } from "@/app/lib/language-context";
 import type { TranslationKey } from "@/app/lib/i18n/translations";
-import type { AttendanceSnapshot, EmployeeType, EmploymentStatus, StaffMember } from "@/shared/types";
+import type { AttendanceSnapshot, EmployeeType, EmploymentStatus, StaffMember, WorkSchedule } from "@/shared/types";
 import { staffKeys } from "../staff.keys";
 import { useStaff } from "../hooks/use-staff";
 import { dialog } from "@/components/common/dialog-manager";
@@ -232,10 +232,31 @@ const EMPLOYMENT_STATUSES: { value: EmploymentStatus; labelKey: TranslationKey; 
 
 const EMPLOYMENT_STATUS_VALUES = EMPLOYMENT_STATUSES.map((s) => s.value);
 
+const EMPLOYEE_TYPES: { value: EmployeeType; labelKey: TranslationKey }[] = [
+  { value: "regular", labelKey: "staff.regular" },
+  { value: "probation", labelKey: "staff.probation" },
+  { value: "intern", labelKey: "staff.intern" },
+];
+
+const INTERN_SCHEDULES: { value: WorkSchedule; labelKey: TranslationKey }[] = [
+  { value: "NORMAL", labelKey: "staff.scheduleFullDay" },
+  { value: "MORNING_SHIFT", labelKey: "staff.scheduleMorning" },
+  { value: "AFTERNOON_SHIFT", labelKey: "staff.scheduleAfternoon" },
+];
+
 function normalizeEmploymentStatus(value?: string | null): EmploymentStatus {
   return EMPLOYMENT_STATUS_VALUES.includes(value as EmploymentStatus)
     ? (value as EmploymentStatus)
     : "active";
+}
+
+function normalizeWorkSchedule(value?: string | null): WorkSchedule {
+  return value === "MORNING_SHIFT" ||
+    value === "AFTERNOON_SHIFT" ||
+    value === "EARLY" ||
+    value === "NORMAL"
+    ? value
+    : "NORMAL";
 }
 
 function statusColor(status?: string | null): string {
@@ -357,6 +378,7 @@ function ProfileEditModal({
     dateOfBirth: staff.dateOfBirth || "",
     address: staff.address || "",
     employeeType: (staff.employeeType || "regular") as EmployeeType,
+    workSchedule: normalizeWorkSchedule(staff.workSchedule),
     employmentStatus: normalizeEmploymentStatus(staff.employmentStatus),
     role: isInternStaff(staff) ? "Internship" : (staff.role || "Staff"),
     startDate: staff.startDate || "",
@@ -423,12 +445,18 @@ function ProfileEditModal({
       const fd = new FormData();
       fd.append("staffId", staff.id);
       fd.append("actorUserId", actorUserId || "");
-      // Super admin may only edit start date, end date, department and status.
+      // Privileged roles editing another user may only change core fields:
+      // status, dates, department, employee type and the intern schedule.
       if (restrictToCore) {
         fd.append("employmentStatus", form.employmentStatus);
         fd.append("startDate", form.startDate);
         fd.append("endDate", form.endDate);
         fd.append("departmentId", form.departmentId);
+        fd.append("employeeType", form.employeeType);
+        fd.append(
+          "workSchedule",
+          form.employeeType === "intern" ? form.workSchedule : "NORMAL",
+        );
       } else {
         if (photoFile) fd.append("photo", photoFile);
         else if (photoRemoved) fd.append("removePhoto", "1");
@@ -439,6 +467,10 @@ function ProfileEditModal({
         fd.append("address", form.address);
         fd.append("role", form.role);
         fd.append("employeeType", form.employeeType);
+        fd.append(
+          "workSchedule",
+          form.employeeType === "intern" ? form.workSchedule : "NORMAL",
+        );
         fd.append("employmentStatus", form.employmentStatus);
         fd.append("startDate", form.startDate);
         fd.append("endDate", form.endDate);
@@ -567,6 +599,42 @@ function ProfileEditModal({
             </div>
           </div>
           </>}
+          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "0.75rem" }}>
+            <div className="field">
+              <label>{t("staff.employeeType")}</label>
+              <select
+                value={form.employeeType}
+                onChange={(e) => {
+                  const employeeType = e.target.value as EmployeeType;
+                  setForm((prev) => ({
+                    ...prev,
+                    employeeType,
+                    workSchedule: employeeType === "intern" ? prev.workSchedule : "NORMAL",
+                  }));
+                }}
+              >
+                {EMPLOYEE_TYPES.map((option) => (
+                  <option key={option.value} value={option.value}>{t(option.labelKey)}</option>
+                ))}
+              </select>
+            </div>
+            {form.employeeType === "intern" && (
+              <div className="field">
+                <label>{t("staff.internSchedule")}</label>
+                <select
+                  value={form.workSchedule}
+                  onChange={(e) => setForm({ ...form, workSchedule: e.target.value as WorkSchedule })}
+                >
+                  {INTERN_SCHEDULES.map((option) => (
+                    <option key={option.value} value={option.value}>{t(option.labelKey)}</option>
+                  ))}
+                </select>
+              </div>
+            )}
+          </div>
+          {form.employeeType === "intern" && (
+            <p className="staff-field-hint" style={{ margin: 0 }}>{t("staff.scheduleHint")}</p>
+          )}
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "0.75rem" }}>
             <div className="field">
               <label>{t("staff.startDate")}</label>
@@ -782,11 +850,19 @@ function StaffDetailModal({
   onClose: () => void;
 }) {
   const { t } = useLanguage();
+  const schedule = normalizeWorkSchedule(staff.workSchedule);
+  const scheduleLabelKey =
+    schedule === "MORNING_SHIFT"
+      ? "staff.scheduleMorning"
+      : schedule === "AFTERNOON_SHIFT"
+        ? "staff.scheduleAfternoon"
+        : "staff.scheduleFullDay";
   const details = [
     [t("staff.name"), staff.name],
     [t("staff.department"), staff.department],
     [t("staff.role"), staffRoleText(staff, t)],
     [t("staff.employmentStatusLabel"), t(EMPLOYMENT_STATUSES.find((s) => s.value === normalizeEmploymentStatus(staff.employmentStatus))?.labelKey ?? "staff.statusActive")],
+    [t("staff.employeeType"), t(EMPLOYEE_TYPES.find((type) => type.value === (staff.employeeType || "regular"))?.labelKey ?? "staff.regular")],
     [t("staff.joinedSince"), formatDateDisplay(stats.joinDate)],
     [t("staff.startDate"), formatDateDisplay(staff.startDate)],
     [t("staff.endDate"), formatDateDisplay(staff.endDate)],
@@ -795,6 +871,9 @@ function StaffDetailModal({
     [t("staff.gender"), staff.gender || "-"],
     [t("staff.dateOfBirth"), formatDateDisplay(staff.dateOfBirth)],
     [t("staff.address"), staff.address || "-"],
+    ...(staff.employeeType === "intern"
+      ? [[t("staff.internSchedule"), t(scheduleLabelKey)] as [string, string]]
+      : []),
   ];
 
   return (

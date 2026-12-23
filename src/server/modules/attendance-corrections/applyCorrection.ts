@@ -10,6 +10,7 @@ import { prisma } from "@/server/database/prisma";
 import { getStatusForCheckIn, minutesFromTime, WORK_RULES } from "@/server/modules/attendance/utils/attendanceData";
 import { evaluateAttendanceRecord } from "@/server/modules/attendance/attendance-evaluation";
 import { buildDerivedAttendanceColumns } from "@/server/modules/attendance/session-status";
+import { getEffectiveWorkSchedule } from "@/server/modules/attendance/effectiveWorkSchedule";
 import { dateTimeInCambodia } from "./correctionData";
 
 export type ApplyCorrectionResult = { error: string; status: number } | null;
@@ -140,12 +141,14 @@ export async function applyCorrection(body: {
     endOut: checkOut ?? null,
   };
   const evaluationAnchor = checkOut ?? checkIn;
+  const workSchedule = await getEffectiveWorkSchedule(correction.userId, dayStart);
   const evaluation = evaluateAttendanceRecord(correctedScans, evaluationAnchor, {
     morningCloseMinutes: minutesFromTime(WORK_RULES.lunch),
     lunchCloseMinutes: minutesFromTime(WORK_RULES.lunch),
     afternoonCloseMinutes: minutesFromTime(WORK_RULES.end),
     absentDetectionMinutes: minutesFromTime(WORK_RULES.start),
     lateAfterMinutes: minutesFromTime(WORK_RULES.onTimeUntil),
+    workSchedule,
     workDate: dayStart,
   });
   const derived = buildDerivedAttendanceColumns(evaluation, correctedScans);
@@ -167,7 +170,8 @@ export async function applyCorrection(body: {
         "totalWorkedMinutes" = ${derived.totalWorkedMinutes},
         "shortHoursMinutes" = ${derived.shortHoursMinutes},
         "isWorkdayComplete" = ${derived.isWorkdayComplete},
-        "checkoutSource" = ${derived.checkoutSource}::"CheckoutSource"
+        "checkoutSource" = ${derived.checkoutSource}::"CheckoutSource",
+        "workSchedule" = ${workSchedule}::"WorkSchedule"
       WHERE id = ${existing.id}
     `;
   } else if (specialCorrection) {
@@ -190,6 +194,7 @@ export async function applyCorrection(body: {
         "shortHoursMinutes",
         "isWorkdayComplete",
         "checkoutSource",
+        "workSchedule",
         "createdAt"
       )
       VALUES (
@@ -210,6 +215,7 @@ export async function applyCorrection(body: {
         ${derived.shortHoursMinutes},
         ${derived.isWorkdayComplete},
         ${derived.checkoutSource}::"CheckoutSource",
+        ${workSchedule}::"WorkSchedule",
         ${dayStart}
       )
     `;
@@ -231,6 +237,7 @@ export async function applyCorrection(body: {
         shortHoursMinutes: derived.shortHoursMinutes,
         isWorkdayComplete: derived.isWorkdayComplete,
         checkoutSource: derived.checkoutSource,
+        workSchedule,
       },
     });
   } else {
@@ -238,6 +245,7 @@ export async function applyCorrection(body: {
       data: {
         userId: correction.userId,
         workDate: dayStart,
+        workSchedule,
         morningIn: checkIn,
         lunchOut,
         afternoonIn,

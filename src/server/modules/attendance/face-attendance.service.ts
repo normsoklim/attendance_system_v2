@@ -21,6 +21,7 @@ import {
   LeaveStatus,
   Prisma,
   RoleName,
+  WorkSchedule,
 } from "@prisma/client";
 import { prisma } from "@/server/database/prisma";
 import { sendAttendanceAlert } from "@/server/integrations/notifications";
@@ -439,9 +440,15 @@ export async function recordFaceAttendance(
     const nowMinutes = getPhnomPenhMinutes(scannedAt);
     const endOfDayStart = timeToMinutes(schedule.endOfDayCheckOutTime);
     const checkedIn = !!existingAttendance?.morningIn;
+    // A half-day morning employee finishes the day at lunch check-out; after
+    // that the shift is complete and they must not be offered an early
+    // end-of-day check-out prompt.
     const checkedOut =
-      !!existingAttendance?.endOut ||
-      recordedEventTypes.has(AttendanceEventType.END_OF_DAY_OUT);
+      workSchedule === WorkSchedule.MORNING_SHIFT
+        ? !!existingAttendance?.lunchOut ||
+          recordedEventTypes.has(AttendanceEventType.LUNCH_OUT)
+        : !!existingAttendance?.endOut ||
+          recordedEventTypes.has(AttendanceEventType.END_OF_DAY_OUT);
 
     if (checkedIn && !checkedOut && nowMinutes < endOfDayStart) {
       await logVerification({
@@ -618,6 +625,7 @@ export async function recordFaceAttendance(
               afternoonIn,
               endOut,
               status,
+              workSchedule,
               totalWorkingMinutes: working.totalMinutes,
               // Persist the late check-in explanation so it appears in reports.
               ...(trimmedReason ? { note: trimmedReason } : {}),

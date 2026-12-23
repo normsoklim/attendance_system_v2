@@ -66,7 +66,9 @@ export const ATTENDANCE_ACTION_LABELS: Record<AttendanceEventType, string> = {
  *
  * When `workSchedule` is AFTERNOON_SHIFT the morning and lunch windows are
  * skipped entirely: an afternoon-shift employee is never asked to record a
- * morning check-in or lunch check-out.
+ * morning check-in or lunch check-out. When it is MORNING_SHIFT (a half-day
+ * morning intern) only the morning check-in and lunch check-out apply, and
+ * after the lunch break the shift is complete (no more actions that day).
  */
 export function getAttendanceAction(
   date: Date = new Date(),
@@ -85,6 +87,14 @@ export function getAttendanceAction(
     if (minutes < afternoonStart) return null;
     if (minutes < endOfDayStart) return AttendanceEventType.AFTERNOON_IN;
     return AttendanceEventType.END_OF_DAY_OUT;
+  }
+
+  // Morning-only half-day shift: morning check-in then lunch check-out.
+  if (workSchedule === WorkSchedule.MORNING_SHIFT) {
+    if (minutes < earlyCheckInStart) return null;
+    if (minutes < lunchStart) return AttendanceEventType.MORNING_IN;
+    if (minutes < afternoonStart) return AttendanceEventType.LUNCH_OUT;
+    return null;
   }
 
   // Morning check-in window opens at earlyCheckInStartTime (e.g. 07:00).
@@ -112,20 +122,27 @@ export function getAttendanceAction(
 export function getNextAttendanceAction(
   recordedEventTypes: AttendanceEventType[],
   date: Date = new Date(),
-  schedule: AttendanceScheduleTimes = DEFAULT_ATTENDANCE_SCHEDULE
+  schedule: AttendanceScheduleTimes = DEFAULT_ATTENDANCE_SCHEDULE,
+  workSchedule: WorkSchedule = WorkSchedule.NORMAL
 ): AttendanceAction | null {
   const recorded = new Set(recordedEventTypes);
-  const currentAction = getAttendanceAction(date, schedule);
+  const currentAction = getAttendanceAction(date, schedule, workSchedule);
 
-  // Before the morning check-in window opens no action can be recorded yet.
+  // Before the morning check-in window opens (or after a half-day shift is
+  // complete) no action can be recorded.
   if (!currentAction) return null;
 
-  const sequence: AttendanceEventType[] = [
-    AttendanceEventType.MORNING_IN,
-    AttendanceEventType.LUNCH_OUT,
-    AttendanceEventType.AFTERNOON_IN,
-    AttendanceEventType.END_OF_DAY_OUT,
-  ];
+  const sequence: AttendanceEventType[] =
+    workSchedule === WorkSchedule.AFTERNOON_SHIFT
+      ? [AttendanceEventType.AFTERNOON_IN, AttendanceEventType.END_OF_DAY_OUT]
+      : workSchedule === WorkSchedule.MORNING_SHIFT
+        ? [AttendanceEventType.MORNING_IN, AttendanceEventType.LUNCH_OUT]
+        : [
+            AttendanceEventType.MORNING_IN,
+            AttendanceEventType.LUNCH_OUT,
+            AttendanceEventType.AFTERNOON_IN,
+            AttendanceEventType.END_OF_DAY_OUT,
+          ];
 
   // Consider the current window and all later windows in the day.
   const startIndex = sequence.indexOf(currentAction);

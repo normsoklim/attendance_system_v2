@@ -21,12 +21,14 @@ import {
   LeaveStatus,
   Prisma,
   RoleName,
+  WorkSchedule,
 } from "@prisma/client";
 import { prisma } from "@/server/database/prisma";
 import { sendAttendanceAlert } from "@/server/integrations/notifications";
 import { calculateMobileAttendanceStatus } from "./attendance-status";
 import { evaluateAttendanceRecord } from "./attendance-evaluation";
 import { derivedAttendanceUpdate } from "./session-status";
+import { getEffectiveWorkSchedule } from "./effectiveWorkSchedule";
 import {
   ATTENDANCE_ACTION_LABELS,
   DEFAULT_ATTENDANCE_SCHEDULE,
@@ -193,6 +195,7 @@ function determineTelegramEvent(
   intent: "check-in" | "check-out",
   scanMinutes: number,
   schedule: AttendanceScheduleTimes,
+  workSchedule: WorkSchedule = WorkSchedule.NORMAL,
 ): AttendanceEventType | null {
   // Morning check-in window opens at earlyCheckInStartTime (e.g. 07:00).
   // morningCheckInTime (08:00) remains the Early / On Time boundary.
@@ -204,7 +207,19 @@ function determineTelegramEvent(
   const endOfDayStart = timeToMinutes(schedule.endOfDayCheckOutTime); // 17:00
 
   let currentWindowEvent: AttendanceEventType | null;
-  if (scanMinutes >= earlyCheckInStart && scanMinutes < lunchStart) {
+  if (workSchedule === WorkSchedule.AFTERNOON_SHIFT) {
+    if (scanMinutes < afternoonStart) return null;
+    currentWindowEvent =
+      scanMinutes < endOfDayStart
+        ? AttendanceEventType.AFTERNOON_IN
+        : AttendanceEventType.END_OF_DAY_OUT;
+  } else if (workSchedule === WorkSchedule.MORNING_SHIFT) {
+    if (scanMinutes < earlyCheckInStart || scanMinutes >= afternoonStart) return null;
+    currentWindowEvent =
+      scanMinutes < lunchStart
+        ? AttendanceEventType.MORNING_IN
+        : AttendanceEventType.LUNCH_OUT;
+  } else if (scanMinutes >= earlyCheckInStart && scanMinutes < lunchStart) {
     currentWindowEvent = AttendanceEventType.MORNING_IN;
   } else if (scanMinutes >= lunchStart && scanMinutes < afternoonStart) {
     currentWindowEvent = AttendanceEventType.LUNCH_OUT;
@@ -310,6 +325,7 @@ export async function recordTelegramAttendance(params: {
     );
   }
 
+  const workSchedule = await getEffectiveWorkSchedule(employeeId, workDate);
   const scannedAt = new Date();
 
   // 3. Persist the event transactionally (with a retry on serialization conflicts).
@@ -331,6 +347,7 @@ export async function recordTelegramAttendance(params: {
                 userId: employeeId,
                 workDate,
                 status: AttendanceStatus.INCOMPLETE,
+                workSchedule,
               },
               include: { events: true },
             });
@@ -343,9 +360,28 @@ export async function recordTelegramAttendance(params: {
             intent,
             scanMinutes,
             schedule,
+            workSchedule,
           );
 
           if (!action) {
+            if (
+              workSchedule === WorkSchedule.MORNING_SHIFT &&
+              scanMinutes >= LUNCH_WINDOW_END_MINUTES
+            ) {
+              throw new TelegramAttendanceError(
+                TelegramAttendanceErrorCode.NO_ACTION,
+                "Your morning shift is complete for today.",
+              );
+            }
+            if (
+              workSchedule === WorkSchedule.AFTERNOON_SHIFT &&
+              scanMinutes < LUNCH_WINDOW_END_MINUTES
+            ) {
+              throw new TelegramAttendanceError(
+                TelegramAttendanceErrorCode.NO_ACTION,
+                "Your afternoon shift has not started yet.",
+              );
+            }
             // 13:00-17:00 is the afternoon check-in window, so a check-out tap
             // here has no normal event to record. Leaving for the day early is
             // handled by the early check-out flow (which requires a reason), so
@@ -417,7 +453,7 @@ export async function recordTelegramAttendance(params: {
             lateAfterMinutes: timeToMinutes(schedule.lateAfter),
             absentDetectionMinutes: timeToMinutes(schedule.absentDetectionTime),
             currentTime: scannedAt,
-            workSchedule: attendance.workSchedule,
+            workSchedule,
           });
 
           // Persist the four session statuses and the 8-hour calculation so a
@@ -431,7 +467,7 @@ export async function recordTelegramAttendance(params: {
               afternoonCloseMinutes: timeToMinutes(schedule.endOfDayCheckOutTime),
               absentDetectionMinutes: timeToMinutes(schedule.absentDetectionTime),
               lateAfterMinutes: timeToMinutes(schedule.lateAfter),
-              workSchedule: attendance.workSchedule,
+              workSchedule,
               workDate,
             },
           );
@@ -444,6 +480,7 @@ export async function recordTelegramAttendance(params: {
               afternoonIn,
               endOut,
               status,
+              workSchedule,
               ...derivedAttendanceUpdate(evaluation, {
                 morningIn,
                 lunchOut,

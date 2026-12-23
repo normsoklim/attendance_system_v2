@@ -5,12 +5,13 @@
 
 import { NextResponse } from "next/server";
 import { prisma } from "@/server/database/prisma";
-import { AttendanceStatus, RoleName, UserRole } from "@prisma/client";
+import { AttendanceStatus, RoleName, UserRole, WorkSchedule } from "@prisma/client";
 import { sendAttendanceAlert } from "@/server/integrations/notifications";
 import { isKhmerNonWorkingHoliday } from "@/server/modules/attendance/utils/attendanceData";
 import { evaluateAttendanceRecord } from "@/server/modules/attendance/attendance-evaluation";
 import { derivedAttendanceUpdate } from "@/server/modules/attendance/session-status";
 import { LUNCH_WINDOW_END_MINUTES } from "@/server/modules/attendance/utils/attendanceAction";
+import { resolveEffectiveWorkSchedule } from "@/server/modules/attendance/effectiveWorkSchedule";
 
 export const dynamic = "force-dynamic";
 
@@ -128,6 +129,15 @@ export async function GET(request: Request) {
             endDate: { gte: new Date(`${currentDate}T00:00:00+07:00`) },
           },
         },
+        profile: {
+          select: { workSchedule: true },
+        },
+        workScheduleRequests: {
+          where: {
+            workDate: new Date(`${currentDate}T00:00:00+07:00`),
+            status: "APPROVED",
+          },
+        },
       },
     });
 
@@ -137,8 +147,18 @@ export async function GET(request: Request) {
     for (const user of users) {
       processedCount++;
 
-      // Skip if already has an attendance record for today
       const existingAttendance = user.attendances[0];
+      const workSchedule: WorkSchedule = resolveEffectiveWorkSchedule({
+        approvedRequest: user.workScheduleRequests[0]?.schedule,
+        attendanceSchedule: existingAttendance?.workSchedule,
+        profileSchedule: user.profile?.workSchedule,
+      });
+
+      // Afternoon-shift employees are not expected at the 09:00 cutoff, so
+      // never mark them absent in the morning.
+      if (workSchedule === WorkSchedule.AFTERNOON_SHIFT) continue;
+
+      // Skip if already has an attendance record for today
       if (existingAttendance) {
         // Check if they have a morning check-in. A check-in can be recorded either
         // as a MORNING_IN event row (QR / quick / face flows) OR only on the legacy
@@ -175,6 +195,7 @@ export async function GET(request: Request) {
               afternoonCloseMinutes: timeToMinutes(schedule.endOfDayCheckOutTime),
               absentDetectionMinutes: timeToMinutes(schedule.absentDetectionTime),
               lateAfterMinutes: timeToMinutes(schedule.lateAfter),
+              workSchedule,
               workDate: new Date(`${currentDate}T00:00:00+07:00`),
             });
             await prisma.attendance.update({
@@ -203,12 +224,14 @@ export async function GET(request: Request) {
             afternoonCloseMinutes: timeToMinutes(schedule.endOfDayCheckOutTime),
             absentDetectionMinutes: timeToMinutes(schedule.absentDetectionTime),
             lateAfterMinutes: timeToMinutes(schedule.lateAfter),
+            workSchedule,
             workDate: new Date(`${currentDate}T00:00:00+07:00`),
           });
           await prisma.attendance.update({
             where: { id: existingAttendance.id },
             data: {
               status: AttendanceStatus.ABSENT,
+              workSchedule,
               note: existingAttendance.note
                 ? `${existingAttendance.note} · Auto absent - no check-in after 09:00 cutoff.`
                 : "Auto absent - no check-in after 09:00 cutoff.",
@@ -252,6 +275,7 @@ export async function GET(request: Request) {
         afternoonCloseMinutes: timeToMinutes(schedule.endOfDayCheckOutTime),
         absentDetectionMinutes: timeToMinutes(schedule.absentDetectionTime),
         lateAfterMinutes: timeToMinutes(schedule.lateAfter),
+        workSchedule,
         workDate: new Date(`${currentDate}T00:00:00+07:00`),
       });
       await prisma.attendance.create({
@@ -260,6 +284,7 @@ export async function GET(request: Request) {
             connect: { id: user.id },
           },
           workDate: new Date(`${currentDate}T00:00:00+07:00`),
+          workSchedule,
           status: AttendanceStatus.ABSENT,
           note: "Auto absent - no morning check-in by 09:00 cutoff.",
           ...derivedAttendanceUpdate(absentEvaluation, absentScans),

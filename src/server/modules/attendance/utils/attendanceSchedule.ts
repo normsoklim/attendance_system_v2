@@ -48,16 +48,21 @@ export const WORK_SCHEDULE_LABELS: Record<WorkSchedule, string> = {
   [WorkSchedule.NORMAL]: "Normal Working Day",
   [WorkSchedule.AFTERNOON_SHIFT]: "Afternoon Shift",
   [WorkSchedule.EARLY]: "Early Shift",
+  [WorkSchedule.MORNING_SHIFT]: "Morning Shift (Half Day)",
 };
 
 /**
  * Which events are required for a given work schedule.
  *   NORMAL          -> all four events (morning + afternoon).
  *   AFTERNOON_SHIFT -> only afternoon check-in + end-of-day check-out.
+ *   MORNING_SHIFT   -> only morning check-in + lunch check-out.
  */
 export function getRequiredEvents(workSchedule: WorkSchedule): AttendanceEventType[] {
   if (workSchedule === WorkSchedule.AFTERNOON_SHIFT) {
     return [AttendanceEventType.AFTERNOON_IN, AttendanceEventType.END_OF_DAY_OUT];
+  }
+  if (workSchedule === WorkSchedule.MORNING_SHIFT) {
+    return [AttendanceEventType.MORNING_IN, AttendanceEventType.LUNCH_OUT];
   }
   return [...EVENT_SEQUENCE];
 }

@@ -14,6 +14,17 @@ function normalizeEmployeeType(value?: string | null): "regular" | "probation" |
   return value === "intern" || value === "probation" || value === "regular" ? value : "regular";
 }
 
+function normalizeWorkSchedule(
+  value?: string | null
+): "NORMAL" | "AFTERNOON_SHIFT" | "EARLY" | "MORNING_SHIFT" {
+  return value === "MORNING_SHIFT" ||
+    value === "AFTERNOON_SHIFT" ||
+    value === "EARLY" ||
+    value === "NORMAL"
+    ? value
+    : "NORMAL";
+}
+
 const EMPLOYMENT_STATUSES = ["active", "on_leave", "suspended", "resigned", "terminated", "retired"] as const;
 function normalizeEmploymentStatus(value?: string | null): "active" | "on_leave" | "suspended" | "resigned" | "terminated" | "retired" {
   return EMPLOYMENT_STATUSES.includes(value as (typeof EMPLOYMENT_STATUSES)[number])
@@ -72,6 +83,7 @@ export async function getStaffData(): Promise<StaffMember[]> {
           address: true,
           position: true,
           employeeType: true,
+          workSchedule: true,
           photoUrl: true,
         },
       },
@@ -95,6 +107,7 @@ export async function getStaffData(): Promise<StaffMember[]> {
       department: user.department?.name || "General",
       cardId: user.id.slice(-8).toUpperCase(),
       employeeType,
+      workSchedule: normalizeWorkSchedule(savedProfile?.workSchedule),
       employmentStatus,
       joinDate: user.createdAt.toISOString().slice(0, 10),
       photoUrl: savedProfile?.photoUrl || undefined,

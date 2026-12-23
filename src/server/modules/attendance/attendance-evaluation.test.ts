@@ -214,3 +214,57 @@ test("Daily status calculators: no check-in at all past cutoff -> ABSENT", () =>
     AttendanceStatus.ABSENT,
   );
 });
+
+test("MORNING_SHIFT: morning only, afternoon/end-of-day NOT_ELIGIBLE, no auto checkout", () => {
+  const r = evaluateAttendance(
+    {
+      morningCheckIn: at("08:00"),
+      lunchCheckOut: null,
+      afternoonCheckIn: null,
+      endOfDayCheckOut: null,
+    },
+    at("20:30"),
+    { workSchedule: "MORNING_SHIFT", absentDetectionMinutes: 9 * 60 },
+  );
+  assert.equal(r.morningStatus, "PRESENT");
+  assert.equal(r.lunchStatus, "MISSED");
+  assert.equal(r.afternoonStatus, "NOT_ELIGIBLE");
+  assert.equal(r.endOfDayStatus, "NOT_ELIGIBLE");
+  assert.equal(r.endOfDayEligible, false);
+  assert.equal(r.shouldAutoCheckout, false);
+  assert.equal(r.dailyStatus, "PRESENT");
+});
+
+test("MORNING_SHIFT: no morning check-in -> ABSENT, no afternoon absence", () => {
+  const r = evaluateAttendance(
+    {
+      morningCheckIn: null,
+      lunchCheckOut: null,
+      afternoonCheckIn: null,
+      endOfDayCheckOut: null,
+    },
+    at("12:30"),
+    { workSchedule: "MORNING_SHIFT", absentDetectionMinutes: 9 * 60 },
+  );
+  assert.equal(r.morningStatus, "ABSENT");
+  assert.equal(r.lunchStatus, "NOT_ELIGIBLE");
+  assert.equal(r.afternoonStatus, "NOT_ELIGIBLE");
+  assert.equal(r.endOfDayStatus, "NOT_ELIGIBLE");
+  assert.equal(r.dailyStatus, "ABSENT");
+});
+
+test("Daily status calculators: MORNING_SHIFT uses morning scan and skips afternoon", () => {
+  const base = {
+    hasMorningIn: true,
+    morningInTime: at("08:00"),
+    hasLunchOut: false,
+    hasAfternoonIn: false,
+    hasEndOfDayOut: false,
+    lateAfterMinutes: 8 * 60 + 15,
+    absentDetectionMinutes: 9 * 60,
+    currentTime: at("17:30"),
+    workSchedule: "MORNING_SHIFT" as const,
+  };
+  assert.equal(calculateAttendanceStatus(base), AttendanceStatus.PRESENT);
+  assert.equal(calculateMobileAttendanceStatus(base), AttendanceStatus.PRESENT);
+});

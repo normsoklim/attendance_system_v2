@@ -68,6 +68,7 @@ export async function GET(request: NextRequest) {
       address:     user.profile?.address || undefined,
       position:    user.profile?.position || getRoleLabel(resolvedRole),
       employeeType: normalizeEmployeeType(user.profile?.employeeType),
+      workSchedule: user.profile?.workSchedule || "NORMAL",
       // Employment status is sourced from the canonical User.status column.
       employmentStatus: normalizeEmploymentStatus(user.status),
       bio:         user.profile?.bio || undefined,
@@ -163,6 +164,8 @@ export async function PATCH(request: NextRequest) {
     data:  { status: employmentStatus },
   });
 
+  const nextWorkSchedule =
+    employeeType === "intern" ? user.profile?.workSchedule || "NORMAL" : "NORMAL";
   const updatedProfile = await prisma.profile.upsert({
     where: { userId },
     update: {
@@ -174,6 +177,7 @@ export async function PATCH(request: NextRequest) {
       address:     getValue("address"),
       position:    getValue("position"),
       employeeType,
+      workSchedule: nextWorkSchedule,
       bio:         getValue("bio"),
       photoUrl,
     },
@@ -187,6 +191,7 @@ export async function PATCH(request: NextRequest) {
       address:     getValue("address"),
       position:    getValue("position"),
       employeeType,
+      workSchedule: nextWorkSchedule,
       bio:         getValue("bio"),
       photoUrl,
     },
@@ -211,6 +216,7 @@ export async function PATCH(request: NextRequest) {
     address:     updatedProfile.address || undefined,
     position:    updatedProfile.position || undefined,
     employeeType: normalizeEmployeeType(updatedProfile.employeeType),
+    workSchedule: updatedProfile.workSchedule || "NORMAL",
     employmentStatus,
     bio:         updatedProfile.bio || undefined,
     photoUrl:    updatedProfile.photoUrl || undefined,
