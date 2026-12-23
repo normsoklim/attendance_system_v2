@@ -69,6 +69,19 @@ function verifyCronAuth(request: Request): boolean {
   return authHeader === `Bearer ${cronSecret}`;
 }
 
+/** Escape a value for Telegram's HTML parse mode. */
+const AMP = String.fromCharCode(38);
+const HTML_ESCAPES: Record<string, string> = {
+  "&": `${AMP}amp;`,
+  "<": `${AMP}lt;`,
+  ">": `${AMP}gt;`,
+  '"': `${AMP}quot;`,
+};
+
+function escapeHtml(value: string) {
+  return String(value).replace(/[&<>"]/g, (char) => HTML_ESCAPES[char] ?? char);
+}
+
 function getPhnomPenhWeekday(): string {
   return new Intl.DateTimeFormat("en-US", {
     timeZone: "Asia/Phnom_Penh",
@@ -208,6 +221,16 @@ async function runReminders() {
   // Admin/HR in a single summary message at the end of the run.
   const unlinked: string[] = [];
 
+  // Every employee who has not checked in/out for at least one required event
+  // today, with the events they missed and whether any channel could reach
+  // them. Reported to the Admin/HR group chat as a count + list at the end of
+  // the run.
+  const missedUsers: Array<{
+    name: string;
+    events: string[];
+    reachable: boolean;
+  }> = [];
+
   for (const user of users) {
     // Skip anyone who is not an active employee (resigned, terminated, ...).
     if (!REMINDABLE_STATUSES.has(user.status)) continue;
@@ -294,6 +317,16 @@ async function runReminders() {
     // only when it is BOTH enabled in the employee's preferences AND reachable
     // (email on file, Telegram chat linked, Teams conversation linked).
     const activeChannels = activeReminderChannels(user);
+
+    // Record every employee who has not checked in/out for a required event,
+    // whether or not we can reach them, so the Admin/HR group chat gets an
+    // accurate count of who is still missing a scan.
+    const missedEvents = remindable.map((entry) => EVENT_LABELS[entry.eventType]);
+    missedUsers.push({
+      name: user.name,
+      events: missedEvents,
+      reachable: activeChannels.length > 0,
+    });
 
     // Nobody can be reached — report to Admin/HR instead of silently dropping
     // the reminder.
@@ -433,19 +466,36 @@ async function runReminders() {
     }
   }
 
-  // Phase 4 — report unlinked employees to Admin/HR via the reminder bot's
-  // office chat (best-effort; never fails the run). This is the management view
-  // of every employee who forgot an event and could not be reached because they
-  // have not connected Telegram or Microsoft Teams yet.
-  if (unlinked.length > 0) {
-    const uniqueNames = Array.from(new Set(unlinked));
+  // Report to Admin/HR via the reminder bot's office chat (best-effort; never
+  // fails the run). Plain text with "-" lines: a count of every employee who
+  // has not checked in/out today, then one line per employee with the events
+  // they missed. Employees who could not be reached are marked "not connected".
+  if (missedUsers.length > 0) {
+    const total = missedUsers.length;
+    const notConnected = missedUsers.filter((u) => !u.reachable);
+    const MAX_LISTED = 30;
+    const listed = missedUsers.slice(0, MAX_LISTED);
+    const remaining = total - listed.length;
+
     const lines = [
-      `⚠️ <b>Attendance reminders not delivered</b>`,
-      `<blockquote>${uniqueNames
-        .map((n) => `👤 ${n} — Telegram/Teams: not connected`)
-        .join("\n")}</blockquote>`,
-      `These employees missed an attendance event but have not connected Telegram or Microsoft Teams.`,
+      `Attendance Reminder`,
+      `- ${total} ${total === 1 ? "employee has" : "employees have"} not checked in/out today`,
     ];
+
+    for (const u of listed) {
+      const events = u.events.join(", ");
+      const suffix = u.reachable ? "" : " (not connected)";
+      lines.push(`- ${escapeHtml(u.name)} — ${escapeHtml(events)}${suffix}`);
+    }
+    if (remaining > 0) {
+      lines.push(`- ... and ${remaining} more`);
+    }
+    if (notConnected.length > 0) {
+      lines.push(
+        `- ${notConnected.length} could not be reminded because Telegram/Microsoft Teams is not connected`,
+      );
+    }
+
     try {
       await sendTelegramMessage("reminder", lines.join("\n"), { silent: true });
     } catch {
