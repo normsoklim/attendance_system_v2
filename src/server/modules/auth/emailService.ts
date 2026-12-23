@@ -361,3 +361,100 @@ export async function sendAttendanceReminderEmail(
     };
   }
 }
+
+export interface SendPermissionReviewEmailParams {
+  to: string;
+  staffName: string;
+  leaveType: string;
+  days: number;
+  fromDate: string;
+  toDate: string;
+  returnDate?: string;
+  reason: string;
+  status: "approved" | "rejected";
+  reviewedBy: string;
+  managerComment?: string;
+  appUrl?: string;
+}
+
+/**
+ * Send the leave/permission decision (approved or rejected) to the employee's
+ * email address. Mirrors the other transactional emails but with review copy.
+ */
+export async function sendPermissionReviewEmail(
+  params: SendPermissionReviewEmailParams
+): Promise<SendOtpEmailResult> {
+  const transport = getTransporter();
+  const appUrl = resolveAppUrl(params.appUrl);
+  const approved = params.status === "approved";
+  const decisionLabel = approved ? "Approved" : "Rejected";
+  const decisionColor = approved ? BRAND.company : "#991b1b";
+
+  const content = `
+          <div style="margin: 0 0 12px;">${renderStatusPill(decisionLabel)}</div>
+          <h2 style="margin: 0 0 12px; color: ${BRAND.heading}; font-size: 20px;">Hi ${escapeHtml(params.staffName)},</h2>
+          <p style="margin: 0 0 8px; color: ${BRAND.body}; font-size: 16px;">Your permission request has been <strong style="color: ${decisionColor};">${escapeHtml(decisionLabel.toLowerCase())}</strong>.</p>
+          <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin: 16px 0; border-collapse: collapse;">
+            <tr>
+              <td style="padding: 8px 0; color: ${BRAND.muted}; font-size: 14px; width: 40%;">Leave type</td>
+              <td style="padding: 8px 0; color: ${BRAND.heading}; font-size: 14px; font-weight: 600;">${escapeHtml(params.leaveType)}</td>
+            </tr>
+            <tr>
+              <td style="padding: 8px 0; color: ${BRAND.muted}; font-size: 14px;">Duration</td>
+              <td style="padding: 8px 0; color: ${BRAND.heading}; font-size: 14px; font-weight: 600;">${params.days} ${params.days > 1 ? "days" : "day"}</td>
+            </tr>
+            <tr>
+              <td style="padding: 8px 0; color: ${BRAND.muted}; font-size: 14px;">From</td>
+              <td style="padding: 8px 0; color: ${BRAND.heading}; font-size: 14px; font-weight: 600;">${escapeHtml(params.fromDate)}</td>
+            </tr>
+            <tr>
+              <td style="padding: 8px 0; color: ${BRAND.muted}; font-size: 14px;">To</td>
+              <td style="padding: 8px 0; color: ${BRAND.heading}; font-size: 14px; font-weight: 600;">${escapeHtml(params.toDate)}</td>
+            </tr>
+            ${params.returnDate ? `<tr>
+              <td style="padding: 8px 0; color: ${BRAND.muted}; font-size: 14px;">Return date</td>
+              <td style="padding: 8px 0; color: ${BRAND.heading}; font-size: 14px; font-weight: 600;">${escapeHtml(params.returnDate)}</td>
+            </tr>` : ""}
+            <tr>
+              <td style="padding: 8px 0; color: ${BRAND.muted}; font-size: 14px;">Reason</td>
+              <td style="padding: 8px 0; color: ${BRAND.heading}; font-size: 14px; font-weight: 600;">${escapeHtml(params.reason)}</td>
+            </tr>
+            <tr>
+              <td style="padding: 8px 0; color: ${BRAND.muted}; font-size: 14px;">Reviewed by</td>
+              <td style="padding: 8px 0; color: ${BRAND.heading}; font-size: 14px; font-weight: 600;">${escapeHtml(params.reviewedBy)}</td>
+            </tr>
+            ${params.managerComment ? `<tr>
+              <td style="padding: 8px 0; color: ${BRAND.muted}; font-size: 14px;">Comment</td>
+              <td style="padding: 8px 0; color: ${BRAND.heading}; font-size: 14px; font-weight: 600;">${escapeHtml(params.managerComment)}</td>
+            </tr>` : ""}
+          </table>
+          ${renderButton(appUrl, "Open Attendance App")}`;
+
+  const mailOptions: SendMailOptions = {
+    from: fromHeader(),
+    to: params.to,
+    subject: `Permission request ${decisionLabel.toLowerCase()}`,
+    html: renderEmailLayout({
+      documentTitle: `Permission ${decisionLabel}`,
+      subtitle: `Permission ${decisionLabel}`,
+      preheader: `Your permission request has been ${decisionLabel.toLowerCase()}.`,
+      content,
+      appUrl,
+    }),
+  };
+
+  try {
+    const info = await transport.sendMail(mailOptions);
+    return {
+      success: true,
+      messageId: info.messageId,
+      previewUrl: nodemailer.getTestMessageUrl(info) || undefined,
+    };
+  } catch (error) {
+    console.error("[emailService] Failed to send permission review email:", error);
+    return {
+      success: false,
+      error: error instanceof Error ? error.message : "Unknown error",
+    };
+  }
+}

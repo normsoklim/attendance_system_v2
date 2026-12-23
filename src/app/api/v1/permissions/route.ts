@@ -22,6 +22,7 @@ import {
 import { listCorrections } from "@/server/modules/attendance-corrections/correctionData";
 import { WORK_RULES } from "@/server/modules/attendance/utils/attendanceData";
 import { sendPermissionAlert, sendPermissionReviewAlert } from "@/server/integrations/notifications";
+import { sendPermissionReviewEmail } from "@/server/modules/auth/emailService";
 import type { LeaveType, PermissionStatus } from "@/shared/types";
 import { checkSupportingDocumentUpload } from "@/shared/security/file-signature";
 
@@ -399,7 +400,7 @@ export async function PATCH(request: Request) {
       }
     }
 
-    // Notify Telegram + Teams of the review outcome (approved / rejected).
+    // Notify Telegram + Teams + email of the review outcome (approved / rejected).
     if (body.status === "approved" || body.status === "rejected") {
       try {
         const reviewed = await prisma.leaveRequest.findUnique({
@@ -407,18 +408,51 @@ export async function PATCH(request: Request) {
           include: { user: { include: { profile: true } } },
         });
         if (reviewed) {
+          const staffName = reviewed.user.profile?.name || reviewed.user.name;
+          const leaveType = toClientLeaveType(reviewed.type);
+          const fromDate = dateOnly(reviewed.startDate);
+          const toDate = dateOnly(reviewed.endDate);
+          const returnDate = reviewed.returnDate ? dateOnly(reviewed.returnDate) : undefined;
+          const reviewedBy = body.actorName || body.actorRole || "HR/Boss";
+          const managerComment = body.managerComment?.trim() || undefined;
+
           await sendPermissionReviewAlert({
-            staffName: reviewed.user.profile?.name || reviewed.user.name,
-            leaveType: toClientLeaveType(reviewed.type),
+            staffName,
+            leaveType,
             days: reviewed.days,
-            fromDate: dateOnly(reviewed.startDate),
-            toDate: dateOnly(reviewed.endDate),
-            returnDate: reviewed.returnDate ? dateOnly(reviewed.returnDate) : undefined,
+            fromDate,
+            toDate,
+            returnDate,
             reason: reviewed.reason,
             status: body.status,
-            reviewedBy: body.actorName || body.actorRole,
-            managerComment: body.managerComment?.trim() || undefined,
+            reviewedBy,
+            managerComment,
           });
+
+          // Automatically email the employee their approval/rejection decision.
+          const recipientEmail =
+            reviewed.requesterEmail ||
+            reviewed.user.profile?.email ||
+            reviewed.user.email ||
+            "";
+          if (recipientEmail) {
+            const emailResult = await sendPermissionReviewEmail({
+              to: recipientEmail,
+              staffName,
+              leaveType,
+              days: reviewed.days,
+              fromDate,
+              toDate,
+              returnDate,
+              reason: reviewed.reason,
+              status: body.status,
+              reviewedBy,
+              managerComment,
+            });
+            if (!emailResult.success) {
+              console.error("[permissions] review email failed:", emailResult.error);
+            }
+          }
         }
       } catch (notifyError) {
         console.error("[permissions] review notification failed:", notifyError);

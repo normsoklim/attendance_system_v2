@@ -315,28 +315,6 @@ export default function PermissionPage({
     }
   }
 
-  function getEmailUrl(
-    request: AttendanceSnapshot["permissions"][number],
-    status: PermissionStatus,
-    managerComment: string,
-  ) {
-    const staff = snapshot.staff.find((s) => s.id === request.staffId);
-    const decision = status === "approved" ? t("perm.emailApproved") : status === "rejected" ? t("perm.emailRejected") : t("perm.emailUpdated");
-    const subject = `${t("perm.emailSubjectPrefix")} ${decision}`;
-    const body = [
-      `${t("perm.emailHello")} ${staff?.name || "there"},`,
-      "",
-      `${t("perm.emailRequestLine")} (${leaveTypeLabel(request.leaveType)}) ${formatDateDisplay(request.fromDate)} → ${formatDateDisplay(request.toDate || request.fromDate)} — ${decision}.`,
-      managerComment.trim() ? `${t("perm.commentLabel")} ${managerComment.trim()}` : "",
-      "",
-      `${t("perm.emailReviewedBy")} ${currentUser?.name || "HR/Boss"}`,
-    ].filter(Boolean).join("\n");
-    const to = encodeURIComponent(request.requesterEmail || "");
-    const encodedSubject = encodeURIComponent(subject);
-    const encodedBody = encodeURIComponent(body);
-    return `https://mail.google.com/mail/?view=cm&fs=1&to=${to}&su=${encodedSubject}&body=${encodedBody}`;
-  }
-
   function openProfileImage(staff?: AttendanceSnapshot["staff"][number]) {
     if (!staff?.photoUrl) return;
     void dialog.show({
@@ -432,38 +410,6 @@ export default function PermissionPage({
 
   function isPdfFile(url: string) {
     return /\.pdf$/i.test(url.split("?")[0]);
-  }
-
-  async function askToOpenEmail(
-    request: AttendanceSnapshot["permissions"][number],
-    status: PermissionStatus,
-    managerComment: string,
-  ) {
-    if (!request.requesterEmail) {
-      setMessage(t("perm.updatedNoEmail"));
-      // Replace the loading dialog with the success confirmation.
-      await dialog.show({
-        icon: "success",
-        title: t("perm.permissionUpdated"),
-        text: t("perm.updatedNoEmail"),
-        confirmButtonColor: "#086444",
-      });
-      return;
-    }
-
-    const result = await dialog.show({
-      icon: "success",
-      title: t("perm.permissionUpdated"),
-      text: `${t("perm.openEmailDraft")} ${request.requesterEmail}?`,
-      showCancelButton: true,
-      confirmButtonText: "Gmail",
-      cancelButtonText: t("perm.skip"),
-      confirmButtonColor: "#086444",
-    });
-
-    if (result.isConfirmed) {
-      window.open(getEmailUrl(request, status, managerComment), "_blank", "noopener,noreferrer");
-    }
   }
 
   async function updatePermission(id: string, status: PermissionStatus) {
@@ -568,25 +514,15 @@ export default function PermissionPage({
       } catch {
         // A refresh failure must not hide the success confirmation.
       }
-      if (targetRequest) {
-        if (!targetRequest.requesterEmail) {
-          await dialog.show({
-            icon: "success",
-            title: t("perm.permissionUpdated"),
-            text: t("perm.updatedNoEmail"),
-            confirmButtonColor: "#086444",
-          });
-        } else {
-          window.open(getEmailUrl(targetRequest, status, managerComment), "_blank", "noopener,noreferrer");
-        }
-      } else {
-        // Replace the loading dialog with the success confirmation.
-        await dialog.show({
-          icon: "success",
-          title: t("perm.permissionUpdated"),
-          confirmButtonColor: "#086444",
-        });
-      }
+      // The server automatically emails the employee their decision, so we only
+      // need to replace the loading dialog with a success confirmation.
+      dialog.close();
+      await dialog.show({
+        icon: "success",
+        title: t("perm.permissionUpdated"),
+        text: t("perm.emailSent"),
+        confirmButtonColor: "#086444",
+      });
     } catch (err) {
       playSound("permission-rejected");
       const errorMessage = err instanceof Error ? err.message : t("perm.updateFailed");

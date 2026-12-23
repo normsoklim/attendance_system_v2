@@ -1752,6 +1752,80 @@ export default function Dashboard({ snapshot }: { snapshot: AttendanceSnapshot }
           </div>
         </article>
 
+        {/* Attendance Overview — stacked bar chart with department groups + rich legend */}
+        <article className="card dashboard-chart-card chart-card--donut">
+          <div className="chart-card-header chart-card-header--row">
+            <div className="chart-card-heading">
+              <span className="chart-card-icon chart-card-icon--overview" aria-hidden="true">
+                <UserCheck size={17} />
+              </span>
+              <div>
+                <h2 className="section-title">{t("dash.overviewTitle")}</h2>
+                <p className="muted">{t("dash.overviewSub")} {isPeriodMode ? periodLabel : isToday ? t("dash.today") : selectedDate}.</p>
+              </div>
+            </div>
+            <span className="chart-card-badge">{attendanceRate}%</span>
+          </div>
+          {overviewLegendData.length === 0 ? (
+            <p className="dashboard-chart-empty chart-empty--donut">{t("dash.noData")}</p>
+          ) : (
+            <div className="chart-donut-layout">
+              <div className="chart-stacked-wrap">
+                <ResponsiveContainer width="100%" height={220}>
+                  <BarChart data={overviewChartData} margin={{ top: 8, right: 8, left: -14, bottom: 0 }} barCategoryGap="28%">
+                    <CartesianGrid vertical={false} stroke="var(--line-light)" strokeDasharray="4 6" />
+                    <XAxis
+                      dataKey="department"
+                      tickLine={false}
+                      axisLine={false}
+                      interval="preserveStartEnd"
+                      tick={{ fontSize: 11, fill: "var(--muted)" }}
+                      dy={8}
+                    />
+                    <YAxis
+                      allowDecimals={false}
+                      tickLine={false}
+                      axisLine={false}
+                      tick={{ fontSize: 11, fill: "var(--muted)" }}
+                      width={44}
+                    />
+                    <Tooltip
+                      content={<LineTooltip />}
+                      cursor={{ fill: "var(--company-subtle)", radius: 10 }}
+                    />
+                    {overviewSeries
+                      .filter((series) => overviewLegendData.some((item) => item.key === series.key))
+                      .map((series, index, visibleSeries) => (
+                        <Bar
+                          key={series.key}
+                          dataKey={series.key}
+                          name={t(series.labelKey)}
+                          stackId="overviewStatus"
+                          fill={series.color}
+                          stroke="var(--surface)"
+                          strokeWidth={1.5}
+                          radius={index === visibleSeries.length - 1 ? [6, 6, 0, 0] : [0, 0, 0, 0]}
+                          maxBarSize={48}
+                          opacity={activeOverviewKey === undefined || activeOverviewKey === series.key ? 1 : 0.35}
+                          animationDuration={700}
+                          onMouseEnter={() =>
+                            setActiveOverviewIndex(overviewLegendData.findIndex((item) => item.key === series.key))
+                          }
+                          onMouseLeave={() => setActiveOverviewIndex(null)}
+                        />
+                      ))}
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+              <DonutLegendList
+                data={overviewLegendData}
+                activeIndex={activeOverviewIndex}
+                onHover={setActiveOverviewIndex}
+                onSelect={selectDonutSlice}
+              />
+            </div>
+          )}
+        </article>
         {/* Attendance Distribution — donut + rich legend */}
         <article className="card dashboard-chart-card chart-card--donut">
           <div className="chart-card-header chart-card-header--row">
@@ -2515,4 +2589,5 @@ const FILTER_CHIPS: { key: string | null; labelKey: TranslationKey; color: strin
   { key: "joined_event", labelKey: "dash.joinedEvent", color: "#0369a1" },
   { key: "none", labelKey: "dash.pending", color: "#475569" },
 ];
+
 
