@@ -72,6 +72,8 @@ export default function PermissionPage({
   const reviewingRef = useRef(false);
   const [requestPage, setRequestPage] = useState(1);
   const [requestQuery, setRequestQuery] = useState("");
+  const [myRequestPage, setMyRequestPage] = useState(1);
+  const [myRequestQuery, setMyRequestQuery] = useState("");
   const sickDocRef = useRef<HTMLInputElement>(null);
   // A leave with a half-day fraction (0.5, 1.5, ...) ends on a half day, so the
   // employee must choose which half of the final day they are off.
@@ -101,6 +103,27 @@ export default function PermissionPage({
       })
     : baseRequests;
 
+  // Own request history for reviewers (boss / HR / admin / super admin), so
+  // they can track their own submitted requests just like a regular user.
+  const ownRequests = snapshot.permissions.filter((r) => r.staffId === ownStaffId);
+  const myRequestQueryLower = myRequestQuery.trim().toLowerCase();
+  const myVisibleRequests = myRequestQueryLower
+    ? ownRequests.filter((request) => {
+        const staff = snapshot.staff.find((s) => s.id === request.staffId);
+        return [
+          staff?.name,
+          request.reason,
+          leaveTypeLabel(request.leaveType),
+          statusLabel(request.status),
+          formatDateDisplay(request.fromDate),
+          formatDateDisplay(request.toDate),
+        ]
+          .join(" ")
+          .toLowerCase()
+          .includes(myRequestQueryLower);
+      })
+    : ownRequests;
+
   // Pagination for the request lists (10 per page).
   const REQUEST_PAGE_SIZE = 10;
   const requestTotalPages = Math.max(1, Math.ceil(visibleRequests.length / REQUEST_PAGE_SIZE));
@@ -108,6 +131,12 @@ export default function PermissionPage({
   const paginatedRequests = visibleRequests.slice(
     (requestPageClamped - 1) * REQUEST_PAGE_SIZE,
     requestPageClamped * REQUEST_PAGE_SIZE
+  );
+  const myRequestTotalPages = Math.max(1, Math.ceil(myVisibleRequests.length / REQUEST_PAGE_SIZE));
+  const myRequestPageClamped = Math.min(myRequestPage, myRequestTotalPages);
+  const paginatedMyRequests = myVisibleRequests.slice(
+    (myRequestPageClamped - 1) * REQUEST_PAGE_SIZE,
+    myRequestPageClamped * REQUEST_PAGE_SIZE
   );
 
   // Header summary counts (display only — derived from the same list the
@@ -135,6 +164,10 @@ export default function PermissionPage({
   React.useEffect(() => {
     setRequestPage(1);
   }, [visibleRequests.length]);
+
+  React.useEffect(() => {
+    setMyRequestPage(1);
+  }, [myVisibleRequests.length]);
 
   // Auto-calculate the "to date" (and the return date) from the chosen
   // "from date" and number of days. A half day (0.5) still occupies a single
@@ -937,22 +970,25 @@ export default function PermissionPage({
     );
   }
 
-  function renderRequestSearch() {
+  function renderRequestSearch(
+    query: string = requestQuery,
+    setQuery: (value: string) => void = setRequestQuery,
+  ) {
     return (
       <div className="dept-search perm-search">
         <Search size={16} aria-hidden="true" />
         <input
           type="search"
-          value={requestQuery}
-          onChange={(e) => setRequestQuery(e.target.value)}
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
           placeholder={t("activity.searchPlaceholder")}
           aria-label={t("activity.searchPlaceholder")}
         />
-        {requestQuery && (
+        {query && (
           <button
             type="button"
             className="dept-search-clear"
-            onClick={() => setRequestQuery("")}
+            onClick={() => setQuery("")}
             aria-label={t("activity.searchClear")}
           >
             <X size={14} />
@@ -962,32 +998,83 @@ export default function PermissionPage({
     );
   }
 
-  function renderPagination() {
+  function renderPagination(
+    page: number = requestPageClamped,
+    totalPages: number = requestTotalPages,
+    setPage: React.Dispatch<React.SetStateAction<number>> = setRequestPage,
+  ) {
     return (
       <div className="perm-pagination">
         <button
           type="button"
           className="perm-page-btn"
-          onClick={() => setRequestPage((page) => Math.max(1, page - 1))}
-          disabled={requestPageClamped === 1}
+          onClick={() => setPage((current) => Math.max(1, current - 1))}
+          disabled={page === 1}
           aria-label={t("hist.previousPage")}
           title={t("hist.previousPage")}
         >
           <ChevronLeft size={18} aria-hidden="true" />
         </button>
         <span className="perm-page-status" aria-live="polite">
-          {t("dash.page")} <strong>{requestPageClamped}</strong> {t("dash.of")} {requestTotalPages}
+          {t("dash.page")} <strong>{page}</strong> {t("dash.of")} {totalPages}
         </span>
         <button
           type="button"
           className="perm-page-btn"
-          onClick={() => setRequestPage((page) => Math.min(requestTotalPages, page + 1))}
-          disabled={requestPageClamped === requestTotalPages}
+          onClick={() => setPage((current) => Math.min(totalPages, current + 1))}
+          disabled={page === totalPages}
           aria-label={t("hist.nextPage")}
           title={t("hist.nextPage")}
         >
           <ChevronRight size={18} aria-hidden="true" />
         </button>
+      </div>
+    );
+  }
+
+  function renderMyRequestList(requests: AttendanceSnapshot["permissions"]) {
+    return (
+      <div className="my-req-list">
+        {requests.map((request) => (
+          <article key={request.id} className={`my-req-card my-req-card--${request.status}`}>
+            <div className="my-req-head">
+              <span className="my-req-type">{leaveTypeLabel(request.leaveType)}</span>
+              <span className={`pill ${request.status}`}>{statusLabel(request.status)}</span>
+            </div>
+            <div className="my-req-meta">
+              <span className="my-req-chip">
+                <span className="my-req-chip-label">{t("perm.from")}</span>
+                {formatDateDisplay(request.fromDate)}
+              </span>
+              {(request.toDate || request.returnDate) && (
+                <span className="my-req-chip">
+                  <span className="my-req-chip-label">{request.toDate ? t("perm.to") : t("perm.return")}</span>
+                  {formatDateDisplay(request.toDate || request.returnDate)}
+                </span>
+              )}
+              {request.toDate && request.returnDate && (
+                <span className="my-req-chip">
+                  <span className="my-req-chip-label">{t("perm.return")}</span>
+                  {formatDateDisplay(request.returnDate)}
+                </span>
+              )}
+              <span className="my-req-chip">
+                <span className="my-req-chip-label">{t("perm.duration")}</span>
+                {request.days} {request.days > 1 ? t("perm.daysPlural") : t("perm.day")}
+              </span>
+            </div>
+            <p className="my-req-reason">{request.reason}</p>
+            {request.managerComment && (
+              <div className="my-req-comment">
+                <span className="my-req-comment-label">{t("perm.managerCommentLabel")}</span>
+                {request.managerComment}
+              </div>
+            )}
+            <p className="my-req-submitted">
+              {t("perm.submitted")}: {formatDateTimeDisplay(request.createdAt)}
+            </p>
+          </article>
+        ))}
       </div>
     );
   }
@@ -1096,6 +1183,23 @@ export default function PermissionPage({
           })}
           {renderLeaveForm({ submitLabel: t("perm.sendRequest"), onSubmit: submitPermission, disabled: false })}
         </div>
+        <div className="card perm-card">
+          {renderCardHead({
+            icon: <ClipboardList size={20} />,
+            title: t("perm.myRequests"),
+            count: myVisibleRequests.length,
+          })}
+          {renderRequestSearch(myRequestQuery, setMyRequestQuery)}
+          {myVisibleRequests.length === 0 ? (
+            <div className="my-req-empty">
+              <span className="my-req-empty-icon"><FileText size={22} /></span>
+              <p>{t("perm.noRequestsYet")}</p>
+            </div>
+          ) : (
+            renderMyRequestList(paginatedMyRequests)
+          )}
+          {renderPagination(myRequestPageClamped, myRequestTotalPages, setMyRequestPage)}
+        </div>
       </section>
     );
   }
@@ -1134,48 +1238,7 @@ export default function PermissionPage({
               <p>{t("perm.noRequestsYet")}</p>
             </div>
           ) : (
-            <div className="my-req-list">
-              {paginatedRequests.map((request) => (
-                <article key={request.id} className={`my-req-card my-req-card--${request.status}`}>
-                  <div className="my-req-head">
-                    <span className="my-req-type">{leaveTypeLabel(request.leaveType)}</span>
-                    <span className={`pill ${request.status}`}>{statusLabel(request.status)}</span>
-                  </div>
-                  <div className="my-req-meta">
-                    <span className="my-req-chip">
-                      <span className="my-req-chip-label">{t("perm.from")}</span>
-                      {formatDateDisplay(request.fromDate)}
-                    </span>
-                    {(request.toDate || request.returnDate) && (
-                      <span className="my-req-chip">
-                        <span className="my-req-chip-label">{request.toDate ? t("perm.to") : t("perm.return")}</span>
-                        {formatDateDisplay(request.toDate || request.returnDate)}
-                      </span>
-                    )}
-                    {request.toDate && request.returnDate && (
-                      <span className="my-req-chip">
-                        <span className="my-req-chip-label">{t("perm.return")}</span>
-                        {formatDateDisplay(request.returnDate)}
-                      </span>
-                    )}
-                    <span className="my-req-chip">
-                      <span className="my-req-chip-label">{t("perm.duration")}</span>
-                      {request.days} {request.days > 1 ? t("perm.daysPlural") : t("perm.day")}
-                    </span>
-                  </div>
-                  <p className="my-req-reason">{request.reason}</p>
-                  {request.managerComment && (
-                    <div className="my-req-comment">
-                      <span className="my-req-comment-label">{t("perm.managerCommentLabel")}</span>
-                      {request.managerComment}
-                    </div>
-                  )}
-                  <p className="my-req-submitted">
-                    {t("perm.submitted")}: {formatDateTimeDisplay(request.createdAt)}
-                  </p>
-                </article>
-              ))}
-            </div>
+            renderMyRequestList(paginatedRequests)
           )}
           {renderPagination()}
         </div>
