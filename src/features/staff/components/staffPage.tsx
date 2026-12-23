@@ -380,9 +380,6 @@ function ProfileEditModal({
   // photoUrl, so the removed photo silently came back after saving.
   const [photoRemoved, setPhotoRemoved] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [departments, setDepartments] = useState<{ id: string; name: string }[]>([]);
-  const [departmentsLoading, setDepartmentsLoading] = useState(true);
-  const [departmentsError, setDepartmentsError] = useState(false);
   const [form, setForm] = useState({
     email: staff.email || "",
     phone: staff.phone || "",
@@ -395,42 +392,7 @@ function ProfileEditModal({
     role: isInternStaff(staff) ? "Internship" : (staff.role || "Staff"),
     startDate: staff.startDate || "",
     endDate: staff.endDate || "",
-    departmentId: staff.departmentId || "",
   });
-
-  useEffect(() => {
-    let active = true;
-    setDepartmentsLoading(true);
-    setDepartmentsError(false);
-    fetch("/api/v1/departments", { credentials: "include", cache: "no-store" })
-      .then(async (res) => {
-        if (!res.ok) throw new Error("Failed to load departments");
-        return res.json();
-      })
-      .then((data) => {
-        if (!active) return;
-        const list: { id: string; name: string }[] = Array.isArray(data.departments)
-          ? data.departments
-          : [];
-        setDepartments(list);
-        // Pre-select the current department. Prefer the stored id, but fall back
-        // to matching by name when the id is missing (stale/partial staff data).
-        setForm((prev) => {
-          if (prev.departmentId) return prev;
-          const match = list.find((d) => d.name === staff.department);
-          return match ? { ...prev, departmentId: match.id } : prev;
-        });
-      })
-      .catch(() => {
-        if (active) setDepartmentsError(true);
-      })
-      .finally(() => {
-        if (active) setDepartmentsLoading(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, [staff.department]);
 
   function handlePhotoChange(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
@@ -463,7 +425,6 @@ function ProfileEditModal({
         fd.append("employmentStatus", form.employmentStatus);
         fd.append("startDate", form.startDate);
         fd.append("endDate", form.endDate);
-        fd.append("departmentId", form.departmentId);
         fd.append("employeeType", form.employeeType);
         fd.append(
           "workSchedule",
@@ -486,7 +447,6 @@ function ProfileEditModal({
         fd.append("employmentStatus", form.employmentStatus);
         fd.append("startDate", form.startDate);
         fd.append("endDate", form.endDate);
-        fd.append("departmentId", form.departmentId);
       }
       const res = await fetch("/api/v1/staff-profile", { method: "PATCH", body: fd });
       const data = await res.json().catch(() => ({}) as { staff?: StaffMember; error?: string });
@@ -514,7 +474,7 @@ function ProfileEditModal({
           <span className="staff-dialog-icon" aria-hidden="true"><UserRound size={20} /></span>
           <div className="staff-dialog-header-text">
             <h2 className="staff-dialog-title">{t("staff.signContract")}</h2>
-            <p className="staff-dialog-sub">{staff.name}{staff.department ? ` · ${staff.department}` : ""}</p>
+            <p className="staff-dialog-sub">{staff.name}</p>
           </div>
           <button type="button" className="staff-dialog-close" onClick={onClose} disabled={saving} aria-label={t("staff.close")}>
             <X size={18} />
@@ -679,24 +639,7 @@ function ProfileEditModal({
               ))}
             </select>
           </div>
-          <div className="field">
-            <label>{t("staff.department")}</label>
-            <select
-              value={form.departmentId}
-              onChange={(e) => setForm({ ...form, departmentId: e.target.value })}
-              disabled={departmentsLoading}
-            >
-              <option value="">{t("staff.noDepartment")}</option>
-              {departments.map((dept) => (
-                <option key={dept.id} value={dept.id}>{dept.name}</option>
-              ))}
-            </select>
-            {departmentsError && (
-              <p style={{ margin: "0.25rem 0 0", fontSize: "0.7rem", color: "var(--danger)" }}>
-                {t("staff.departmentLoadFailed")}
-              </p>
-            )}
-          </div>
+          {/* Department field hidden from the Sign Contract form. */}
           {!restrictToCore && <div className="field">
             <label>{t("staff.address")}</label>
             <textarea
@@ -871,7 +814,6 @@ function StaffDetailModal({
         : "staff.scheduleFullDay";
   const details = [
     [t("staff.name"), staff.name],
-    [t("staff.department"), staff.department],
     [t("staff.role"), staffRoleText(staff, t)],
     [t("staff.employmentStatusLabel"), t(EMPLOYMENT_STATUSES.find((s) => s.value === normalizeEmploymentStatus(staff.employmentStatus))?.labelKey ?? "staff.statusActive")],
     [t("staff.employeeType"), t(EMPLOYEE_TYPES.find((type) => type.value === (staff.employeeType || "regular"))?.labelKey ?? "staff.regular")],
@@ -901,7 +843,6 @@ function StaffDetailModal({
             )}
             <div className="staff-dialog-header-text">
               <h2 className="staff-dialog-title staff-detail-name">{staff.name}</h2>
-              <p className="staff-dialog-sub">{staff.department}</p>
             </div>
           </div>
           <button type="button" className="staff-dialog-close" onClick={onClose} aria-label={t("staff.closeDetails")} title={t("staff.close")}>
@@ -1059,7 +1000,6 @@ export default function StaffPage() {
     ? tabbedOtherStaff.filter((staff) => [
         staff.name,
         staff.role,
-        staff.department,
         staff.phone,
         staff.email,
         staff.cardId,
@@ -1273,7 +1213,6 @@ export default function StaffPage() {
       <tr>
         <th>{t("staff.thStaff")}</th>
         <th>{t("staff.thRole")}</th>
-        <th>{t("staff.department")}</th>
         <th>{t("staff.employmentStatusLabel")}</th>
         <th>{t("staff.thJoined")}</th>
         <th>{t("staff.startDate")}</th>
@@ -1335,7 +1274,6 @@ export default function StaffPage() {
                 <div style={{ flex: 1, minWidth: 0 }}>
                    <p style={{ margin: 0, fontSize: "0.7rem", fontWeight: 700, color: "var(--company)", textTransform: "uppercase", letterSpacing: "0.05em" }}>{t("staff.yourProfile")}</p>
                   <p className="item-title" style={{ fontSize: "1rem", margin: "2px 0 0" }}>{staff.name}</p>
-                  <p className="muted" style={{ fontSize: "0.78rem", margin: "2px 0 0" }}>{staff.department || "-"}</p>
                 </div>
               </div>
               <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: "0.35rem", flexShrink: 0 }}>
@@ -1559,7 +1497,6 @@ export default function StaffPage() {
                     role="button"
                   >
                     <p className="item-title" style={{ fontSize: "1rem", margin: 0 }}>{staff.name}</p>
-                    <p className="muted" style={{ fontSize: "0.78rem", margin: "2px 0 0" }}>{staff.department || "-"}</p>
                   </div>
                   <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: "0.35rem" }}>
                     <div style={{ display: "flex", alignItems: "center", gap: "0.35rem", flexWrap: "wrap", justifyContent: "flex-end" }}>
@@ -1712,7 +1649,6 @@ export default function StaffPage() {
                             </div>
                           </td>
                           <td>{staffRoleText(staff, t)}</td>
-                          <td>{staff.department || "-"}</td>
                           <td>
                             <div style={{ display: "flex", alignItems: "center", gap: "0.35rem", whiteSpace: "nowrap" }}>
                               <span style={{ width: 8, height: 8, borderRadius: "50%", background: statusColor(staff.employmentStatus), flexShrink: 0 }} />
@@ -1795,7 +1731,6 @@ export default function StaffPage() {
                       )}
                       <div style={{ minWidth: 0 }}>
                         <p className="item-title" style={{ margin: 0 }}>{staff.name}</p>
-                        <p className="muted" style={{ margin: "2px 0 0", fontSize: "0.75rem" }}>{staff.department || "-"}</p>
                       </div>
                     </div>
                     <span className={`pill ${statusPillClass(staff.employmentStatus)}`} style={{ display: "inline-flex", alignItems: "center", gap: "0.3rem", flexShrink: 0 }}>

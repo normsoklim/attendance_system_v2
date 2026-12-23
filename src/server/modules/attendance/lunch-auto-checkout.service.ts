@@ -32,7 +32,6 @@ import {
   RoleName,
 } from "@prisma/client";
 import { prisma } from "@/server/database/prisma";
-import { sendAttendanceAlert } from "@/server/integrations/notifications";
 import { evaluateAttendanceRecord } from "./attendance-evaluation";
 import { derivedAttendanceUpdate } from "./session-status";
 import {
@@ -429,22 +428,6 @@ export async function runLunchAutoCheckout(): Promise<LunchAutoCheckoutSummary> 
         userId: user.id,
         name: user.name,
         status: "auto_checked_out",
-      });
-
-      // 11. Notify (fire-and-forget; never break the run).
-      sendAttendanceAlert({
-        action: "lunchOut",
-        staffName: user.name,
-        time: prettyTime,
-        date: prettyDate,
-        status: result.status.toLowerCase(),
-        note: `${EVENT_LABELS[AttendanceEventType.LUNCH_OUT]} recorded automatically (forgot to check out).`,
-        source: "auto",
-      }).catch((error) => {
-        console.error(
-          "[lunch-auto-checkout] Telegram notification failed:",
-          error,
-        );
       });
     } catch (error) {
       // A concurrent manual lunch scan wins; treat as already done.

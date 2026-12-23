@@ -556,24 +556,35 @@ export async function recordQuickAttendance(
             },
           });
 
-          return { event, status };
+          return { event, status, recordedEventTypes };
         },
         { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
       );
 
       // 4. Send the Telegram notification after the transaction commits.
+      // Skip afternoon check-in notification if a morning check-in already exists
+      // (only the first check-in of the day notifies).
+      const hasMorningIn = result.recordedEventTypes.includes(
+        AttendanceEventType.MORNING_IN,
+      );
+      const shouldNotify =
+        result.event.eventType !== AttendanceEventType.AFTERNOON_IN || !hasMorningIn;
+
       const label = ATTENDANCE_ACTION_LABELS[result.event.eventType];
-      sendAttendanceAlert({
-        action: mapEventTypeToTelegramAction(result.event.eventType),
-        staffName: user.name,
-        time: formatPhnomPenhTime(result.event.scannedAt),
-        date: getPhnomPenhDateString(result.event.scannedAt),
-        status: result.status.toLowerCase(),
-        note: `${label} recorded (quick check-in/out).`,
-        source: "quick",
-      }).catch((error) => {
-        console.error("[quick-attendance] Telegram notification failed:", error);
-      });
+
+      if (shouldNotify) {
+        sendAttendanceAlert({
+          action: mapEventTypeToTelegramAction(result.event.eventType),
+          staffName: user.name,
+          time: formatPhnomPenhTime(result.event.scannedAt),
+          date: getPhnomPenhDateString(result.event.scannedAt),
+          status: result.status.toLowerCase(),
+          note: `${label} recorded (quick check-in/out).`,
+          source: "quick",
+        }).catch((error) => {
+          console.error("[quick-attendance] Telegram notification failed:", error);
+        });
+      }
 
       return {
         success: true,

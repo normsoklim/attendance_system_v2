@@ -1478,7 +1478,7 @@ export default function AttendancePage({
                 {selectedStaff ? `${selectedStaff.name}` : currentUser?.name || t("att.myAttendance")}
               </p>
               <p className="status-sub">
-                {selectedStaff?.department || t("att.staffFallback")} · {formatDateDisplay(todayStr)}
+                {formatDateDisplay(todayStr)}
               </p>
             </div>
           </div>
@@ -1863,7 +1863,7 @@ export default function AttendancePage({
                           {staff.name}
                           {isMe && <span className="today-list-you">{t("att.you")}</span>}
                         </p>
-                        <p className="staff-dept">{staff.department || t("att.staffFallback")}</p>
+
                       </div>
                       <span className={`status-pill ${statusClass(status)}`}>
                         {status === "present" ? t("att.present")

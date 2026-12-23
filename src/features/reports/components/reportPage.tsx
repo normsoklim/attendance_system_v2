@@ -346,7 +346,6 @@ export default function ReportPage({ snapshot }: { snapshot: AttendanceSnapshot 
   const [selectedMonth, setSelectedMonth] = useState(todayIso().slice(0, 7));
   const [filterStatus, setFilterStatus] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
-  const [departmentFilter, setDepartmentFilter] = useState<string | null>(null);
   const [exportModalOpen, setExportModalOpen] = useState(false);
   const [exportFormat, setExportFormat] = useState<"excel" | "csv" | "pdf">("excel");
   const [profileImage, setProfileImage] = useState<{ src: string; name: string; role: string } | null>(null);
@@ -364,10 +363,7 @@ export default function ReportPage({ snapshot }: { snapshot: AttendanceSnapshot 
   const reportTypeLabel =
     reportType === "daily" ? "Daily" : reportType === "weekly" ? "Weekly" : "Monthly";
 
-  const departments = useMemo(() => {
-    const deptSet = new Set(snapshot.staff.map((s) => s.department).filter(Boolean));
-    return Array.from(deptSet).sort();
-  }, [snapshot.staff]);
+
 
   const monthOptions = useMemo(() => {
     const monthSet = new Set<string>();
@@ -652,10 +648,9 @@ export default function ReportPage({ snapshot }: { snapshot: AttendanceSnapshot 
 
     if (reportType === "daily") {
       const { date, staffRows, present, late, absent, permission, totalWorkingHours, attendanceRate } = dailyReport;
-      const headers = ["Employee", "Department", "Check-In", "Lunch Out", "Afternoon In", "Check-Out", "Working Hours", "Status"];
+      const headers = ["Employee", "Check-In", "Lunch Out", "Afternoon In", "Check-Out", "Working Hours", "Status"];
       const rows = staffRows.map(({ staff, record, finalStatus, workingHours }) => [
         staff.name,
-        staff.department,
         formatTime(record?.morningIn || record?.checkIn),
         formatTime(record?.lunchOut),
         formatTime(record?.afternoonIn),
@@ -754,10 +749,9 @@ export default function ReportPage({ snapshot }: { snapshot: AttendanceSnapshot 
       }
     } else {
       const { staffStats, totals, monthLabel } = monthlyReport;
-      const headers = ["Employee", "Department", "Present Days", "Absent Days", "Late Days", "Leave Days", "Working Hours", "Attendance Rate"];
+      const headers = ["Employee", "Present Days", "Absent Days", "Late Days", "Leave Days", "Working Hours", "Attendance Rate"];
       const rows = staffStats.map(({ staff, presentDays, absentDays, lateDays, permissionDays, totalWorkingHours, attendanceRate }) => [
         staff.name,
-        staff.department,
         presentDays,
         absentDays,
         lateDays,
@@ -908,19 +902,6 @@ export default function ReportPage({ snapshot }: { snapshot: AttendanceSnapshot 
             </div>
           )}
           <div className="field">
-            <label htmlFor="dept-filter">Department</label>
-            <select
-              id="dept-filter"
-              value={departmentFilter || "all"}
-              onChange={(e) => setDepartmentFilter(e.target.value === "all" ? null : e.target.value)}
-            >
-              <option value="all">All Departments</option>
-              {departments.map((dept) => (
-                <option key={dept} value={dept}>{dept}</option>
-              ))}
-            </select>
-          </div>
-          <div className="field">
             <label htmlFor="search-filter">Search Employee</label>
             <input
               id="search-filter"
@@ -960,7 +941,6 @@ export default function ReportPage({ snapshot }: { snapshot: AttendanceSnapshot 
               header={(
                   <tr>
                     <th>Employee</th>
-                    <th>Department</th>
                     <th>Check-In</th>
                     <th>Lunch Out</th>
                     <th>Afternoon In</th>
@@ -972,7 +952,6 @@ export default function ReportPage({ snapshot }: { snapshot: AttendanceSnapshot 
             >
                   {dailyReport.staffRows
                     .filter(({ staff }) => {
-                      if (departmentFilter && staff.department !== departmentFilter) return false;
                       if (searchQuery && !staff.name.toLowerCase().includes(searchQuery.toLowerCase())) return false;
                       if (filterStatus) {
                         const row = dailyReport.staffRows.find((r) => r.staff.id === staff.id);
@@ -1004,12 +983,11 @@ export default function ReportPage({ snapshot }: { snapshot: AttendanceSnapshot 
                               )}
                               <div>
                                 <p className="item-title">{staff.name}</p>
-                                <p className="muted" style={{ fontSize: "0.75rem" }}>{staff.department}</p>
+
                               </div>
                             </div>
                           </td>
-                          <td>{staff.department}</td>
-                          <td>{formatTime(record?.morningIn || record?.checkIn)}</td>
+                            <td>{formatTime(record?.morningIn || record?.checkIn)}</td>
                           <td>{formatTime(record?.lunchOut)}</td>
                           <td>{formatTime(record?.afternoonIn)}</td>
                           <td>{formatTime(record?.endOut || record?.checkOut)}</td>
@@ -1105,10 +1083,9 @@ export default function ReportPage({ snapshot }: { snapshot: AttendanceSnapshot 
             <DataTable
               wrapClassName="report-desktop-table"
               header={(
-                  <tr>
-                    <th>Employee</th>
-                    <th>Department</th>
-                    <th>Present Days</th>
+                    <tr>
+                      <th>Employee</th>
+                      <th>Present Days</th>
                     <th>Absent Days</th>
                     <th>Late Days</th>
                     <th>Leave Days</th>
@@ -1119,7 +1096,6 @@ export default function ReportPage({ snapshot }: { snapshot: AttendanceSnapshot 
             >
                   {monthlyReport.staffStats
                     .filter(({ staff }) => {
-                      if (departmentFilter && staff.department !== departmentFilter) return false;
                       if (searchQuery && !staff.name.toLowerCase().includes(searchQuery.toLowerCase())) return false;
                       return true;
                     })
@@ -1140,11 +1116,10 @@ export default function ReportPage({ snapshot }: { snapshot: AttendanceSnapshot 
                             )}
                             <div>
                               <p className="item-title">{staff.name}</p>
-                              <p className="muted" style={{ fontSize: "0.75rem" }}>{staff.department}</p>
+
                             </div>
                           </div>
                         </td>
-                        <td>{staff.department}</td>
                         <td>{presentDays}</td>
                         <td>{absentDays}</td>
                         <td>{lateDays}</td>

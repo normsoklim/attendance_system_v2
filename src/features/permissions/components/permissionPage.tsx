@@ -569,7 +569,16 @@ export default function PermissionPage({
         // A refresh failure must not hide the success confirmation.
       }
       if (targetRequest) {
-        await askToOpenEmail(targetRequest, status, managerComment);
+        if (!targetRequest.requesterEmail) {
+          await dialog.show({
+            icon: "success",
+            title: t("perm.permissionUpdated"),
+            text: t("perm.updatedNoEmail"),
+            confirmButtonColor: "#086444",
+          });
+        } else {
+          window.open(getEmailUrl(targetRequest, status, managerComment), "_blank", "noopener,noreferrer");
+        }
       } else {
         // Replace the loading dialog with the success confirmation.
         await dialog.show({

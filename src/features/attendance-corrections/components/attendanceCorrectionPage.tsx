@@ -233,7 +233,7 @@ export default function AttendanceCorrectionPage({
   const targetSearchQuery = targetSearch.trim().toLowerCase();
   const filteredAssignableStaff = assignableStaff.filter((member) => {
     if (!targetSearchQuery) return true;
-    return [member.name, member.department, member.role, member.appRole, member.email]
+    return [member.name, member.role, member.appRole, member.email]
       .join(" ")
       .toLowerCase()
       .includes(targetSearchQuery);
@@ -668,7 +668,7 @@ export default function AttendanceCorrectionPage({
                                 {member.id === userStaffId ? ` (${t("corr.you")})` : ""}
                               </span>
                               <span className="corr-assign-option-meta">
-                                {[member.department, member.role].filter(Boolean).join(" · ")}
+                                {member.role}
                               </span>
                             </span>
                             {member.id === effectiveTargetStaffId && <Check size={16} aria-hidden="true" />}
@@ -682,7 +682,6 @@ export default function AttendanceCorrectionPage({
               {isOnBehalf && targetStaff && (
                 <p className="corr-assign-note">
                   {t("corr.correctingFor")} <b>{targetStaff.name}</b>
-                  {targetStaff.department ? ` — ${targetStaff.department}` : ""}
                 </p>
               )}
             </div>

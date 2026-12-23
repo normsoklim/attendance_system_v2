@@ -590,7 +590,6 @@ function UserDetailDialog({
   const infoItems: { label: string; value?: string; wide?: boolean }[] = [
     { label: t("staff.role"), value: staff.role || profile?.position },
     { label: t("staff.position"), value: profile?.position },
-    { label: t("dash.department"), value: staff.department },
     { label: t("staff.email"), value: staff.email || profile?.email },
     { label: t("staff.phone"), value: staff.phone || profile?.phone },
     { label: t("staff.gender"), value: genderLabel },
@@ -661,7 +660,7 @@ function UserDetailDialog({
             <p className="user-detail-eyebrow">{t("dash.userDetails")}</p>
             <h2 className="user-detail-title">{staff.name}</h2>
             <p className="user-detail-sub">
-              {[staff.role, staff.department].filter(Boolean).join(" · ")}
+              {[staff.role].filter(Boolean).join(" · ")}
             </p>
             <span
               className={`pill user-detail-status ${finalStatus !== "-" ? statusClass(finalStatus) : "pending"}`}
@@ -755,8 +754,6 @@ export default function Dashboard({ snapshot }: { snapshot: AttendanceSnapshot }
   const [periodMode, setPeriodMode] = useState<PeriodMode>("day");
   const fullFetchRequestedRef = useRef(false);
   const [filterStatus, setFilterStatus] = useState<string | null>(null);
-  const [departmentFilter, setDepartmentFilter] = useState<string | null>(null);
-  const [departments, setDepartments] = useState<string[]>([]);
   const [roleFilter, setRoleFilter] = useState<string | null>(null);
   const [roles, setRoles] = useState<string[]>([]);
   const [searchQuery, setSearchQuery] = useState("");
@@ -770,7 +767,6 @@ export default function Dashboard({ snapshot }: { snapshot: AttendanceSnapshot }
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [exportMenuOpen, setExportMenuOpen] = useState(false);
-  const [departmentDropdownOpen, setDepartmentDropdownOpen] = useState(false);
   const [roleDropdownOpen, setRoleDropdownOpen] = useState(false);
   const [workingHoursDropdownOpen, setWorkingHoursDropdownOpen] = useState(false);
   const [selectedStat, setSelectedStat] = useState<"present" | "late" | "absent" | "rate" | null>(null);
@@ -849,7 +845,6 @@ export default function Dashboard({ snapshot }: { snapshot: AttendanceSnapshot }
   const exportHeaders = isPeriodMode
     ? [
         t("dash.employee"),
-        t("dash.department"),
         t("dash.role"),
         t("dash.present"),
         t("dash.late"),
@@ -859,7 +854,6 @@ export default function Dashboard({ snapshot }: { snapshot: AttendanceSnapshot }
       ]
     : [
         t("dash.employee"),
-        t("dash.department"),
         t("dash.role"),
         t("dash.checkIn"),
         t("dash.lunchOut"),
@@ -872,7 +866,6 @@ export default function Dashboard({ snapshot }: { snapshot: AttendanceSnapshot }
     if (isPeriodMode) {
       return visibleStaffRows.map((row) => [
         row.staff.name,
-        row.staff.department || "-",
         row.staff.role || "-",
         row.presentDays,
         row.lateDays,
@@ -883,7 +876,6 @@ export default function Dashboard({ snapshot }: { snapshot: AttendanceSnapshot }
     }
     return visibleStaffRows.map(({ staff, record, workingHours }) => [
       staff.name,
-      staff.department || "-",
       staff.role || "-",
       formatTime(record?.morningIn || record?.checkIn),
       formatTime(record?.lunchOut),
@@ -923,7 +915,7 @@ export default function Dashboard({ snapshot }: { snapshot: AttendanceSnapshot }
       subtitle: t("dash.title"),
       meta: [
         { label: t("dash.date"), value: periodLabel },
-        { label: t("dash.department"), value: departmentFilter || t("dash.allDepartments") },
+        // { label: t("dash.department"), value: departmentFilter || t("dash.allDepartments") },
         { label: t("dash.staff"), value: String(visibleStaffRows.length) },
         { label: t("dash.generated"), value: generatedAt },
       ],
@@ -935,7 +927,6 @@ export default function Dashboard({ snapshot }: { snapshot: AttendanceSnapshot }
         ? [
             "No.",
             t("dash.employee"),
-            t("dash.department"),
             t("dash.present"),
             t("dash.late"),
             t("dash.absent"),
@@ -945,7 +936,6 @@ export default function Dashboard({ snapshot }: { snapshot: AttendanceSnapshot }
         : [
             "No.",
             t("dash.employee"),
-            t("dash.department"),
             t("dash.checkIn"),
             t("dash.lunchOut"),
             t("dash.afternoonIn"),
@@ -956,7 +946,6 @@ export default function Dashboard({ snapshot }: { snapshot: AttendanceSnapshot }
         ? visibleStaffRows.map((row, index) => [
             index + 1,
             row.staff.name,
-            row.staff.department || "",
             row.presentDays,
             row.lateDays,
             row.absentDays,
@@ -966,7 +955,6 @@ export default function Dashboard({ snapshot }: { snapshot: AttendanceSnapshot }
         : visibleStaffRows.map(({ staff, record, workingHours }, index) => [
             index + 1,
             staff.name,
-            staff.department || "",
             scan(record?.morningIn || record?.checkIn),
             scan(record?.lunchOut),
             scan(record?.afternoonIn),
@@ -1039,7 +1027,7 @@ export default function Dashboard({ snapshot }: { snapshot: AttendanceSnapshot }
       subtitle: `${periodLabel} · ${visibleStaffRows.length} ${t("dash.staff")}`,
       meta: [
         { label: t("dash.date"), value: periodLabel },
-        { label: t("dash.department"), value: departmentFilter || t("dash.allDepartments") },
+        // { label: t("dash.department"), value: departmentFilter || t("dash.allDepartments") },
         { label: t("dash.staff"), value: String(visibleStaffRows.length) },
         { label: t("dash.generated"), value: generatedAt },
       ],
@@ -1081,7 +1069,7 @@ export default function Dashboard({ snapshot }: { snapshot: AttendanceSnapshot }
   // filter) and show an empty body.
   useEffect(() => {
     setCurrentPage(1);
-  }, [selectedDate, periodMode, departmentFilter, roleFilter, workingHoursFilter]);
+  }, [selectedDate, periodMode, roleFilter, workingHoursFilter]);
 
   // Close custom dropdowns when clicking outside
   useEffect(() => {
@@ -1092,14 +1080,13 @@ export default function Dashboard({ snapshot }: { snapshot: AttendanceSnapshot }
         .querySelector(".dashboard-filter-bar")
         ?.contains(target);
       if (!isInsideFilterBar) {
-        setDepartmentDropdownOpen(false);
         setRoleDropdownOpen(false);
         setWorkingHoursDropdownOpen(false);
       }
     }
     document.addEventListener("mousedown", handleDocumentClick);
     return () => document.removeEventListener("mousedown", handleDocumentClick);
-  }, [departmentDropdownOpen, roleDropdownOpen, workingHoursDropdownOpen]);
+  }, [ roleDropdownOpen, workingHoursDropdownOpen]);
 
   // Close the user-detail dialog with Escape and lock body scroll while open.
   useEffect(() => {
@@ -1120,32 +1107,6 @@ export default function Dashboard({ snapshot }: { snapshot: AttendanceSnapshot }
   //  Derived data
   /*──────────────────────────────────────────*/
 
-  // Load departments live from the Department table so the filter always
-  // reflects the current set of departments, even ones without any staff
-  // (or attendance records) in the cached snapshot.
-  useEffect(() => {
-    let active = true;
-    fetch("/api/v1/departments", { credentials: "include", cache: "no-store" })
-      .then((res) => (res.ok ? res.json() : { departments: [] }))
-      .then((data) => {
-        if (!active || !Array.isArray(data.departments)) return;
-        const names = data.departments
-          .map((dept: { name?: string }) => dept?.name)
-          .filter((name: string | undefined): name is string => Boolean(name))
-          .sort((a: string, b: string) => a.localeCompare(b));
-        setDepartments(names);
-      })
-      .catch(() => {
-        // Fall back to departments present in the snapshot on network errors.
-        if (!active) return;
-        const deptSet = new Set(snapshot.staff.map((s) => s.department).filter(Boolean));
-        setDepartments(Array.from(deptSet).sort());
-      });
-    return () => {
-      active = false;
-    };
-  }, [snapshot.staff]);
-
   // Load roles live from staff snapshot so the role filter reflects current roles
   useEffect(() => {
     let active = true;
@@ -1157,15 +1118,14 @@ export default function Dashboard({ snapshot }: { snapshot: AttendanceSnapshot }
     };
   }, [snapshot.staff]);
 
-  // Filter staff by department, role, and search
+  // Filter staff by role, and search
   const filteredStaff = useMemo(() => {
     return snapshot.staff.filter((staff) => {
-      if (departmentFilter && staff.department !== departmentFilter) return false;
       if (roleFilter && staff.role !== roleFilter) return false;
       if (searchQuery && !staff.name.toLowerCase().includes(searchQuery.toLowerCase())) return false;
       return true;
     });
-  }, [snapshot.staff, departmentFilter, roleFilter, searchQuery]);
+  }, [snapshot.staff, roleFilter, searchQuery]);
 
   // Build calculated rows for the selected period. Each staff member gets one
   // calculated entry per working day (`days`); the row aggregates those days
@@ -1792,80 +1752,6 @@ export default function Dashboard({ snapshot }: { snapshot: AttendanceSnapshot }
           </div>
         </article>
 
-        {/* Attendance Overview — stacked bar chart with department groups + rich legend */}
-        <article className="card dashboard-chart-card chart-card--donut">
-          <div className="chart-card-header chart-card-header--row">
-            <div className="chart-card-heading">
-              <span className="chart-card-icon chart-card-icon--overview" aria-hidden="true">
-                <UserCheck size={17} />
-              </span>
-              <div>
-                <h2 className="section-title">{t("dash.overviewTitle")}</h2>
-                <p className="muted">{t("dash.overviewSub")} {isPeriodMode ? periodLabel : isToday ? t("dash.today") : selectedDate}.</p>
-              </div>
-            </div>
-            <span className="chart-card-badge">{attendanceRate}%</span>
-          </div>
-          {overviewLegendData.length === 0 ? (
-            <p className="dashboard-chart-empty chart-empty--donut">{t("dash.noData")}</p>
-          ) : (
-            <div className="chart-donut-layout">
-              <div className="chart-stacked-wrap">
-                <ResponsiveContainer width="100%" height={220}>
-                  <BarChart data={overviewChartData} margin={{ top: 8, right: 8, left: -14, bottom: 0 }} barCategoryGap="28%">
-                    <CartesianGrid vertical={false} stroke="var(--line-light)" strokeDasharray="4 6" />
-                    <XAxis
-                      dataKey="department"
-                      tickLine={false}
-                      axisLine={false}
-                      interval="preserveStartEnd"
-                      tick={{ fontSize: 11, fill: "var(--muted)" }}
-                      dy={8}
-                    />
-                    <YAxis
-                      allowDecimals={false}
-                      tickLine={false}
-                      axisLine={false}
-                      tick={{ fontSize: 11, fill: "var(--muted)" }}
-                      width={44}
-                    />
-                    <Tooltip
-                      content={<LineTooltip />}
-                      cursor={{ fill: "var(--company-subtle)", radius: 10 }}
-                    />
-                    {overviewSeries
-                      .filter((series) => overviewLegendData.some((item) => item.key === series.key))
-                      .map((series, index, visibleSeries) => (
-                        <Bar
-                          key={series.key}
-                          dataKey={series.key}
-                          name={t(series.labelKey)}
-                          stackId="overviewStatus"
-                          fill={series.color}
-                          stroke="var(--surface)"
-                          strokeWidth={1.5}
-                          radius={index === visibleSeries.length - 1 ? [6, 6, 0, 0] : [0, 0, 0, 0]}
-                          maxBarSize={48}
-                          opacity={activeOverviewKey === undefined || activeOverviewKey === series.key ? 1 : 0.35}
-                          animationDuration={700}
-                          onMouseEnter={() =>
-                            setActiveOverviewIndex(overviewLegendData.findIndex((item) => item.key === series.key))
-                          }
-                          onMouseLeave={() => setActiveOverviewIndex(null)}
-                        />
-                      ))}
-                  </BarChart>
-                </ResponsiveContainer>
-              </div>
-              <DonutLegendList
-                data={overviewLegendData}
-                activeIndex={activeOverviewIndex}
-                onHover={setActiveOverviewIndex}
-                onSelect={selectDonutSlice}
-              />
-            </div>
-          )}
-        </article>
         {/* Attendance Distribution — donut + rich legend */}
         <article className="card dashboard-chart-card chart-card--donut">
           <div className="chart-card-header chart-card-header--row">
@@ -1963,61 +1849,8 @@ export default function Dashboard({ snapshot }: { snapshot: AttendanceSnapshot }
               className="filter-select-trigger"
               onClick={(e) => {
                 e.stopPropagation();
-                setDepartmentDropdownOpen(!departmentDropdownOpen);
-                setWorkingHoursDropdownOpen(false);
-              }}
-              aria-expanded={departmentDropdownOpen}
-              aria-label="Select department"
-            >
-              <Filter size={16} />
-              <span className="filter-select-value">
-                {departmentFilter ? departmentFilter : t("dash.allDepartments")}
-              </span>
-              <ChevronDown
-                size={14}
-                className={`filter-select-chevron ${departmentDropdownOpen ? "is-open" : ""}`}
-              />
-            </button>
-            {departmentDropdownOpen && (
-              <div className="filter-select-options">
-                <button
-                  type="button"
-                  className={`filter-select-option ${!departmentFilter ? "is-active" : ""}`}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setDepartmentFilter(null);
-                    setDepartmentDropdownOpen(false);
-                    setCurrentPage(1);
-                  }}
-                >
-                  {t("dash.allDepartments")}
-                </button>
-                {departments.map((dept) => (
-                  <button
-                    key={dept}
-                    type="button"
-                    className={`filter-select-option ${departmentFilter === dept ? "is-active" : ""}`}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setDepartmentFilter(dept);
-                      setDepartmentDropdownOpen(false);
-                      setCurrentPage(1);
-                    }}
-                  >
-                    {dept}
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
-          <div className="filter-select filter-select-custom">
-            <button
-              type="button"
-              className="filter-select-trigger"
-              onClick={(e) => {
-                e.stopPropagation();
                 setRoleDropdownOpen(!roleDropdownOpen);
-                setDepartmentDropdownOpen(false);
+                // setDepartmentDropdownOpen(false);
               }}
               aria-expanded={roleDropdownOpen}
               aria-label="Select role"
@@ -2129,7 +1962,7 @@ export default function Dashboard({ snapshot }: { snapshot: AttendanceSnapshot }
               onClick={(e) => {
                 e.stopPropagation();
                 setWorkingHoursDropdownOpen(!workingHoursDropdownOpen);
-                setDepartmentDropdownOpen(false);
+               
               }}
               aria-expanded={workingHoursDropdownOpen}
               aria-label="Working hours filter"
@@ -2272,7 +2105,6 @@ export default function Dashboard({ snapshot }: { snapshot: AttendanceSnapshot }
           header={(
               <tr>
                 <th>{t("dash.employee")}</th>
-                <th>{t("dash.department")}</th>
                 {isPeriodMode ? (
                   <>
                     <th>{t("dash.present")}</th>
@@ -2336,14 +2168,12 @@ export default function Dashboard({ snapshot }: { snapshot: AttendanceSnapshot }
                           )}
                           <div className="staff-line-meta">
                             <p className="item-title">{staff.name}</p>
-                            <p className="muted staff-line-dept">{staff.department}</p>
                           </div>
                           <span className="staff-line-chevron" aria-hidden="true">
                             <ChevronDown size={14} />
                           </span>
                         </div>
                       </td>
-                      <td>{staff.department}</td>
                       {isPeriodMode ? (
                         <>
                           <td>{row.presentDays}</td>
@@ -2434,7 +2264,6 @@ export default function Dashboard({ snapshot }: { snapshot: AttendanceSnapshot }
                     )}
                     <div className="staff-line-meta">
                       <p className="item-title">{staff.name}</p>
-                      <p className="muted staff-line-dept">{staff.department}</p>
                     </div>
                   </div>
                   <div className="dashboard-attendance-mobile-side">
@@ -2603,7 +2432,6 @@ export default function Dashboard({ snapshot }: { snapshot: AttendanceSnapshot }
                       )}
                       <div className="stat-detail-item-meta">
                         <p className="item-title">{staff.name}</p>
-                        <p className="muted staff-line-dept">{staff.department}</p>
                       </div>
                       <div className="stat-detail-item-side">
                         <span className={`pill ${finalStatus !== "-" ? statusClass(finalStatus) : "pending"}`}>

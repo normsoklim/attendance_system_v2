@@ -151,8 +151,8 @@ function statusMeta(status: string) {
 function noteLabel(note?: string) {
   if (!note) return "";
   const firstNote = note.replace(/^in-/, "").split(" · ")[0].trim();
-  if (note.includes("out-Early")) return "Early check out";
-  if (firstNote.startsWith("Early check in")) return "Early check in";
+  if (note.includes("out-Early")) return "Early out";
+  if (firstNote.startsWith("Early in")) return "Early in";
   if (firstNote.toLowerCase() === "on time") return "On Time";
   return firstNote.replace(/^out-/, "");
 }

@@ -414,7 +414,7 @@ export default function AttendanceHistoryPage({
     const term = userSearch.trim().toLowerCase();
     if (!term) return snapshot.staff;
     return snapshot.staff.filter((staff) =>
-      [staff.name, staff.department, staff.role, staff.email]
+      [staff.name, staff.role, staff.email]
         .filter(Boolean)
         .some((value) => String(value).toLowerCase().includes(term))
     );
@@ -794,12 +794,12 @@ export default function AttendanceHistoryPage({
         const expected = present + late + absent;
         const rate = expected > 0 ? Math.round(((present + late) / expected) * 100) : 0;
 
-        reportRows.push({
-          period: bucket.key,
-          periodLabel: bucket.label,
-          staffName: staff.name,
-          department: staff.department || "-",
-          present,
+          reportRows.push({
+            period: bucket.key,
+            periodLabel: bucket.label,
+            staffName: staff.name,
+            department: "",
+            present,
           late,
           absent,
           permission,
@@ -990,7 +990,7 @@ export default function AttendanceHistoryPage({
                     <span className="history-person-meta">
                       <span className="history-person-name">{staff.name}</span>
                       <span className="history-person-role">
-                        {staff.department} · {staff.role}
+                        {staff.role}
                       </span>
                     </span>
                   </button>
@@ -1247,7 +1247,7 @@ export default function AttendanceHistoryPage({
                           <span className="history-person-meta">
                             <span className="history-person-name">{row.staff?.name || "-"}</span>
                             <span className="history-person-role">
-                              {[row.staff?.department, row.staff?.role].filter(Boolean).join(" · ") || "-"}
+                              {[row.staff?.role].filter(Boolean).join(" · ") || "-"}
                             </span>
                           </span>
                         </span>
@@ -1335,9 +1335,9 @@ export default function AttendanceHistoryPage({
                 {canViewAllStaff && row.staff && (
                   <p className="history-mobile-employee">
                     <strong>{row.staff.name}</strong>
-                    <span className="muted">
-                      {[row.staff.department, row.staff.role].filter(Boolean).join(" · ")}
-                    </span>
+                      <span className="muted">
+                        {[row.staff.role].filter(Boolean).join(" · ")}
+                      </span>
                   </p>
                 )}
                 <div className="history-mobile-times">

@@ -229,7 +229,6 @@ export type PageType =
   | "attendance-history"
   | "attendance-correction"
   | "staff"
-  | "departments"
   | "schedule"
   | "calendar"
   | "permissions"

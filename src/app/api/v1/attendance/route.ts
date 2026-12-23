@@ -261,7 +261,10 @@ async function publicSnapshot(scope: "startup" | "full" = "full") {
         userRoleName === RoleName.STAFF ||
         userRoleName === RoleName.INTERNSHIP ||
         userRoleName === RoleName.HR ||
-        userRoleName === RoleName.NOT_YET_ROLE
+        userRoleName === RoleName.NOT_YET_ROLE ||
+        userRoleName === RoleName.ADMIN ||
+        userRoleName === RoleName.BOSS ||
+        userRoleName === RoleName.SUPER_ADMIN
       );
     })
     .map((user) => {
@@ -275,14 +278,20 @@ async function publicSnapshot(scope: "startup" | "full" = "full") {
       return {
         id:           user.id,
         name:         savedProfile?.name || user.name,
-        appRole:      userRoleName === RoleName.HR
-          ? "hr"
-          : userRoleName === RoleName.INTERNSHIP
-            ? "intern"
-            : userRoleName === RoleName.NOT_YET_ROLE
-              ? "not_yet_role"
-              : "staff",
-        role:         savedProfile?.position || (employeeType === "intern" ? "Internship" : userRoleName === RoleName.HR ? "Admin" : userRoleName === RoleName.NOT_YET_ROLE ? "Not yet role" : "Staff"),
+        appRole:      userRoleName === RoleName.ADMIN
+          ? "boss"
+          : userRoleName === RoleName.BOSS
+            ? "boss"
+            : userRoleName === RoleName.HR
+              ? "hr"
+              : userRoleName === RoleName.INTERNSHIP
+                ? "intern"
+                : userRoleName === RoleName.NOT_YET_ROLE
+                  ? "not_yet_role"
+                  : userRoleName === RoleName.SUPER_ADMIN
+                    ? "super_admin"
+                    : "staff",
+        role:         savedProfile?.position || (employeeType === "intern" ? "Internship" : userRoleName === RoleName.ADMIN ? "Boss" : userRoleName === RoleName.BOSS ? "Boss" : userRoleName === RoleName.HR ? "Admin" : userRoleName === RoleName.SUPER_ADMIN ? "Super Admin" : userRoleName === RoleName.INTERNSHIP ? "Internship" : userRoleName === RoleName.NOT_YET_ROLE ? "Not yet role" : "Staff"),
         department:   user.department?.name || (userRoleName === RoleName.HR ? "Administration" : "General"),
         cardId:       user.id.slice(-8).toUpperCase(),
         employeeType,
@@ -698,19 +707,27 @@ async function submitAttendanceRequest(request: Request) {
         },
       });
 
-  sendAttendanceAlert({
-    action: body.action,
-    staffName: user.profile?.name || user.name,
-    time: timeInCambodia(record[fieldInfo.field] as Date),
-    date: current.date,
-    status: record.status.toLowerCase(),
-    note: statusNote,
-    reason,
-    location: attendanceLocation,
-    source: "qr",
-  }).catch((err) => {
-    console.error(`[attendance] Telegram ${fieldInfo.label} notification failed:`, err);
-  });
+  // Skip afternoon check-in notification if a morning check-in already exists
+  // (only the first check-in of the day notifies).
+  const hasMorningIn = existing?.morningIn;
+  const shouldNotify =
+    body.action !== "afternoonIn" || !hasMorningIn;
+
+  if (shouldNotify) {
+    sendAttendanceAlert({
+      action: body.action,
+      staffName: user.profile?.name || user.name,
+      time: timeInCambodia(record[fieldInfo.field] as Date),
+      date: current.date,
+      status: record.status.toLowerCase(),
+      note: statusNote,
+      reason,
+      location: attendanceLocation,
+      source: "qr",
+    }).catch((err) => {
+      console.error(`[attendance] Telegram ${fieldInfo.label} notification failed:`, err);
+    });
+  }
 
   return Response.json({
     staff:    { id: user.id, name: user.profile?.name || user.name },

@@ -282,7 +282,7 @@ export default function SchedulePage({
     const query = staffSearch.trim().toLowerCase();
     if (!query) return snapshot.staff;
     return snapshot.staff.filter((staff) =>
-      [staff.name, staff.department, staff.role]
+      [staff.name, staff.role]
         .some((value) => (value || "").toLowerCase().includes(query))
     );
   }, [snapshot.staff, staffSearch]);
@@ -407,7 +407,7 @@ export default function SchedulePage({
     return dailyStaff
       .filter((staff) => {
         if (!query) return true;
-        return [staff.name, staff.department, staff.role]
+        return [staff.name, staff.role]
           .some((value) => (value || "").toLowerCase().includes(query));
       })
       .map((staff) => {
@@ -720,7 +720,7 @@ export default function SchedulePage({
             </div>
             {selectedStaff && (
               <span className="schedule-staff-meta">
-                {selectedStaff.department} · {selectedStaff.role}
+                {selectedStaff.role}
               </span>
             )}
           </div>
@@ -990,7 +990,7 @@ export default function SchedulePage({
                 <div className="schedule-daily-staff">
                   <span className="schedule-daily-staff-name">{staff.name}</span>
                   <span className="schedule-daily-staff-meta">
-                    {staff.department} · {staff.role}
+                    {staff.role}
                   </span>
                 </div>
                 <div className="schedule-daily-cell">

@@ -4,7 +4,6 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Activity,
   BarChart3,
-  Building2,
   Calendar,
   CalendarDays,
   ChevronDown,
@@ -93,13 +92,6 @@ const SEARCH_PAGES = [
     group: "Management",
     icon: Users,
     keywords: ["employees", "people", "team", "interns"],
-  },
-  {
-    page: "departments" as PageType,
-    label: "Departments",
-    group: "Management",
-    icon: Building2,
-    keywords: ["departments", "organization", "teams", "units"],
   },
   {
     page: "user-management" as PageType,
@@ -291,7 +283,6 @@ export default function Topbar({
             matchesSearch(term, [
               staff.name,
               staff.role,
-              staff.department,
               staff.email,
               staff.phone,
               staff.cardId,
@@ -303,7 +294,7 @@ export default function Topbar({
             key: `staff-${staff.id}`,
             kind: "staff",
             title: staff.name,
-            meta: [staff.role, staff.department].filter(Boolean).join(" · "),
+            meta: [staff.role].filter(Boolean).join(" · "),
             page: "staff",
             staffSearch: staff.name,
             photoUrl: staff.photoUrl,

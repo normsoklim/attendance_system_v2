@@ -43,7 +43,6 @@ import {
   RoleName,
 } from "@prisma/client";
 import { prisma } from "@/server/database/prisma";
-import { sendAttendanceAlert } from "@/server/integrations/notifications";
 import { calculateMobileAttendanceStatus } from "./attendance-status";
 import { calculateWorkingHoursFromEvents } from "./attendance-calculator";
 import {
@@ -547,19 +546,6 @@ export async function runAutoCheckout(): Promise<AutoCheckoutSummary> {
         userId: user.id,
         name: user.name,
         status: "auto_checked_out",
-      });
-
-      // 11. Notify via Telegram (fire-and-forget; never break the run).
-      sendAttendanceAlert({
-        action: "endOut",
-        staffName: user.name,
-        time: prettyTime,
-        date: prettyDate,
-        status: result.status.toLowerCase(),
-        note: `${EVENT_LABELS[AttendanceEventType.END_OF_DAY_OUT]} recorded automatically (${ATTENDANCE_ACTION_LABELS[AttendanceEventType.END_OF_DAY_OUT]}).`,
-        source: "auto",
-      }).catch((error) => {
-        console.error("[auto-checkout] Telegram notification failed:", error);
       });
     } catch (error) {
       // A concurrent manual check-out wins; treat as already done.

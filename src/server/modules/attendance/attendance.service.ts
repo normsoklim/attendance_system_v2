@@ -792,29 +792,39 @@ export async function scanAttendance(
     );
 
     // Fire-and-forget Telegram notification; failure must not roll back the scan
-    const actionMap: Record<AttendanceEventType, "morningIn" | "lunchOut" | "afternoonIn" | "endOut"> = {
-      [AttendanceEventType.MORNING_IN]: "morningIn",
-      [AttendanceEventType.LUNCH_OUT]: "lunchOut",
-      [AttendanceEventType.AFTERNOON_IN]: "afternoonIn",
-      [AttendanceEventType.END_OF_DAY_OUT]: "endOut",
-    };
-    // Make it explicit that this scan came from a QR code and whether it was a
-    // check-in or check-out, e.g. "QR check-in · On Time".
-    const isCheckOut =
-      result.eventType === AttendanceEventType.LUNCH_OUT ||
-      result.eventType === AttendanceEventType.END_OF_DAY_OUT;
-    const qrNote = `QR ${isCheckOut ? "check-out" : "check-in"} · ${message}`;
-    sendAttendanceAlert({
-      action: actionMap[result.eventType],
-      staffName: user.name,
-      time: formatPhnomPenhTime(scannedAt),
-      date: getPhnomPenhDateString(scannedAt),
-      status: result.status,
-      note: qrNote,
-      source: "qr",
-    }).catch((err) => {
-      console.error("[attendance] Telegram notification failed:", err);
-    });
+    // Skip afternoon check-in notification if a morning check-in already exists
+    // (only the first check-in of the day notifies).
+    const hasMorningIn =
+      attendance.morningIn ||
+      attendance.events.some((e) => e.eventType === AttendanceEventType.MORNING_IN);
+    const shouldNotify =
+      result.eventType !== AttendanceEventType.AFTERNOON_IN || !hasMorningIn;
+
+    if (shouldNotify) {
+      const actionMap: Record<AttendanceEventType, "morningIn" | "lunchOut" | "afternoonIn" | "endOut"> = {
+        [AttendanceEventType.MORNING_IN]: "morningIn",
+        [AttendanceEventType.LUNCH_OUT]: "lunchOut",
+        [AttendanceEventType.AFTERNOON_IN]: "afternoonIn",
+        [AttendanceEventType.END_OF_DAY_OUT]: "endOut",
+      };
+      // Make it explicit that this scan came from a QR code and whether it was a
+      // check-in or check-out, e.g. "QR check-in · On Time".
+      const isCheckOut =
+        result.eventType === AttendanceEventType.LUNCH_OUT ||
+        result.eventType === AttendanceEventType.END_OF_DAY_OUT;
+      const qrNote = `QR ${isCheckOut ? "check-out" : "check-in"} · ${message}`;
+      sendAttendanceAlert({
+        action: actionMap[result.eventType],
+        staffName: user.name,
+        time: formatPhnomPenhTime(scannedAt),
+        date: getPhnomPenhDateString(scannedAt),
+        status: result.status,
+        note: qrNote,
+        source: "qr",
+      }).catch((err) => {
+        console.error("[attendance] Telegram notification failed:", err);
+      });
+    }
 
     // Determine next event after this scan
     const updatedNextEvent = determineNextEvent([

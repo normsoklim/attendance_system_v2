@@ -76,7 +76,6 @@ interface SuperAdminUser {
   role: UserRole;
   roleLabel: string;
   position: string;
-  department: string;
   photoUrl?: string;
   createdAt: string;
 }
@@ -131,7 +130,7 @@ export default function UserManagementPage({
     const term = search.trim().toLowerCase();
     if (!term) return users;
     return users.filter((u) =>
-      [u.name, u.email, u.phone, u.roleLabel, u.department, u.position]
+      [u.name, u.email, u.phone, u.roleLabel, u.position]
         .filter(Boolean)
         .some((v) => String(v).toLowerCase().includes(term))
     );
@@ -482,7 +481,6 @@ export default function UserManagementPage({
               <th style={{ width: "52px" }}>{t("sroles.thUser")}</th>
               <th>{t("sroles.thName")}</th>
               <th style={{ minWidth: "150px" }}>{t("sroles.thContact")}</th>
-              <th style={{ minWidth: "140px" }}>{t("sroles.thDeptPos")}</th>
               <th style={{ minWidth: "130px" }}>{t("sroles.thRole")}</th>
               <th style={{ width: "90px" }}>{t("sroles.thAction")}</th>
             </tr>
@@ -538,9 +536,6 @@ export default function UserManagementPage({
                   </td>
                   <td>
                     <p style={{ margin: 0, fontSize: "0.85rem", color: "var(--ink)", fontWeight: "500" }}>
-                      {user.department}
-                    </p>
-                    <p style={{ margin: "0.15rem 0 0", fontSize: "0.75rem", color: "var(--muted)" }}>
                       {user.position || "-"}
                     </p>
                   </td>
@@ -648,7 +643,7 @@ export default function UserManagementPage({
 
               <div className="um-mobile-meta">
                 <div><span className="um-mobile-label">{t("sroles.thContact")}</span><span className="um-mobile-value">{user.email || "-"}</span><span className="um-mobile-sub">{user.phone || "-"}</span></div>
-                <div><span className="um-mobile-label">{t("sroles.thDeptPos")}</span><span className="um-mobile-value">{user.department}</span><span className="um-mobile-sub">{user.position || "-"}</span></div>
+                <div><span className="um-mobile-label">{t("sroles.position")}</span><span className="um-mobile-value">{user.position || "-"}</span></div>
               </div>
 
               <div className="um-mobile-actions">
@@ -837,7 +832,7 @@ export default function UserManagementPage({
                         {modalUser.name}
                       </p>
                       <p style={{ margin: "0.15rem 0 0", fontSize: "0.76rem", color: "var(--muted)", overflowWrap: "anywhere" }}>
-                        {modalUser.department || "-"} · {modalUser.position || t("sroles.noPosition")}
+                        {modalUser.position || t("sroles.noPosition")}
                       </p>
                     </div>
                   </div>
@@ -846,7 +841,7 @@ export default function UserManagementPage({
                     {[
                       { label: t("sroles.email"), value: modalUser.email || "-" },
                       { label: t("sroles.phone"), value: modalUser.phone || "-" },
-                      { label: t("sroles.department"), value: modalUser.department || "-" },
+
                       { label: t("sroles.position"), value: modalUser.position || "-" },
                       { label: t("sroles.currentRole"), value: translateRole(modalUser.role, modalUser.roleLabel || getRoleLabel(modalUser.role), t) },
                       { label: t("sroles.joined"), value: formatJoinedDate(modalUser.createdAt) },

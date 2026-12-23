@@ -22140,7 +22140,7 @@ html[data-theme="dark"][data-background] .system-loader-shell {
 .perm-page .perm-search input::-webkit-search-cancel-button { display: none; }
 
 /* ── Form · generous rhythm, clear labels, strong focus ── */
-.perm-page .perm-form { gap: 1rem; }
+.perm-page .perm-form { gap: 0.9rem; }
 
 /* "My Permission Request" form (review view) — uses the full card width
    as a clean multi-column grid on wider screens instead of one tall
@@ -22148,7 +22148,7 @@ html[data-theme="dark"][data-background] .system-loader-shell {
 @media (min-width: 641px) {
   .perm-page--review .perm-form {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 1rem 1.25rem; align-items: start;
+    gap: 0.9rem 1rem; align-items: start;
   }
   .perm-page--review .perm-field--email,
   .perm-page--review .perm-field--dates,
@@ -22161,7 +22161,7 @@ html[data-theme="dark"][data-background] .system-loader-shell {
   .perm-page--review .perm-form {
     grid-template-columns: repeat(4, minmax(0, 1fr));
     grid-auto-flow: dense;
-    gap: 1.15rem 1.25rem;
+    gap: 0.9rem 1rem;
   }
   .perm-page--review .perm-field--person,
   .perm-page--review .perm-field--leave-type { grid-column: span 1; }
@@ -22171,20 +22171,21 @@ html[data-theme="dark"][data-background] .system-loader-shell {
   .perm-page--review .perm-field--halfday,
   .perm-page--review .perm-field--reason,
   .perm-page--review .perm-field--upload { grid-column: span 2; }
-  /* Align the Days/From inputs with the To/Return inputs: the
-     auto-calculated panel is taller (caption + fields), so anchor the
-     plain date fields to the bottom of the shared row and push the
-     panel's fields to its bottom edge. */
-  .perm-page--review .perm-field--dates { align-self: end; }
+  /* Keep the Days/From inputs and the auto-calculated panel top-aligned
+     so the date row sits right under the first row instead of being
+     pushed down by the taller read-only panel. */
+  .perm-page--review .perm-field--dates { align-self: start; }
   .perm-page--review .perm-field--readonly {
-    align-self: stretch; display: flex; flex-direction: column;
+    align-self: start; display: flex; flex-direction: column;
   }
-  .perm-page--review .perm-field--readonly .perm-form-row { margin-top: auto; }
   .perm-page--review .perm-field--readonly .perm-readonly-head { margin-bottom: 0.45rem; }
-  /* Reason + submit share a row: fixed comfortable textarea height (no
-     resize handle) and the button anchored to the bottom edge. */
-  .perm-page--review .perm-field--reason textarea { resize: none; min-height: 6.75rem; }
-  .perm-page--review .perm-form-submit { grid-column: 3 / -1; justify-self: stretch; align-self: end; }
+  /* Reason spans the full row and the submit button sits directly beneath
+     it, right-aligned — no empty gap beside the textarea. */
+  .perm-page--review .perm-field--reason { grid-column: 1 / -1; }
+  .perm-page--review .perm-field--reason textarea { resize: none; min-height: 6rem; }
+  .perm-page--review .perm-form-submit {
+    grid-column: 1 / -1; justify-self: end; align-self: start; min-width: 15rem;
+  }
 }
 .perm-page .perm-form .field { gap: 0.4rem; min-width: 0; }
 .perm-page .perm-form .field label,

@@ -515,19 +515,29 @@ export async function recordMobileAttendance(
       );
 
       // 8. Send the Telegram notification after the transaction commits.
-      const label = ATTENDANCE_ACTION_LABELS[result.event.eventType];
-      sendAttendanceAlert({
-        action: mapEventTypeToTelegramAction(result.event.eventType),
-        staffName: user.name,
-        time: formatPhnomPenhTime(result.event.scannedAt),
-        date: getPhnomPenhDateString(result.event.scannedAt),
-        status: result.status.toLowerCase(),
-        note: `${label} recorded (mobile GPS).`,
-        source: "gps",
-        location: buildVerifiedAttendanceLocation(location, distanceMeters),
-      }).catch((error) => {
-        console.error("[mobile-attendance] Telegram notification failed:", error);
-      });
+      // Skip afternoon check-in notification if a morning check-in already exists
+      // (only the first check-in of the day notifies).
+      const hasMorningIn = result.attendance.events.some(
+        (e) => e.eventType === AttendanceEventType.MORNING_IN,
+      );
+      const shouldNotify =
+        result.event.eventType !== AttendanceEventType.AFTERNOON_IN || !hasMorningIn;
+
+      if (shouldNotify) {
+        const label = ATTENDANCE_ACTION_LABELS[result.event.eventType];
+        sendAttendanceAlert({
+          action: mapEventTypeToTelegramAction(result.event.eventType),
+          staffName: user.name,
+          time: formatPhnomPenhTime(result.event.scannedAt),
+          date: getPhnomPenhDateString(result.event.scannedAt),
+          status: result.status.toLowerCase(),
+          note: `${label} recorded (mobile GPS).`,
+          source: "gps",
+          location: buildVerifiedAttendanceLocation(location, distanceMeters),
+        }).catch((error) => {
+          console.error("[mobile-attendance] Telegram notification failed:", error);
+        });
+      }
 
       return buildSuccessPayload({
         eventType: result.event.eventType,

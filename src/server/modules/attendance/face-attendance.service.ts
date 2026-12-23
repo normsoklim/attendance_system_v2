@@ -656,18 +656,29 @@ export async function recordFaceAttendance(
         reason: `similarity=${similarity.toFixed(3)}`,
       });
 
+      // Skip afternoon check-in notification if a morning check-in already exists
+      // (only the first check-in of the day notifies).
+      const hasMorningIn = result.recordedEventTypes.includes(
+        AttendanceEventType.MORNING_IN,
+      );
+      const shouldNotify =
+        result.event.eventType !== AttendanceEventType.AFTERNOON_IN || !hasMorningIn;
+
       const label = ATTENDANCE_ACTION_LABELS[result.event.eventType];
-      sendAttendanceAlert({
-        action: mapEventTypeToTelegramAction(result.event.eventType),
-        staffName: user.name,
-        time: formatPhnomPenhTime(result.event.scannedAt),
-        date: getPhnomPenhDateString(result.event.scannedAt),
-        status: result.status.toLowerCase(),
-        note: `${label} recorded (face recognition).`,
-        source: "face",
-      }).catch((error) => {
-        console.error("[face-attendance] Telegram notification failed:", error);
-      });
+
+      if (shouldNotify) {
+        sendAttendanceAlert({
+          action: mapEventTypeToTelegramAction(result.event.eventType),
+          staffName: user.name,
+          time: formatPhnomPenhTime(result.event.scannedAt),
+          date: getPhnomPenhDateString(result.event.scannedAt),
+          status: result.status.toLowerCase(),
+          note: `${label} recorded (face recognition).`,
+          source: "face",
+        }).catch((error) => {
+          console.error("[face-attendance] Telegram notification failed:", error);
+        });
+      }
 
       const nextAction = getNextUpcomingEvent({
         workSchedule,

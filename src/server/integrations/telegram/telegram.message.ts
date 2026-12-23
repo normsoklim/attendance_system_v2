@@ -51,10 +51,10 @@ function truncate(value: string | undefined, max = 180) {
 }
 
 const ACTION_FIELD_LABEL: Record<AttendanceAction, string> = {
-  morningIn: "Check In",
-  lunchOut: "Check Out",
-  afternoonIn: "Check In",
-  endOut: "Check Out",
+  morningIn: "Morning Check-In",
+  lunchOut: "Lunch Check-Out",
+  afternoonIn: "Afternoon Check-In",
+  endOut: "End-of-Day Check-Out",
 };
 
 const STATUS_META: Record<string, { icon: string; label: string; color: string }> = {
@@ -112,8 +112,8 @@ function noteLabel(note?: string) {
     .split(" · ")[0]
     .trim();
 
-  if (note.includes("out-Early")) return "Early check out";
-  if (firstNote.startsWith("Early check in")) return "Early check in";
+  if (note.includes("out-Early")) return "Early out";
+  if (firstNote.startsWith("Early in")) return "Early in";
   if (firstNote.toLowerCase() === "on time") return "On Time";
 
   return firstNote.replace(/^out-/, "");
@@ -148,9 +148,15 @@ export function buildAttendanceMessage(message: AttendanceTelegramMessage) {
   const reason = truncate(message.reason);
   const location = formatLocationValue(message.location);
 
+  const isCheckIn =
+    message.action === "morningIn" || message.action === "afternoonIn";
+
   const rows = [
+    `<b>${escapeHtml(actionLabel)}</b>`,
     `- Name : ${escapeHtml(message.staffName)}`,
-    message.time ? `- ${actionLabel} : ${escapeHtml(message.time)}` : "",
+    message.time
+      ? `- ${isCheckIn ? "Check In" : "Check Out"} : ${escapeHtml(message.time)}`
+      : "",
     message.date ? `- Date : ${escapeHtml(message.date.trim())}` : "",
     status ? `- Status : ${escapeHtml(status.label)}` : "",
     note ? `- Note : ${escapeHtml(note)}` : "",
@@ -163,6 +169,7 @@ export function buildAttendanceMessage(message: AttendanceTelegramMessage) {
 
 export function buildCorrectionMessage(message: CorrectionTelegramMessage) {
   const rows = [
+    `<b>Attendance Correction</b>`,
     `- Name : ${escapeHtml(message.staffName)}`,
     `- Date : ${escapeHtml(formatTelegramDate(message.date))}`,
   ];
@@ -210,6 +217,7 @@ export function buildPermissionMessage(message: PermissionTelegramMessage) {
   const span = from && to && to !== from ? `${from} → ${to}` : from || to;
 
   const rows = [
+    `<b>Leave Request</b>`,
     `- Name : ${escapeHtml(message.staffName)}`,
     `- Leave Type : ${escapeHtml(leaveType)}`,
     `- Date : ${escapeHtml(span)}`,

@@ -26,8 +26,6 @@ export function canAccessPage(page: PageType, role: string | undefined | null) {
       return role !== "admin" && role !== "boss" && role !== "hr";
     case "user-management":
       return role === "super_admin" || role === "boss" || role === "admin";
-    case "departments":
-      return role === "super_admin" || role === "admin" || role === "hr";
     default:
       return true;
   }

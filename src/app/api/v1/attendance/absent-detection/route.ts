@@ -6,7 +6,6 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/server/database/prisma";
 import { AttendanceStatus, RoleName, UserRole, WorkSchedule } from "@prisma/client";
-import { sendAttendanceAlert } from "@/server/integrations/notifications";
 import { isKhmerNonWorkingHoliday } from "@/server/modules/attendance/utils/attendanceData";
 import { evaluateAttendanceRecord } from "@/server/modules/attendance/attendance-evaluation";
 import { derivedAttendanceUpdate } from "@/server/modules/attendance/session-status";
@@ -239,19 +238,6 @@ export async function GET(request: Request) {
             },
           });
           absentCount++;
-
-          // Send Telegram notification to admin
-          sendAttendanceAlert({
-            action: "morningIn",
-            staffName: user.name,
-            time: "09:00",
-            date: currentDate,
-            status: "absent",
-            note: "Auto absent - no morning check-in by 09:00 cutoff.",
-            source: "auto",
-          }).catch((err) => {
-            console.error("[absent-detection] Telegram notification failed:", err);
-          });
         }
         continue;
       }
@@ -291,19 +277,6 @@ export async function GET(request: Request) {
         },
       });
       absentCount++;
-
-      // Send Telegram notification to admin
-      sendAttendanceAlert({
-        action: "morningIn",
-        staffName: user.name,
-        time: "09:00",
-        date: currentDate,
-        status: "absent",
-        note: "Auto absent - no morning check-in by 09:00 cutoff.",
-        source: "auto",
-      }).catch((err) => {
-        console.error("[absent-detection] Telegram notification failed:", err);
-      });
     }
 
     return NextResponse.json({
