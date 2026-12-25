@@ -104,18 +104,18 @@ const REMINDABLE_STATUSES = new Set(["active"]);
 /**
  * The reminder window, in minutes since midnight (Asia/Phnom_Penh).
  *
- * Reminders are only ever sent between **08:00 and 20:00**. A cron tick that
+ * Reminders are only ever sent between **07:40 and 20:00**. A cron tick that
  * lands outside this window is a no-op, so an early or late scheduler run can
  * never wake anyone up, and a stale reminder is never delivered after hours.
  * The window is inclusive of both ends.
  */
 const REMINDER_WINDOW = {
-  start: 8 * 60, // 08:00
+  start: 7 * 60 + 40, // 07:40
   end: 20 * 60, // 20:00
 } as const;
 
 /** Human-readable form of {@link REMINDER_WINDOW}, used in skip messages. */
-const REMINDER_WINDOW_LABEL = "08:00–20:00";
+const REMINDER_WINDOW_LABEL = "07:40–20:00";
 
 /**
  * Attendance statuses for which the employee should NOT be reminded today:
@@ -135,7 +135,7 @@ async function runReminders() {
   const prettyDate = formatPhnomPenhDate(new Date());
   const appUrl = process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000";
 
-  // Reminders only run inside the 08:00–20:00 window. Checked before any
+  // Reminders only run inside the 07:40–20:00 window. Checked before any
   // database work so an out-of-hours cron tick costs nothing.
   const nowMinutes = getPhnomPenhMinutes();
   if (nowMinutes < REMINDER_WINDOW.start || nowMinutes > REMINDER_WINDOW.end) {
