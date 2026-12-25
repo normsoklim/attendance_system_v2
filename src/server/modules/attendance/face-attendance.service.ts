@@ -48,7 +48,10 @@ import {
 } from "./utils/phnomPenhTime";
 import { getEffectiveWorkSchedule } from "./mobile-attendance.service";
 import { getEventLateAfterMinutes } from "./utils/attendanceData";
-import { validateOfficeLocation } from "./utils/office-location";
+import {
+  buildVerifiedAttendanceLocation,
+  validateOfficeLocation,
+} from "./utils/office-location";
 
 /** Error codes returned by the face attendance endpoint. */
 export enum FaceAttendanceErrorCode {
@@ -675,6 +678,11 @@ export async function recordFaceAttendance(
           status: result.status.toLowerCase(),
           note: `${label} recorded (face recognition).`,
           source: "face",
+          location: buildVerifiedAttendanceLocation(
+            input.location,
+            locationResult.distanceMeters,
+            locationResult.nearestName
+          ),
         }).catch((error) => {
           console.error("[face-attendance] Telegram notification failed:", error);
         });

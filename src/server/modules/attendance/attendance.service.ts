@@ -21,7 +21,10 @@ import { calculateAttendanceStatus } from "@/server/modules/attendance/attendanc
 import { evaluateAttendanceRecord } from "@/server/modules/attendance/attendance-evaluation";
 import { derivedAttendanceUpdate } from "@/server/modules/attendance/session-status";
 import { sendAttendanceAlert } from "@/server/integrations/notifications";
-import { validateOfficeLocation } from "@/server/modules/attendance/utils/office-location";
+import {
+  buildVerifiedAttendanceLocation,
+  validateOfficeLocation,
+} from "@/server/modules/attendance/utils/office-location";
 import { getEventLateAfterMinutes } from "@/server/modules/attendance/utils/attendanceData";
 import { LUNCH_WINDOW_END_MINUTES } from "@/server/modules/attendance/utils/attendanceAction";
 import { getEffectiveWorkSchedule } from "@/server/modules/attendance/effectiveWorkSchedule";
@@ -821,6 +824,11 @@ export async function scanAttendance(
         status: result.status,
         note: qrNote,
         source: "qr",
+        location: buildVerifiedAttendanceLocation(
+          location,
+          locationResult.distanceMeters,
+          locationResult.nearestName
+        ),
       }).catch((err) => {
         console.error("[attendance] Telegram notification failed:", err);
       });

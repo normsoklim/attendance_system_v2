@@ -135,9 +135,7 @@ function formatLocationValue(location?: AttendanceLocation) {
     : "";
   const label = name || (hasCoordinates ? "Pinned location" : "");
 
-  if (!mapsUrl) return escapeHtml(label);
-  const url = escapeHtml(mapsUrl);
-  return `${escapeHtml(label)} (<a href="${url}">${url}</a>)`;
+  return escapeHtml(label);
 }
 
 export function buildAttendanceMessage(message: AttendanceTelegramMessage) {

@@ -40,7 +40,10 @@ import {
   timeToMinutes,
 } from "./utils/phnomPenhTime";
 import { getEventLateAfterMinutes } from "./utils/attendanceData";
-import { validateOfficeLocation } from "./utils/office-location";
+import {
+  buildVerifiedAttendanceLocation,
+  validateOfficeLocation,
+} from "./utils/office-location";
 
 /** Error codes returned by the quick-attendance endpoint. */
 export enum QuickAttendanceErrorCode {
@@ -581,6 +584,11 @@ export async function recordQuickAttendance(
           status: result.status.toLowerCase(),
           note: `${label} recorded (quick check-in/out).`,
           source: "quick",
+          location: buildVerifiedAttendanceLocation(
+            input.location,
+            locationResult.distanceMeters,
+            locationResult.nearestName
+          ),
         }).catch((error) => {
           console.error("[quick-attendance] Telegram notification failed:", error);
         });

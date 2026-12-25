@@ -37,7 +37,10 @@ import {
   getPhnomPenhWorkDate,
   timeToMinutes,
 } from "./utils/phnomPenhTime";
-import { validateOfficeLocation } from "./utils/office-location";
+import {
+  buildVerifiedAttendanceLocation,
+  validateOfficeLocation,
+} from "./utils/office-location";
 import { getEffectiveWorkSchedule } from "./effectiveWorkSchedule";
 
 /** Maximum length of an early check-out reason. */
@@ -484,6 +487,11 @@ export async function recordEarlyCheckout(
           : method === AttendanceMethod.QR
             ? "qr"
             : "quick",
+      location: buildVerifiedAttendanceLocation(
+        location,
+        locationResult.distanceMeters,
+        locationResult.nearestName
+      ),
     }).catch((error) => {
       console.error("[early-checkout] Telegram notification failed:", error);
     });
